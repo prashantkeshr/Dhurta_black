@@ -16,6 +16,9 @@ export default defineConfig({
     },
   },
   base: './',
+  optimizeDeps: {
+    exclude: ['@mlc-ai/web-llm'],
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

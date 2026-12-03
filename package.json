@@ -1,6 +1,6 @@
 {
   "name": "dhurta-black",
-  "version": "1.0.14",
+  "version": "1.1.0",
   "description": "Dhurta Black — developer and advanced privacy browser by Dhurta.inc.",
   "main": "dist-electron/main.js",
   "author": {
@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@cliqz/adblocker-electron": "^1.27.0",
+    "@mlc-ai/web-llm": "^0.2.89",
     "better-sqlite3": "^9.4.3",
     "cross-fetch": "^4.0.0",
     "electron-updater": "^6.3.9",

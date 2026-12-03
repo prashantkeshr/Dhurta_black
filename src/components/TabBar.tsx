@@ -343,10 +343,13 @@ function LoadingSpinner() {
 
 function DefaultFavicon({ ghost }: { ghost: boolean }) {
   if (ghost) return (
-    <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-      <rect x="1" y="1" width="10" height="10" stroke="#FF4500" strokeWidth="1" />
-      <line x1="1" y1="4" x2="11" y2="4" stroke="#FF4500" strokeWidth="0.8" />
-    </svg>
+    <img
+      src="./dhurta-logo.png"
+      alt=""
+      draggable={false}
+      className="w-3.5 h-3.5 object-contain shrink-0"
+      style={{ filter: 'drop-shadow(0 0 3px #FF450099)' }}
+    />
   )
   return <span className="favicon-shimmer w-3 h-3 inline-block shrink-0" />
 }
