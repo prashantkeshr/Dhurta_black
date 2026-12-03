@@ -1,6 +1,19 @@
 import { autoUpdater } from 'electron-updater'
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
 import { getMainWindow } from './main'
+
+// MS Store publication details for Dhurta Developer Browser
+const STORE_ID       = '9N408TJZ6G49'
+const STORE_URL      = `https://apps.microsoft.com/detail/${STORE_ID}`
+const STORE_DEEPLINK = `ms-windows-store://pdp/?productid=${STORE_ID}`
+
+// true when running as an AppX package installed from the Windows Store.
+// Electron sets process.windowsStore for Store installs; fall back to path
+// check as a defence-in-depth since the flag is documented as Electron 6+.
+const IS_WINDOWS_STORE =
+  process.platform === 'win32' &&
+  (Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore) ||
+   process.execPath.toLowerCase().includes('\\windowsapps\\'))
 
 function send(channel: string, ...args: unknown[]) {
   const win = getMainWindow()
@@ -9,9 +22,6 @@ function send(channel: string, ...args: unknown[]) {
 
 export function setupAutoUpdater() {
   autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
-
-  // Suppress the built-in OS notification — we use our own in-browser banner
   autoUpdater.autoInstallOnAppQuit = true
 
   autoUpdater.on('checking-for-update', () => {
@@ -48,12 +58,26 @@ export function setupAutoUpdater() {
     autoUpdater.quitAndInstall(false, true)
   })
 
-  // Check for updates 5 s after launch, then every 4 hours
-  setTimeout(() => {
-    autoUpdater.checkForUpdates().catch(() => {})
-  }, 5000)
+  // Let the renderer know which update channel is active so it can show the
+  // right message ("Open in Store" vs "Downloading…").
+  ipcMain.handle('update:channel', () => ({
+    isStore: IS_WINDOWS_STORE,
+    storeUrl: STORE_URL,
+    storeDeepLink: STORE_DEEPLINK,
+    storeId: STORE_ID,
+  }))
 
-  setInterval(() => {
-    autoUpdater.checkForUpdates().catch(() => {})
-  }, 4 * 60 * 60 * 1000)
+  // Open the Store listing — used by the About page and update notifications.
+  ipcMain.handle('update:open-store', () => shell.openExternal(STORE_DEEPLINK))
+
+  // Store installs are updated by Windows automatically — skip GitHub polling.
+  if (!IS_WINDOWS_STORE) {
+    setTimeout(() => {
+      autoUpdater.checkForUpdates().catch(() => {})
+    }, 5000)
+
+    setInterval(() => {
+      autoUpdater.checkForUpdates().catch(() => {})
+    }, 4 * 60 * 60 * 1000)
+  }
 }
