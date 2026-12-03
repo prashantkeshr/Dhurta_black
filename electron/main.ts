@@ -24,6 +24,8 @@ const isDev = !app.isPackaged
 // cross-origin auth flows, and video buffering. Ghost mode achieves isolation via memory:
 // partition + Tor proxy instead.
 app.commandLine.appendSwitch('enable-features', 'OverscrollHistoryNavigation')
+// Enable WebGPU in the UI renderer — required for on-device AI (WebLLM)
+app.commandLine.appendSwitch('enable-unsafe-webgpu')
 
 // Strip "Electron/x.x" from the UA for all requests that happen before a session
 // is fully initialized (extension requests, initial resource loads, etc.).
