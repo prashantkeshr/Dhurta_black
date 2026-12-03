@@ -241,105 +241,399 @@ try {
 
 })()
 
-// ── Edge/Opera-style floating PiP button on video hover ─────────────────────────
-// Matches the proven-working implementation from the project backup exactly: a
-// simple hover button per <video> that triggers the browser's own native
-// requestPictureInPicture(). The fancier Document-PiP version with a full custom
-// control bar (scrub bar, volume slider) was tried twice and never reliably
-// worked in this Electron build — reverted to this simpler, native-only
-// approach per explicit instruction to fall back to "the previous one" if the
-// full-featured version isn't achievable here.
-;(function injectVideoPip() {
+// ── Full-featured Video PiP — Shadow DOM trigger + Document PiP custom controls ──
+// Architecture: the entire PiP system is injected into the PAGE'S MAIN WORLD via
+// webFrame.executeJavaScript so it has access to window.documentPictureInPicture.
+// A postMessage bridge lets the main-world script talk back to this preload for
+// IPC relay. DRM content (video.mediaKeys set) falls back to native PiP.
+;(function setupPip() {
   if (typeof document === 'undefined') return
 
-  // Pure observer, isolated in its own try/catch — never touches whether/how PiP
-  // opens, only reports state after the fact so the tab-bar chip can reflect it
-  // and the main window can refocus when PiP ends.
   var ipc = null
   try { ipc = require('electron').ipcRenderer } catch (_) {}
-  function notify(channel, arg) { if (ipc) { try { ipc.send(channel, arg) } catch (_) {} } }
+  var wf  = null
+  try { wf  = require('electron').webFrame    } catch (_) {}
 
-  function attachBtn(video) {
-    if (video.__dhurtaPip) return
-    video.__dhurtaPip = true
+  function ipcSend(ch, arg) { if (ipc) try { ipc.send(ch, arg) } catch (_) {} }
 
-    try {
+  // ── postMessage bridge: main-world → preload → IPC ──────────────────────────
+  window.addEventListener('message', function (e) {
+    if (!e.data || e.data.__dhurtaPipBridge !== true) return
+    var d = e.data
+    if (d.event === 'opened')    { ipcSend('pip:opened', d.title || '') }
+    if (d.event === 'closed')    { ipcSend('pip:closed'); ipcSend('window:focusMain') }
+    if (d.event === 'focusMain') { ipcSend('window:focusMain') }
+  })
+
+  // ── The full PiP system — runs in page MAIN WORLD ───────────────────────────
+  var MAIN_WORLD_SCRIPT = ';(' + (function pipMainWorld() {
+    'use strict'
+
+    var attached = typeof WeakSet !== 'undefined' ? new WeakSet() : null
+    function markAttached(v) { if (attached) attached.add(v); else v.__dp = true }
+    function isAttached(v)   { return attached ? attached.has(v) : !!v.__dp }
+
+    var ACCENT     = '#BEDE91'
+    var BG_GLASS   = 'rgba(13,16,21,0.88)'
+    var BORDER_COL = 'rgba(255,255,255,0.13)'
+    var MIN_W = 180, MIN_H = 110
+
+    function bridge(event, extra) {
+      window.postMessage(Object.assign({ __dhurtaPipBridge: true, event: event }, extra || {}), '*')
+    }
+
+    // ── Custom PiP player injected into the Document PiP window ───────────────
+    function buildPipControls(pipWin, video) {
+      var doc = pipWin.document
+      doc.documentElement.style.cssText = 'margin:0;padding:0;background:#000;overflow:hidden;font-family:Inter,system-ui,sans-serif'
+      doc.body.style.cssText = 'margin:0;padding:0;width:100%;height:100%;position:relative;background:#000'
+
+      // move video into PiP window
+      video.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'
+      doc.body.appendChild(video)
+
+      var style = doc.createElement('style')
+      style.textContent = [
+        '*{box-sizing:border-box;user-select:none}',
+        '.dbar{position:absolute;left:0;right:0;display:flex;align-items:center;gap:6px;padding:6px 10px;',
+          'background:linear-gradient(to bottom,rgba(0,0,0,.7),transparent);',
+          'transition:opacity .2s;opacity:0;pointer-events:none}',
+        '.dbar.vis{opacity:1;pointer-events:auto}',
+        '.top{top:0;background:linear-gradient(to bottom,rgba(0,0,0,.7),transparent)}',
+        '.bot{bottom:0;background:linear-gradient(to top,rgba(0,0,0,.72),transparent)}',
+        'button{background:rgba(255,255,255,.12);border:none;border-radius:5px;color:#fff;',
+          'cursor:pointer;font-size:11px;padding:4px 8px;transition:background .12s}',
+        'button:hover{background:rgba(255,255,255,.24)}',
+        'button.accent{background:' + ACCENT + ';color:#0D1015;font-weight:600}',
+        'button.accent:hover{opacity:.85}',
+        'input[type=range]{-webkit-appearance:none;height:3px;border-radius:2px;',
+          'background:rgba(255,255,255,.25);cursor:pointer;outline:none;flex:1}',
+        'input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;',
+          'border-radius:50%;background:' + ACCENT + ';cursor:pointer}',
+        '#scrubber{flex:1}',
+        '#timecode{font-size:10px;color:rgba(255,255,255,.8);min-width:80px;text-align:right;font-variant-numeric:tabular-nums}',
+        '#tooltip{position:absolute;top:-24px;transform:translateX(-50%);',
+          'background:rgba(0,0,0,.85);color:#fff;font-size:10px;padding:2px 6px;',
+          'border-radius:4px;pointer-events:none;white-space:nowrap;display:none}',
+        '.scrub-wrap{flex:1;position:relative}',
+        '#opacity-slider{width:72px;flex:none}',
+      ].join('')
+      doc.head.appendChild(style)
+
+      // Top bar: opacity slider + back-to-tab
+      var topBar = doc.createElement('div')
+      topBar.className = 'dbar top'
+      topBar.innerHTML = [
+        '<span style="color:rgba(255,255,255,.6);font-size:10px;margin-right:2px">opacity</span>',
+        '<input type="range" id="opacity-slider" min="20" max="100" value="100" title="Window opacity">',
+        '<div style="flex:1"></div>',
+        '<button id="btn-back" class="accent" title="Return video to tab">↩ Back to tab</button>',
+      ].join('')
+      doc.body.appendChild(topBar)
+
+      // Bottom bar: controls + scrubber + volume
+      var botBar = doc.createElement('div')
+      botBar.className = 'dbar bot'
+      botBar.innerHTML = [
+        '<button id="btn-rewind" title="-10s">⏮ 10s</button>',
+        '<button id="btn-play" title="Play/Pause">▶</button>',
+        '<button id="btn-fwd" title="+10s">10s ⏭</button>',
+        '<div class="scrub-wrap">',
+          '<div id="tooltip"></div>',
+          '<input type="range" id="scrubber" min="0" max="1000" value="0" step="1">',
+        '</div>',
+        '<span id="timecode">0:00 / 0:00</span>',
+        '<button id="btn-mute" title="Mute">🔊</button>',
+        '<input type="range" id="vol-slider" min="0" max="100" value="100" title="Volume">',
+        '<select id="speed-sel" style="background:rgba(255,255,255,.1);border:none;color:#fff;font-size:11px;padding:2px 4px;border-radius:4px;cursor:pointer">',
+          '<option value="0.5">0.5×</option>',
+          '<option value="1" selected>1×</option>',
+          '<option value="1.25">1.25×</option>',
+          '<option value="1.5">1.5×</option>',
+          '<option value="2">2×</option>',
+        '</select>',
+      ].join('')
+      doc.body.appendChild(botBar)
+
+      var btnPlay   = doc.getElementById('btn-play')
+      var btnRewind = doc.getElementById('btn-rewind')
+      var btnFwd    = doc.getElementById('btn-fwd')
+      var btnMute   = doc.getElementById('btn-mute')
+      var btnBack   = doc.getElementById('btn-back')
+      var scrubber  = doc.getElementById('scrubber')
+      var volSlider = doc.getElementById('vol-slider')
+      var speedSel  = doc.getElementById('speed-sel')
+      var timecode  = doc.getElementById('timecode')
+      var opSlider  = doc.getElementById('opacity-slider')
+      var tooltip   = doc.getElementById('tooltip')
+
+      function fmt(s) {
+        s = Math.floor(s || 0)
+        var m = Math.floor(s / 60), sec = s % 60
+        return m + ':' + (sec < 10 ? '0' : '') + sec
+      }
+      function syncPlay() { btnPlay.textContent = video.paused ? '▶' : '⏸' }
+      function syncMute() { btnMute.textContent = video.muted ? '🔇' : '🔊' }
+
+      // Scrubber — decouple visual update from actual seek to avoid audio glitch
+      var scrubDragging = false
+      scrubber.addEventListener('input', function () { scrubDragging = true })
+      scrubber.addEventListener('change', function () {
+        scrubDragging = false
+        video.currentTime = (parseFloat(scrubber.value) / 1000) * (video.duration || 0)
+      })
+      scrubber.addEventListener('mousemove', function (ev) {
+        if (!video.duration) return
+        var pct = (ev.offsetX / scrubber.offsetWidth)
+        var t = pct * video.duration
+        tooltip.style.display = 'block'
+        tooltip.style.left = (ev.offsetX) + 'px'
+        tooltip.textContent = fmt(t)
+      })
+      scrubber.addEventListener('mouseleave', function () { tooltip.style.display = 'none' })
+
+      video.addEventListener('timeupdate', function () {
+        if (!scrubDragging && video.duration) {
+          scrubber.value = String(Math.round((video.currentTime / video.duration) * 1000))
+        }
+        timecode.textContent = fmt(video.currentTime) + ' / ' + fmt(video.duration)
+      })
+      video.addEventListener('play',  syncPlay)
+      video.addEventListener('pause', syncPlay)
+
+      btnPlay.addEventListener('click',   function () { video.paused ? video.play() : video.pause() })
+      btnRewind.addEventListener('click', function () { video.currentTime = Math.max(0, video.currentTime - 10) })
+      btnFwd.addEventListener('click',    function () { video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10) })
+      btnMute.addEventListener('click',   function () { video.muted = !video.muted; syncMute() })
+      volSlider.addEventListener('input', function () { video.volume = parseFloat(volSlider.value) / 100 })
+      speedSel.addEventListener('change', function () { video.playbackRate = parseFloat(speedSel.value) })
+      opSlider.addEventListener('input',  function () {
+        pipWin.document.documentElement.style.opacity = (parseInt(opSlider.value) / 100).toString()
+      })
+      btnBack.addEventListener('click', function () {
+        bridge('focusMain')
+        pipWin.close()
+      })
+
+      syncPlay(); syncMute()
+
+      // Auto-hide controls
+      var hideTimer
+      function showBars() {
+        topBar.classList.add('vis'); botBar.classList.add('vis')
+        clearTimeout(hideTimer)
+        hideTimer = setTimeout(function () {
+          topBar.classList.remove('vis'); botBar.classList.remove('vis')
+        }, 2200)
+      }
+      doc.body.addEventListener('mousemove', showBars)
+      doc.body.addEventListener('mouseenter', showBars)
+
+      // Keyboard shortcuts inside PiP window
+      doc.addEventListener('keydown', function (ev) {
+        if (ev.key === ' ')          { ev.preventDefault(); video.paused ? video.play() : video.pause() }
+        if (ev.key === 'ArrowLeft')  { video.currentTime = Math.max(0, video.currentTime - 5) }
+        if (ev.key === 'ArrowRight') { video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5) }
+        if (ev.key === 'm' || ev.key === 'M') { video.muted = !video.muted; syncMute() }
+      })
+    }
+
+    // ── Trigger button (Shadow DOM, closed) ───────────────────────────────────
+    function attachTrigger(video) {
+      if (isAttached(video)) return
+      markAttached(video)
+
       video.addEventListener('enterpictureinpicture', function () {
-        notify('pip:opened', document.title || location.hostname)
+        bridge('opened', { title: document.title || location.hostname })
       })
       video.addEventListener('leavepictureinpicture', function () {
-        notify('pip:closed')
-        notify('window:focusMain')   // covers Chromium's built-in "back to tab" icon too
+        bridge('closed')
       })
-    } catch (_) {}
 
-    const btn = document.createElement('button')
-    btn.title = 'Pop out video (Picture-in-Picture)'
-    btn.style.cssText = [
-      'position:fixed',
-      'z-index:2147483647',
-      'display:none',
-      'width:34px',
-      'height:26px',
-      'background:rgba(0,0,0,.78)',
-      'border:1px solid rgba(255,255,255,.22)',
-      'border-radius:4px',
-      'color:#fff',
-      'font-size:14px',
-      'line-height:1',
-      'cursor:pointer',
-      'align-items:center',
-      'justify-content:center',
-      'padding:0',
-      'transition:background .12s',
-    ].join(';')
-    btn.textContent = '⧉'
-    btn.addEventListener('mouseenter', function () { btn.style.background = 'rgba(255,69,0,.85)' })
-    btn.addEventListener('mouseleave', function () { btn.style.background = 'rgba(0,0,0,.78)' })
-    document.body && document.body.appendChild(btn)
+      // Shadow host — absolutely positioned so it tracks the video
+      var host = document.createElement('div')
+      host.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;top:0;left:0'
+      var shadow = host.attachShadow({ mode: 'closed' })
+      document.documentElement.appendChild(host)
 
-    let hideTimer
-    function syncPos() {
-      const r = video.getBoundingClientRect()
-      if (r.width < 80 || r.height < 60 || r.top < -10) { btn.style.display = 'none'; return }
-      btn.style.top  = (r.top  + 7)  + 'px'
-      btn.style.left = (r.right - 42) + 'px'
+      var style = document.createElement('style')
+      style.textContent = [
+        ':host-context(*){all:initial}',
+        '.wrap{pointer-events:none;position:fixed;top:0;left:0}',
+        '.pill{',
+          'pointer-events:auto;display:flex;align-items:center;gap:6px;',
+          'padding:5px 10px;border-radius:20px;cursor:pointer;',
+          'background:' + BG_GLASS + ';',
+          'backdrop-filter:blur(12px) saturate(1.4);',
+          '-webkit-backdrop-filter:blur(12px) saturate(1.4);',
+          'border:1px solid ' + BORDER_COL + ';',
+          'box-shadow:0 4px 20px rgba(0,0,0,.45);',
+          'transition:all .22s cubic-bezier(0.2,0.8,0.2,1);',
+          'opacity:0;transform:scale(.92);',
+          'max-width:38px;overflow:hidden;white-space:nowrap;',
+        '}',
+        '.pill.vis{opacity:1;transform:scale(1)}',
+        '.pill:hover{max-width:160px;box-shadow:0 0 0 1px ' + ACCENT + '44,0 4px 24px rgba(0,0,0,.55)}',
+        '.icon{flex-shrink:0;width:18px;height:18px}',
+        '.label{font-size:12px;font-weight:500;color:' + ACCENT + ';',
+          'font-family:Inter,system-ui,sans-serif;opacity:0;transition:opacity .18s .06s;',
+          'max-width:0;overflow:hidden;transition:max-width .22s cubic-bezier(0.2,0.8,0.2,1),opacity .18s}',
+        '.pill:hover .label{opacity:1;max-width:120px}',
+      ].join('')
+      shadow.appendChild(style)
+
+      var wrap = document.createElement('div')
+      wrap.className = 'wrap'
+      var pill = document.createElement('div')
+      pill.className = 'pill'
+      pill.setAttribute('role', 'button')
+      pill.setAttribute('tabindex', '0')
+      pill.title = 'Pop out video'
+
+      // Opera-style SVG icon: outer frame + elevated mini-window badge
+      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('viewBox', '0 0 18 18')
+      svg.setAttribute('fill', 'none')
+      svg.setAttribute('class', 'icon')
+      svg.innerHTML = [
+        '<rect x="1" y="3" width="12" height="10" rx="2" stroke="rgba(255,255,255,.85)" stroke-width="1.3"/>',
+        '<rect x="9" y="8" width="8" height="6" rx="1.5" fill="' + ACCENT + '"/>',
+        '<path d="M13 10.5l1.5-1.5M14.5 10.5V9H13" stroke="#0D1015" stroke-width="1.1" stroke-linecap="round"/>',
+      ].join('')
+      var label = document.createElement('span')
+      label.className = 'label'
+      label.textContent = 'Pop out'
+      pill.appendChild(svg)
+      pill.appendChild(label)
+      wrap.appendChild(pill)
+      shadow.appendChild(wrap)
+
+      var hideTimer, inVideo = false, inPill = false
+      function tryShow() {
+        var r = video.getBoundingClientRect()
+        if (r.width < MIN_W || r.height < MIN_H) return
+        wrap.style.top  = (r.top  + 10) + 'px'
+        wrap.style.left = (r.right - 52) + 'px'
+        pill.classList.add('vis')
+        clearTimeout(hideTimer)
+      }
+      function tryHide() {
+        hideTimer = setTimeout(function () {
+          if (!inVideo && !inPill) pill.classList.remove('vis')
+        }, 350)
+      }
+      video.addEventListener('mouseenter', function () { inVideo = true;  tryShow() })
+      video.addEventListener('mouseleave', function () { inVideo = false; tryHide() })
+      pill.addEventListener('mouseenter', function ()  { inPill = true;   clearTimeout(hideTimer) })
+      pill.addEventListener('mouseleave', function ()  { inPill = false;  tryHide() })
+      document.addEventListener('scroll', function () {
+        if (pill.classList.contains('vis')) {
+          var r = video.getBoundingClientRect()
+          wrap.style.top  = (r.top  + 10) + 'px'
+          wrap.style.left = (r.right - 52) + 'px'
+        }
+      }, { passive: true })
+
+      pill.addEventListener('click', function (e) {
+        e.stopPropagation(); e.preventDefault()
+        openPip(video)
+      })
+      pill.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') openPip(video)
+      })
     }
-    function show() { syncPos(); btn.style.display = 'flex'; clearTimeout(hideTimer) }
-    function hide() { hideTimer = setTimeout(function () { btn.style.display = 'none' }, 350) }
 
-    video.addEventListener('mouseenter', show)
-    video.addEventListener('mouseleave', hide)
-    btn.addEventListener('mouseenter', function () { clearTimeout(hideTimer); syncPos(); btn.style.display = 'flex' })
-    btn.addEventListener('mouseleave', hide)
-    document.addEventListener('scroll', function () { if (btn.style.display !== 'none') syncPos() }, { passive: true })
-
-    btn.addEventListener('click', function (e) {
-      e.stopPropagation()
-      e.preventDefault()
+    // ── PiP dispatch: Document PiP → native PiP ───────────────────────────────
+    function openPip(video) {
       if (document.pictureInPictureElement === video) {
-        document.exitPictureInPicture && document.exitPictureInPicture()
-      } else if (document.pictureInPictureEnabled) {
-        video.requestPictureInPicture && video.requestPictureInPicture()
+        document.exitPictureInPicture && document.exitPictureInPicture().catch(function(){})
+        return
+      }
+
+      // DRM check: always use native PiP for EME-protected content
+      var isDrm = !!(video.mediaKeys || (video.webkitKeys))
+      if (isDrm) {
+        video.requestPictureInPicture && video.requestPictureInPicture().catch(function(){})
+        return
+      }
+
+      // Document PiP (Chrome 116+ / Electron 27+): custom controls
+      var dPip = window.documentPictureInPicture
+      if (dPip && typeof dPip.requestWindow === 'function') {
+        var aspect = video.videoWidth && video.videoHeight
+          ? video.videoWidth / video.videoHeight : 16 / 9
+        var w = 420, h = Math.round(w / aspect)
+        dPip.requestWindow({ width: w, height: h }).then(function (pipWin) {
+          buildPipControls(pipWin, video)
+          bridge('opened', { title: document.title || location.hostname })
+          pipWin.addEventListener('pagehide', function () {
+            // return video to original parent when PiP closes
+            try {
+              var placeholder = video.__dhurtaPlaceholder
+              if (placeholder && placeholder.parentNode) {
+                placeholder.parentNode.replaceChild(video, placeholder)
+                video.__dhurtaPlaceholder = null
+              }
+            } catch (_) {}
+            bridge('closed')
+          })
+          // remember placeholder position
+          var ph = document.createElement('dhurta-pip-placeholder')
+          ph.style.display = 'none'
+          video.__dhurtaPlaceholder = ph
+          if (video.parentNode) video.parentNode.insertBefore(ph, video)
+        }).catch(function () {
+          // fall back to native PiP
+          video.requestPictureInPicture && video.requestPictureInPicture().catch(function(){})
+        })
+        return
+      }
+
+      // Native fallback
+      video.requestPictureInPicture && video.requestPictureInPicture().catch(function(){})
+    }
+
+    // ── Auto-popout on tab switch ─────────────────────────────────────────────
+    var autoPopoutEnabled = false
+    try { autoPopoutEnabled = localStorage.getItem('dhurta_pip_auto') === '1' } catch (_) {}
+    document.addEventListener('visibilitychange', function () {
+      if (!autoPopoutEnabled || document.visibilityState !== 'hidden') return
+      var vids = document.querySelectorAll('video')
+      for (var i = 0; i < vids.length; i++) {
+        var v = vids[i]
+        if (!v.paused && v.readyState > 2 && !document.pictureInPictureElement) {
+          openPip(v); break
+        }
       }
     })
-  }
 
-  function scan() {
-    if (!document.body) return
-    document.querySelectorAll('video').forEach(attachBtn)
-  }
+    // ── Scan + MutationObserver ───────────────────────────────────────────────
+    function scan() {
+      if (!document.body) return
+      var vids = document.querySelectorAll('video')
+      for (var i = 0; i < vids.length; i++) attachTrigger(vids[i])
+    }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(scan, 1500) })
+    function init() { setTimeout(scan, 1200) }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init)
+    } else {
+      init()
+    }
+
+    var obs = new MutationObserver(function () { scan() })
+    setTimeout(function () {
+      var root = document.documentElement
+      if (root) obs.observe(root, { childList: true, subtree: true })
+    }, 1800)
+
+  }).toString() + ')()'
+
+  // Inject into page MAIN WORLD so documentPictureInPicture is accessible
+  if (wf) {
+    try { wf.executeJavaScript(MAIN_WORLD_SCRIPT) } catch (_) {}
   } else {
-    setTimeout(scan, 1500)
+    // Dev / no-webFrame fallback: run directly
+    try { eval(MAIN_WORLD_SCRIPT) } catch (_) {} // eslint-disable-line no-eval
   }
-
-  // Watch for dynamically injected videos (YouTube SPA navigation, etc.)
-  const obs = new MutationObserver(scan)
-  setTimeout(function () {
-    const root = document.documentElement
-    if (root) obs.observe(root, { childList: true, subtree: true })
-  }, 2000)
 })()

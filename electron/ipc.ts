@@ -1712,6 +1712,62 @@ function setupDownloadTracking() {
   attachDownloadSession(session.fromPartition('persist:default'))
 }
 
+// ── Media detection — sniff video responses in BrowserViews ─────────────────
+// Reports detected media files/streams to the renderer so the MediaDownload
+// banner can offer one-click download. Deduplicates within a 30-second window
+// per URL so a looping stream doesn't spam the banner.
+
+const VIDEO_MIME_RE = /^(video\/|audio\/|application\/(x-mpegURL|vnd\.apple\.mpegurl|dash\+xml|x-mpeg))/i
+const STREAM_EXT_RE = /\.(m3u8|mpd|ts|mp4|webm|mkv|mov|avi|flv|opus|m4a|m4v)(\?|$)/i
+
+const _mediaSeenUrls  = new Map<string, number>()   // url → timestamp
+const MEDIA_TTL_MS    = 30_000
+
+function _isMediaUrl(url: string): boolean {
+  return STREAM_EXT_RE.test(url.split('?')[0].split('#')[0])
+}
+
+function _attachMediaSniffSession(sess: Electron.Session) {
+  sess.webRequest.onResponseStarted(
+    { urls: ['http://*/*', 'https://*/*'] },
+    (details) => {
+      try {
+        const ct = (details.responseHeaders?.['content-type']?.[0] || '').toLowerCase()
+        const url = details.url
+        const isMedia = VIDEO_MIME_RE.test(ct) || (ct === '' && _isMediaUrl(url))
+        if (!isMedia) return
+        // De-duplicate
+        const now = Date.now()
+        const last = _mediaSeenUrls.get(url) || 0
+        if (now - last < MEDIA_TTL_MS) return
+        _mediaSeenUrls.set(url, now)
+        // Prune old entries so the map doesn't grow unbounded
+        if (_mediaSeenUrls.size > 200) {
+          for (const [k, v] of _mediaSeenUrls) {
+            if (now - v > MEDIA_TTL_MS * 4) _mediaSeenUrls.delete(k)
+          }
+        }
+        const win = getMainWindow()
+        if (!win || win.isDestroyed()) return
+        const tab = [...tabs.values()].find(t => t.view.webContents.id === details.webContentsId)
+        win.webContents.send('media:detected', {
+          url,
+          mimeType: ct || 'video/mp4',
+          pageTitle: tab?.title || '',
+          pageUrl:   tab?.url   || '',
+          tabId:     tab?.id    || -1,
+          isStream:  /m3u8|mpd/i.test(url),
+        })
+      } catch (_) {}
+    }
+  )
+}
+
+function setupMediaDetection() {
+  _attachMediaSniffSession(session.defaultSession)
+  _attachMediaSniffSession(session.fromPartition('persist:default'))
+}
+
 export function saveSession() {
   try {
     const tabsToSave = [...tabs.values()]
@@ -2011,7 +2067,10 @@ export function registerIpcHandlers() {
     attachViewEvents(tab)
     // Ghost tabs use a unique per-tab session not covered by setupDownloadTracking.
     // Register the download handler on it now so ghost downloads auto-save too.
-    if (ghost) attachDownloadSession(view.webContents.session)
+    if (ghost) {
+      attachDownloadSession(view.webContents.session)
+      _attachMediaSniffSession(view.webContents.session)
+    }
     showTab(id)
     if (ghost && ghostRail === 'pending') {
       // Neither an active VPN proxy nor a fresh free-proxy fetch was available,
@@ -3727,6 +3786,67 @@ export function registerIpcHandlers() {
   // hasn't run yet), so the old `if (win)` guard silently skipped it every launch.
   // The handler now resolves the window lazily at event-fire time.
   setupDownloadTracking()
+
+  // Media detection: sniff video/audio responses so the UI can offer downloads.
+  setupMediaDetection()
+
+  // ── Media download IPC ────────────────────────────────────────────────────
+  // Direct download: hand off to Electron's built-in downloader (same as right-
+  // click → "Save as") which uses the existing download tracking / panel.
+  ipcMain.handle('media:download', async (_e, url: string) => {
+    const win = getMainWindow()
+    if (!win) return { ok: false, error: 'no window' }
+    try {
+      // Find the active BrowserView's webContents to trigger the download in
+      // that session (important for authenticated content on partitioned sessions).
+      const tab = [...tabs.values()].find(t => t.id === activeTabId)
+      const wc = tab?.view.webContents ?? win.webContents
+      wc.downloadURL(url)
+      return { ok: true }
+    } catch (e: any) {
+      return { ok: false, error: String(e?.message) }
+    }
+  })
+
+  // yt-dlp availability check
+  ipcMain.handle('media:ytdlpAvailable', async () => {
+    const { execFile } = require('child_process') as typeof import('child_process')
+    const bin = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+    return new Promise<boolean>((resolve) => {
+      execFile(bin, ['--version'], { timeout: 5000 }, (err) => resolve(!err))
+    })
+  })
+
+  // yt-dlp download — spawns yt-dlp with the page URL, saves to Downloads folder.
+  ipcMain.handle('media:ytdlpDownload', async (_e, { pageUrl, format }: { pageUrl: string; format: string }) => {
+    const { spawn } = require('child_process') as typeof import('child_process')
+    const bin = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+    const outDir = app.getPath('downloads')
+    const fmtArg = format === 'audio' ? 'bestaudio[ext=m4a]/bestaudio' : `bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best`
+    const win = getMainWindow()
+    try {
+      const proc = spawn(bin, [
+        '--no-playlist', '-f', fmtArg,
+        '-o', path.join(outDir, '%(title)s.%(ext)s'),
+        pageUrl,
+      ], { windowsHide: true })
+      let stderr = ''
+      proc.stderr?.on('data', (d: Buffer) => { stderr += d.toString() })
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        proc.on('error', (e: Error) => resolve({ ok: false, error: e.message }))
+        proc.on('close', (code: number) => {
+          if (code === 0) {
+            win?.webContents.send('media:ytdlpDone', { pageUrl })
+            resolve({ ok: true })
+          } else {
+            resolve({ ok: false, error: stderr.slice(-300) })
+          }
+        })
+      })
+    } catch (e: any) {
+      return { ok: false, error: String(e?.message) }
+    }
+  })
 
   // NOTE: Window resize listeners and VPN restoration are deferred to
   // setupWindowListeners(), which must be called from main.ts AFTER createWindow()

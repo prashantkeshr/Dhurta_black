@@ -25,6 +25,7 @@ const VALID_CHANNELS = new Set([
   'tab:readerChanged',
   'permission:notify',
   'captcha:detected',
+  'media:detected', 'media:ytdlpDone',
 ])
 
 contextBridge.exposeInMainWorld('dhurta', {
@@ -163,6 +164,11 @@ contextBridge.exposeInMainWorld('dhurta', {
   findInPage: (text: string) => ipcRenderer.invoke('findInPage:start', text),
   findInPageNext: (text: string, forward?: boolean) => ipcRenderer.invoke('findInPage:next', text, forward),
   findInPageStop: () => ipcRenderer.invoke('findInPage:stop'),
+
+  // Media download (video/audio detection + yt-dlp)
+  mediaDownload:          (url: string)   => ipcRenderer.invoke('media:download', url),
+  mediaYtdlpAvailable:    ()              => ipcRenderer.invoke('media:ytdlpAvailable'),
+  mediaYtdlpDownload:     (opts: { pageUrl: string; format: string }) => ipcRenderer.invoke('media:ytdlpDownload', opts),
 
   // Downloads
   getDownloads:           () =>           ipcRenderer.invoke('downloads:getAll'),

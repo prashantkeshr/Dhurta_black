@@ -34,6 +34,7 @@ import TabSearchOverlay from './components/TabSearchOverlay'
 import UpdateBanner from './components/UpdateBanner'
 import GhostBootstrapBanner from './components/GhostBootstrapBanner'
 import ConnectionTroubleBanner from './components/ConnectionTroubleBanner'
+import MediaDownloadBanner from './components/MediaDownloadBanner'
 import HistoryPage from './pages/HistoryPage'
 import BookmarksPage from './pages/BookmarksPage'
 import DownloadsPage from './pages/DownloadsPage'
@@ -677,6 +678,9 @@ export default function App() {
               onStatusChange={setSecurityStatus}
             />
           )}
+
+          {/* Media download — shown when video/audio streams are detected on the page */}
+          {!isVideoFullscreen && <MediaDownloadBanner />}
 
           {/* Auto-update notification — shown when a new version is downloading or ready */}
           {!isVideoFullscreen && (
