@@ -18,6 +18,24 @@ interface MediaItem {
   title?: string
 }
 
+interface ToolStatus { installed: boolean; source: 'bundled' | 'system' | null; version: string | null }
+interface MediaToolsStatus {
+  ytdlp: ToolStatus
+  ffmpeg: ToolStatus
+  canInstallYtdlp: boolean
+  canInstallFfmpeg: boolean
+  installing: boolean
+  installDir: string
+}
+interface InstallProgress {
+  stage: 'checking' | 'yt-dlp' | 'ffmpeg' | 'extracting' | 'done' | 'error' | 'cancelled'
+  received?: number
+  total?: number
+  message?: string
+}
+
+const fmtMB = (n?: number) => `${((n || 0) / 1_048_576).toFixed(1)} MB`
+
 interface Props {
   activeTabId: number | null
   activeTabUrl?: string
@@ -90,13 +108,43 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
     }
   }, [activeTabId])
 
-  // Check yt-dlp once
+  const [tools, setTools]           = useState<MediaToolsStatus | null>(null)
+  const [install, setInstall]       = useState<InstallProgress | null>(null)
+
+  async function refreshTools() {
+    if (!isElectron) return
+    try {
+      const s: MediaToolsStatus = await (window as any).dhurta.mediaToolsStatus()
+      setTools(s)
+      setYtdlpAvail(s.ytdlp.installed)
+    } catch {
+      setYtdlpAvail(false)
+    }
+  }
+
+  useEffect(() => { refreshTools() }, [])
+
   useEffect(() => {
     if (!isElectron) return
-    ;(window as any).dhurta.mediaYtdlpAvailable()
-      .then((ok: boolean) => setYtdlpAvail(ok))
-      .catch(() => setYtdlpAvail(false))
+    const api = (window as any).dhurta
+    const onProgress = (p: InstallProgress) => {
+      setInstall(p)
+      if (p.stage === 'done') { refreshTools(); showToast(p.message || 'Media tools installed') }
+      if (p.stage === 'done' || p.stage === 'cancelled') setTimeout(() => setInstall(null), 1200)
+    }
+    api.on('media:installProgress', onProgress)
+    return () => api.off('media:installProgress', onProgress)
   }, [])
+
+  async function handleInstallTools(updateYtdlp = false) {
+    if (!isElectron || installing) return
+    setInstall({ stage: 'checking', message: 'Checking what is needed…' })
+    const res = await (window as any).dhurta.mediaInstallTools({ updateYtdlp })
+    if (!res?.ok && !res?.cancelled) setInstall({ stage: 'error', message: res?.error || 'Install failed' })
+    refreshTools()
+  }
+
+  const installing = !!install && !['done', 'error', 'cancelled'].includes(install.stage)
 
   // Listen for auto-detected media from network layer
   useEffect(() => {
@@ -111,7 +159,7 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
     }
     const onYtdlpDone = () => {
       setYtdlpBusy(false)
-      showToast('Download started — check Downloads folder')
+      showToast('Saved to your Downloads folder')
     }
 
     api.on('media:detected',  onDetected)
@@ -223,11 +271,66 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
           <button onClick={handleScan} disabled={scanning || !activeTabId} className={`${secondaryBtn} w-full`}>
             {scanning ? 'Scanning…' : '+ Scan page for video & audio'}
           </button>
-          {ytdlpAvail === false && (
-            <p className="text-[10px] leading-4 text-muted">
-              Install <span className="font-mono text-text">yt-dlp</span> to download from YouTube, Instagram, TikTok and similar sites.
-            </p>
-          )}
+        </section>
+
+        {/* Media tools — yt-dlp + ffmpeg, installed only after the user approves */}
+        <section className="flex flex-col gap-2 px-3 pb-3">
+          <p className="text-[10px] leading-4 uppercase tracking-[0.06em] text-muted">Media tools</p>
+          <div className="flex flex-col gap-2 p-3 rounded-[10px] bg-surface-2">
+            {([['yt-dlp', tools?.ytdlp], ['ffmpeg', tools?.ffmpeg]] as const).map(([name, st]) => (
+              <div key={name} className="flex items-center gap-2 text-[12px] leading-[18px]">
+                <span aria-hidden className={`w-1.5 h-1.5 rounded-full shrink-0 ${st?.installed ? 'bg-success' : 'bg-muted/60'}`} />
+                <span className="font-mono text-text">{name}</span>
+                <span className="ml-auto truncate font-mono text-[10px] text-muted">
+                  {!tools ? '…' : st?.installed ? `${st.version ?? 'ready'}${st.source === 'system' ? ' · system' : ''}` : 'not installed'}
+                </span>
+              </div>
+            ))}
+
+            {install && installing && (
+              <div className="flex flex-col gap-1.5 pt-1" role="status" aria-live="polite">
+                <div className="flex justify-between text-[10px] leading-4 text-muted">
+                  <span>
+                    {install.stage === 'checking' ? 'Waiting for your approval…'
+                      : install.stage === 'extracting' ? 'Unpacking ffmpeg…'
+                      : `Downloading ${install.stage}`}
+                  </span>
+                  {(install.stage === 'yt-dlp' || install.stage === 'ffmpeg') && (
+                    <span className="font-mono">{fmtMB(install.received)}{install.total ? ` / ${fmtMB(install.total)}` : ''}</span>
+                  )}
+                </div>
+                <div className="h-1 rounded-full bg-surface-3 overflow-hidden">
+                  <div
+                    className={`h-full bg-accent transition-[width] duration-200 ${install.total ? '' : 'w-1/3 animate-dl-slide'}`}
+                    style={install.total ? { width: `${Math.min(100, ((install.received || 0) / install.total) * 100)}%` } : undefined}
+                  />
+                </div>
+              </div>
+            )}
+
+            {install?.stage === 'error' && (
+              <p role="alert" className="text-[12px] leading-[18px] text-danger break-words">{install.message}</p>
+            )}
+
+            {tools && !installing && (
+              (!tools.ytdlp.installed && tools.canInstallYtdlp) || (!tools.ffmpeg.installed && tools.canInstallFfmpeg) ? (
+                <>
+                  <p className="text-[12px] leading-[18px] text-muted">
+                    Needed to save video and audio from YouTube, Instagram, TikTok and most other sites. You'll be asked to confirm before anything downloads.
+                  </p>
+                  <button onClick={() => handleInstallTools(false)} className={`${primaryBtn} h-8 justify-center w-full`}>
+                    Install media tools
+                  </button>
+                </>
+              ) : tools.ytdlp.installed && tools.canInstallYtdlp ? (
+                <button onClick={() => handleInstallTools(true)} className="self-start text-[12px] text-secondary hover:underline">
+                  Update yt-dlp
+                </button>
+              ) : !tools.ffmpeg.installed ? (
+                <p className="text-[12px] leading-[18px] text-muted">Install ffmpeg with your package manager for merged video and MP3 audio.</p>
+              ) : null
+            )}
+          </div>
         </section>
 
         {toast && (
@@ -297,6 +400,9 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
                       <button onClick={() => handleYtdlp(item, 'audio')} disabled={ytdlpBusy} className={ghostBtn}>
                         Audio
                       </button>
+                    )}
+                    {!ytdlpAvail && isYt && (
+                      <span className="text-[10px] leading-4 text-muted">Install media tools above to save this</span>
                     )}
                   </div>
                 </article>

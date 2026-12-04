@@ -25,7 +25,7 @@ const VALID_CHANNELS = new Set([
   'tab:readerChanged',
   'permission:notify',
   'captcha:detected',
-  'media:detected', 'media:ytdlpDone',
+  'media:detected', 'media:ytdlpDone', 'media:installProgress',
 ])
 
 contextBridge.exposeInMainWorld('dhurta', {
@@ -170,6 +170,8 @@ contextBridge.exposeInMainWorld('dhurta', {
   mediaYtdlpAvailable:    ()              => ipcRenderer.invoke('media:ytdlpAvailable'),
   mediaYtdlpDownload:     (opts: { pageUrl: string; format: string }) => ipcRenderer.invoke('media:ytdlpDownload', opts),
   mediaScanPage:          (tabId: number) => ipcRenderer.invoke('media:scanPage', tabId),
+  mediaToolsStatus:       ()              => ipcRenderer.invoke('media:toolsStatus'),
+  mediaInstallTools:      (opts?: { updateYtdlp?: boolean }) => ipcRenderer.invoke('media:installTools', opts),
 
   // Downloads
   getDownloads:           () =>           ipcRenderer.invoke('downloads:getAll'),
