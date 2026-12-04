@@ -206,7 +206,7 @@ export default function SecurityPanel() {
               <button
                 onClick={handleVpnConnect}
                 disabled={vpnBusy}
-                className="w-full text-[10px] font-mono text-text border border-saffron hover:bg-saffron hover:text-white py-1.5 transition-colors disabled:opacity-40"
+                className="w-full text-[10px] font-mono text-text border border-saffron hover:bg-saffron hover:text-on-accent py-1.5 transition-colors disabled:opacity-40"
               >
                 {vpnBusy ? 'Connecting…' : 'Connect VPN'}
               </button>

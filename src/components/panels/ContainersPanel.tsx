@@ -3,7 +3,7 @@ import type { Container } from '../../types'
 
 const api = () => (window as any).dhurta
 
-const COLORS = ['#00D4FF','#FF9500','#7C3AED','#FF0033','#00C853','#FFD600','#FF6E40','#40C4FF']
+const COLORS = ['#85C8BD','#FF9500','#7C3AED','#FF0033','#00C853','#FFD600','#FF6E40','#40C4FF']
 const ICONS  = ['👤','💼','⚡','🕶','🔬','🛡','🌐','🔑']
 
 export default function ContainersPanel() {

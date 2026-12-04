@@ -69,7 +69,7 @@ export default function HistoryPage({ onNavigate }: Props) {
       <div className="shrink-0 border-b border-border bg-surface/30 px-8 py-4 flex items-center gap-6">
         <div>
           <div className="flex items-center gap-2">
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#FF4500" strokeWidth="1.4" strokeLinecap="round">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#BEDE91" strokeWidth="1.4" strokeLinecap="round">
               <circle cx="9" cy="9" r="7" /><path d="M9 5v4l3 2" />
             </svg>
             <h1 className="text-sm font-mono text-text tracking-widest uppercase">History</h1>

@@ -586,6 +586,8 @@ const CHROME_HEIGHT = 115
 // on contentAreaRef) and reports it here via layout:setChromeHeight so
 // getTabBounds() can react to it instead of assuming a fixed value.
 let dynamicChromeHeight = CHROME_HEIGHT
+// Measured left edge of the content area (sidebar + open panel); -1 until the renderer reports it.
+let dynamicContentLeft = -1
 
 function getTabBounds(win: BrowserWindow) {
   // setBounds() and getBounds() both use logical (device-independent) pixels on
@@ -593,7 +595,7 @@ function getTabBounds(win: BrowserWindow) {
   // returning wrong values; getBounds() is correct and must NOT be multiplied by
   // the display scaleFactor.
   const { width: w, height: h } = win.getBounds()
-  const x = 64 + currentPanelWidth
+  const x = dynamicContentLeft >= 0 ? dynamicContentLeft : 64 + currentPanelWidth
   return {
     x,
     y: dynamicChromeHeight,
@@ -2698,6 +2700,8 @@ export function registerIpcHandlers() {
 
   // Panel width sync
   ipcMain.handle('panel:setWidth', (_e, width: number) => {
+    // Shift immediately so the page doesn't sit under the panel until the renderer re-measures.
+    if (dynamicContentLeft >= 0) dynamicContentLeft = Math.max(0, dynamicContentLeft - currentPanelWidth + width)
     currentPanelWidth = width
     const win = getMainWindow()
     const tab = tabs.get(activeTabId)
@@ -2709,8 +2713,9 @@ export function registerIpcHandlers() {
   // Chrome height sync — see dynamicChromeHeight's comment above CHROME_HEIGHT.
   // Never shrinks below the static baseline (TitleBar+TabBar+URLBar); only
   // grows to cover whatever banners are currently stacked above the content area.
-  ipcMain.handle('layout:setChromeHeight', (_e, height: number) => {
+  ipcMain.handle('layout:setChromeHeight', (_e, height: number, left?: number) => {
     dynamicChromeHeight = Math.max(CHROME_HEIGHT, Math.round(height))
+    if (typeof left === 'number' && Number.isFinite(left) && left >= 0) dynamicContentLeft = Math.round(left)
     const win = getMainWindow()
     const tab = tabs.get(activeTabId)
     if (win && tab && !isNewTabUrl(tab.url)) {

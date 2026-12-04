@@ -6,9 +6,9 @@ const api = () => (window as any).dhurta
 const PROXY_TYPES: { value: ProxyType; label: string; color: string }[] = [
   { value: 'direct',  label: 'Direct',  color: '#888' },
   { value: 'vpn',     label: 'VPN',     color: '#00C853' },
-  { value: 'tor',     label: 'Tor',     color: '#FF4500' },
+  { value: 'tor',     label: 'Tor',     color: '#BEDE91' },
   { value: 'socks5',  label: 'SOCKS5',  color: '#7C3AED' },
-  { value: 'http',    label: 'HTTP',    color: '#00D4FF' },
+  { value: 'http',    label: 'HTTP',    color: '#85C8BD' },
 ]
 
 export default function ProxyMatrixPanel() {

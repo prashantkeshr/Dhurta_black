@@ -115,7 +115,7 @@ contextBridge.exposeInMainWorld('dhurta', {
 
   // Panel layout sync
   setPanelWidth: (width: number) => ipcRenderer.invoke('panel:setWidth', width),
-  setChromeHeight: (height: number) => ipcRenderer.invoke('layout:setChromeHeight', height),
+  setChromeHeight: (height: number, left?: number) => ipcRenderer.invoke('layout:setChromeHeight', height, left),
 
   // Connection-trouble popup — floats above the BrowserView instead of growing the header
   showConnTroublePopup: (data: Record<string, unknown>) => ipcRenderer.invoke('connTrouble:show', data),

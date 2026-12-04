@@ -498,7 +498,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
 
   const activeCount = layers.filter(l => l.active).length
   const score = Math.round((activeCount / layers.length) * 100)
-  const scoreColor = score >= 80 ? '#39ff14' : score >= 50 ? '#FF4500' : '#ff2bd6'
+  const scoreColor = score >= 80 ? '#39ff14' : score >= 50 ? '#BEDE91' : '#ff2bd6'
   const suggestions = layers.filter(l => !l.active)
   // isMasked must reflect what was ACTUALLY measured, not just whether a privacy
   // toggle is on somewhere in the app. Omni renders inside its own tab (reusing
@@ -586,11 +586,11 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
             {/* ── Row: IP / DNS Leak Check — full width ── */}
             <div className="omni-panel omni-orange mt-4 p-4">
               <div className="flex items-center justify-between mb-2">
-                <p className="omni-panel-label text-[#FF4500]">◈ IP / DNS Leak Check</p>
+                <p className="omni-panel-label text-[#BEDE91]">◈ IP / DNS Leak Check</p>
                 <button
                   onClick={checkIp}
                   disabled={ipStatus === 'loading'}
-                  className="text-[10px] font-mono border border-[#FF4500]/40 text-[#FF4500] hover:bg-[#FF4500]/10 px-2 py-1 transition-colors disabled:opacity-40"
+                  className="text-[10px] font-mono border border-[#BEDE91]/40 text-[#BEDE91] hover:bg-[#BEDE91]/10 px-2 py-1 transition-colors disabled:opacity-40"
                 >
                   {ipStatus === 'loading' ? 'checking…' : '↻ re-check'}
                 </button>
@@ -621,11 +621,11 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
                     <OmniStat label="Country" value={`${ipInfo.country ?? '—'} (${ipInfo.countryCode ?? '—'})`} accent="#00fff2" />
                     <OmniStat label="City / Region" value={`${ipInfo.city ?? '—'}, ${ipInfo.region ?? '—'}`} accent="#9d00ff" />
                     <OmniStat label="ISP / Org" value={ipInfo.org ?? '—'} accent="#9d00ff" />
-                    <OmniStat label="Coordinates" value={ipInfo.lat != null ? `${ipInfo.lat.toFixed(2)}, ${ipInfo.lon?.toFixed(2)}` : '—'} accent="#FF4500" />
+                    <OmniStat label="Coordinates" value={ipInfo.lat != null ? `${ipInfo.lat.toFixed(2)}, ${ipInfo.lon?.toFixed(2)}` : '—'} accent="#BEDE91" />
                     <OmniStat
                       label="Ghost Mode"
                       value={!ghostMode ? 'OFF' : isMasked ? 'ON (Tor)' : 'ON (this tab unprotected)'}
-                      accent={ghostMode && isMasked ? '#39ff14' : ghostMode ? '#ff2bd6' : '#FF4500'}
+                      accent={ghostMode && isMasked ? '#39ff14' : ghostMode ? '#ff2bd6' : '#BEDE91'}
                     />
                   </div>
                 </>
@@ -651,7 +651,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
                   {realIpStatus === 'error' && <p className="text-[10px] font-mono text-[#ff2bd6]">✕ {realIpInfo?.error ?? 'lookup failed'}</p>}
                   {realIpStatus === 'done' && realIpInfo && (
                     <>
-                      <p className="text-xs font-mono text-[#FF4500]">{realIpInfo.ip}</p>
+                      <p className="text-xs font-mono text-[#BEDE91]">{realIpInfo.ip}</p>
                       <p className="text-[10px] font-mono text-muted mt-0.5">{realIpInfo.country} ({realIpInfo.countryCode}) · {realIpInfo.org}</p>
                     </>
                   )}
@@ -699,7 +699,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
                 <ModeCard
                   active={currentMode === 'chakra'}
                   busy={chakraBusy}
-                  accent="#FF4500"
+                  accent="#BEDE91"
                   iconSrc="./chakra-icon.png"
                   title="Chakra Shield"
                   subtitle="Moderate — everyday protection"
@@ -837,11 +837,11 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
             {/* ── Row: Fingerprint surface scanner ── */}
             <div className="omni-panel omni-orange mt-4 p-4">
               <div className="flex items-center justify-between mb-2">
-                <p className="omni-panel-label text-[#FF4500]">◎ Fingerprint Surface Scanner — Active Tab</p>
+                <p className="omni-panel-label text-[#BEDE91]">◎ Fingerprint Surface Scanner — Active Tab</p>
                 <button
                   onClick={scanFingerprint}
                   disabled={fpStatus === 'loading'}
-                  className="text-[10px] font-mono border border-[#FF4500]/40 text-[#FF4500] hover:bg-[#FF4500]/10 px-2 py-1 transition-colors disabled:opacity-40"
+                  className="text-[10px] font-mono border border-[#BEDE91]/40 text-[#BEDE91] hover:bg-[#BEDE91]/10 px-2 py-1 transition-colors disabled:opacity-40"
                 >
                   {fpStatus === 'loading' ? 'scanning…' : '↻ rescan'}
                 </button>
@@ -900,7 +900,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
 
               <div className="omni-panel omni-orange p-4">
                 <div className="flex items-center justify-between mb-2">
-                  <p className="omni-panel-label text-[#FF4500]">▣ Live Request Feed — Active Tab</p>
+                  <p className="omni-panel-label text-[#BEDE91]">▣ Live Request Feed — Active Tab</p>
                   <span className="text-[10px] font-mono text-muted">{requests.length} captured</span>
                 </div>
                 <div className="omni-scroll max-h-56 overflow-y-auto space-y-1 pr-1">
@@ -963,13 +963,13 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
             {/* Suggestions */}
             {suggestions.length > 0 && (
               <div className="omni-panel omni-orange mt-4 p-4">
-                <p className="omni-panel-label text-[#FF4500] mb-2">⚠ Suggested Next Steps</p>
+                <p className="omni-panel-label text-[#BEDE91] mb-2">⚠ Suggested Next Steps</p>
                 <div className="flex flex-wrap gap-2">
                   {suggestions.map(s => (
                     <button
                       key={s.id}
                       onClick={() => setExpanded(s.id)}
-                      className="text-[10px] font-mono border border-[#FF4500]/40 text-[#FF4500]/90 hover:bg-[#FF4500]/10 hover:border-[#FF4500] px-2.5 py-1.5 transition-colors"
+                      className="text-[10px] font-mono border border-[#BEDE91]/40 text-[#BEDE91]/90 hover:bg-[#BEDE91]/10 hover:border-[#BEDE91] px-2.5 py-1.5 transition-colors"
                     >
                       {s.icon} {s.title}
                     </button>
@@ -981,7 +981,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
             {/* Layers grid */}
             <div className="mt-4 grid grid-cols-1 gap-3">
               {layers.map((layer, i) => {
-                const colors = ['#00fff2', '#ff2bd6', '#9d00ff', '#39ff14', '#FF4500', '#00fff2']
+                const colors = ['#00fff2', '#ff2bd6', '#9d00ff', '#39ff14', '#BEDE91', '#00fff2']
                 const c = colors[i % colors.length]
                 return (
                   <div key={layer.id} className="omni-panel p-4" style={{ borderColor: layer.active ? `${c}55` : undefined }}>
@@ -1186,7 +1186,7 @@ function OmniStyles() {
       .omni-cyan    { box-shadow: 0 0 0 1px rgba(0,255,242,.06), 0 0 24px rgba(0,255,242,.04); }
       .omni-magenta { box-shadow: 0 0 0 1px rgba(255,43,214,.06), 0 0 24px rgba(255,43,214,.04); }
       .omni-green   { box-shadow: 0 0 0 1px rgba(57,255,20,.06), 0 0 24px rgba(57,255,20,.04); }
-      .omni-orange  { box-shadow: 0 0 0 1px rgba(255,69,0,.06), 0 0 24px rgba(255,69,0,.04); }
+      .omni-orange  { box-shadow: 0 0 0 1px rgba(190,222,145,.06), 0 0 24px rgba(190,222,145,.04); }
       .omni-panel-label {
         font-size: 10px; font-family: Consolas, monospace; text-transform: uppercase; letter-spacing: .12em;
         text-shadow: 0 0 8px currentColor;

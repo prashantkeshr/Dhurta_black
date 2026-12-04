@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="40" height="32" viewBox="0 0 40 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Network">
+<rect width="40" height="32" rx="8" fill="#13171E"/>
+<g id="network icon">
+<path id="Vector" d="M12.5 16H15.8333L18.3333 9.33333L21.6667 22.6667L24.1667 16H27.5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="#9BA9BA"/>
+</g>
+<circle id="Activity badge" cx="31.5" cy="6.5" r="2.5" fill="#80D5AC"/>
+</g>
+</svg>

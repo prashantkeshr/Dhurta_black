@@ -6,12 +6,24 @@ export default {
     extend: {
       colors: {
         obsidian:      'rgb(var(--color-obsidian) / <alpha-value>)',
-        saffron:       '#FF4500',
-        'saffron-dim': '#CC3700',
-        'saffron-glow':'#FF6A33',
-        cyan:          '#00D4FF',
-        'cyan-dim':    '#009BBD',
-        'cyan-glow':   '#33DEFF',
+        // Legacy names kept as aliases so existing classes follow the Figma roles
+        saffron:       'rgb(var(--color-accent) / <alpha-value>)',
+        'saffron-dim': '#9DBB72',
+        'saffron-glow':'#D2EAB0',
+        cyan:          'rgb(var(--color-secondary) / <alpha-value>)',
+        'cyan-dim':    '#6AA89D',
+        'cyan-glow':   '#A6D8CF',
+        accent:        'rgb(var(--color-accent) / <alpha-value>)',
+        'on-accent':   '#0D1015',
+        secondary:     'rgb(var(--color-secondary) / <alpha-value>)',
+        'secondary-tint': 'rgb(var(--color-secondary-tint) / <alpha-value>)',
+        hover:         'rgb(var(--color-hover) / <alpha-value>)',
+        success:       'rgb(var(--color-success) / <alpha-value>)',
+        warning:       'rgb(var(--color-warning) / <alpha-value>)',
+        danger:        'rgb(var(--color-danger) / <alpha-value>)',
+        info:          'rgb(var(--color-info) / <alpha-value>)',
+        purple:        'rgb(var(--color-purple) / <alpha-value>)',
+        vpn:           'rgb(var(--color-vpn) / <alpha-value>)',
         surface:       'rgb(var(--color-surface) / <alpha-value>)',
         'surface-2':   'rgb(var(--color-surface2) / <alpha-value>)',
         'surface-3':   'rgb(var(--color-surface3) / <alpha-value>)',
@@ -21,8 +33,9 @@ export default {
         'text-dim':    'rgb(var(--color-text-dim) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+        sans: ['"Inter Variable"', 'Inter', 'system-ui', 'sans-serif'],
+        display: ['"Space Grotesk Variable"', '"Space Grotesk"', '"Inter Variable"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono Variable"', '"JetBrains Mono"', 'Consolas', 'monospace'],
       },
       keyframes: {
         glitch: {
@@ -33,12 +46,12 @@ export default {
           '80%': { transform: 'translate(1px, -2px)', opacity: '0.95' },
         },
         'saffron-pulse': {
-          '0%, 100%': { boxShadow: '0 0 4px #FF4500' },
-          '50%': { boxShadow: '0 0 12px #FF4500, 0 0 24px #FF450055' },
+          '0%, 100%': { boxShadow: '0 0 4px #BEDE91' },
+          '50%': { boxShadow: '0 0 12px #BEDE91, 0 0 24px #BEDE9155' },
         },
         'cyan-pulse': {
-          '0%, 100%': { boxShadow: '0 0 4px #00D4FF' },
-          '50%': { boxShadow: '0 0 12px #00D4FF, 0 0 24px #00D4FF55' },
+          '0%, 100%': { boxShadow: '0 0 4px #85C8BD' },
+          '50%': { boxShadow: '0 0 12px #85C8BD, 0 0 24px #85C8BD55' },
         },
         'fade-in': {
           from: { opacity: '0', transform: 'translateY(4px)' },

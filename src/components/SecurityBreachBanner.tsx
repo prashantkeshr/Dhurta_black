@@ -92,17 +92,17 @@ export default function SecurityBreachBanner({ securityStatus, ghostMode, onOpen
   if (active.length === 0) return null
 
   return (
-    <div className="shrink-0 border-b border-[#FF4500]/25 bg-[#0c0400] animate-[security-slide-down_0.15s_ease-out]">
+    <div className="shrink-0 border-b border-[#BEDE91]/25 bg-[#0c0400] animate-[security-slide-down_0.15s_ease-out]">
       {/* ── Collapsed single-line summary ── */}
       <div className="flex items-center gap-2 px-3 h-8">
         {/* Warning dot */}
-        <span className="w-1.5 h-1.5 rounded-full bg-[#FF4500] shrink-0 animate-pulse" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[#BEDE91] shrink-0 animate-pulse" />
 
         {/* Threat pills */}
         <div className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
           {active.map(t => (
             <span key={t.id}
-              className="text-[10px] font-mono text-[#FF4500]/90 bg-[#FF4500]/10 border border-[#FF4500]/25 px-1.5 py-0.5 rounded-sm shrink-0 whitespace-nowrap"
+              className="text-[10px] font-mono text-[#BEDE91]/90 bg-[#BEDE91]/10 border border-[#BEDE91]/25 px-1.5 py-0.5 rounded-sm shrink-0 whitespace-nowrap"
             >
               {t.short}
             </span>
@@ -113,7 +113,7 @@ export default function SecurityBreachBanner({ securityStatus, ghostMode, onOpen
         <button
           onClick={fixAll}
           disabled={fixing !== null}
-          className="text-[10px] font-mono px-2.5 py-0.5 bg-[#FF4500] text-black hover:bg-[#FF5a1a] disabled:opacity-50 transition-all duration-100 active:scale-[0.93] shrink-0"
+          className="text-[10px] font-mono px-2.5 py-0.5 bg-[#BEDE91] text-black hover:bg-[#FF5a1a] disabled:opacity-50 transition-all duration-100 active:scale-[0.93] shrink-0"
         >
           {fixing === 'all' ? 'Fixing…' : 'Fix All'}
         </button>
@@ -121,7 +121,7 @@ export default function SecurityBreachBanner({ securityStatus, ghostMode, onOpen
         {/* Expand details */}
         <button
           onClick={() => setExpanded(v => !v)}
-          className="text-[#FF4500]/50 hover:text-[#FF4500] transition-colors text-[10px] px-1"
+          className="text-[#BEDE91]/50 hover:text-[#BEDE91] transition-colors text-[10px] px-1"
           title={expanded ? 'Collapse' : 'Show details'}
         >
           {expanded ? '▲' : '▼'}
@@ -130,29 +130,29 @@ export default function SecurityBreachBanner({ securityStatus, ghostMode, onOpen
         {/* Dismiss */}
         <button
           onClick={() => setDismissed(true)}
-          className="text-[#FF4500]/30 hover:text-[#FF4500]/60 transition-colors text-[11px] w-5 flex items-center justify-center"
+          className="text-[#BEDE91]/30 hover:text-[#BEDE91]/60 transition-colors text-[11px] w-5 flex items-center justify-center"
           title="Dismiss warnings"
         >✕</button>
       </div>
 
       {/* ── Expanded detail rows ── */}
       {expanded && (
-        <div className="border-t border-[#FF4500]/10 animate-[security-slide-down_0.12s_ease-out]">
+        <div className="border-t border-[#BEDE91]/10 animate-[security-slide-down_0.12s_ease-out]">
           {active.map((t, i) => (
             <div key={t.id}
-              className={`flex items-center gap-3 px-4 py-1.5 ${i < active.length - 1 ? 'border-b border-[#FF4500]/8' : ''}`}
+              className={`flex items-center gap-3 px-4 py-1.5 ${i < active.length - 1 ? 'border-b border-[#BEDE91]/8' : ''}`}
             >
-              <p className="flex-1 text-[10px] font-mono text-[#FF4500]/70 leading-snug">{t.detail}</p>
+              <p className="flex-1 text-[10px] font-mono text-[#BEDE91]/70 leading-snug">{t.detail}</p>
               <button
                 onClick={() => applyFix(t)}
                 disabled={fixing !== null}
-                className="text-[10px] font-mono px-2 py-0.5 border border-[#FF4500]/40 text-[#FF4500] hover:bg-[#FF4500]/10 disabled:opacity-40 transition-colors shrink-0"
+                className="text-[10px] font-mono px-2 py-0.5 border border-[#BEDE91]/40 text-[#BEDE91] hover:bg-[#BEDE91]/10 disabled:opacity-40 transition-colors shrink-0"
               >
                 {fixing === t.id ? '…' : t.fixLabel}
               </button>
               <button
                 onClick={onOpenSecurity}
-                className="text-[10px] font-mono text-[#FF4500]/40 hover:text-[#FF4500]/70 transition-colors shrink-0"
+                className="text-[10px] font-mono text-[#BEDE91]/40 hover:text-[#BEDE91]/70 transition-colors shrink-0"
               >
                 details
               </button>

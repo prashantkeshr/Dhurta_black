@@ -68,6 +68,7 @@ const PANEL_WIDTHS: Record<string, number> = {
   transparency: 360,
   shortcuts: 272,
   ai: 320,
+  media: 320,
   // ── Dhurta Black developer panels ──
   containers: 300,
   proxy: 340,
@@ -483,7 +484,10 @@ export default function App() {
   useEffect(() => {
     if (!isElectron || !contentAreaRef.current) return
     const el = contentAreaRef.current
-    const report = () => window.dhurta.setChromeHeight(Math.round(el.getBoundingClientRect().top))
+    const report = () => {
+      const r = el.getBoundingClientRect()
+      window.dhurta.setChromeHeight(Math.round(r.top), Math.round(r.left))
+    }
     report()
     const ro = new ResizeObserver(report)
     ro.observe(el)
@@ -541,7 +545,7 @@ export default function App() {
             />
             {activePanel && activePanelWidth > 0 && (
               <div
-                className="relative flex shrink-0 h-full border-r border-border z-40 overflow-hidden transition-[width] duration-150 ease-out"
+                className="relative flex shrink-0 h-full bg-surface border-r border-border z-40 overflow-hidden transition-[width] duration-200 ease-out"
                 style={{ width: activePanelWidth }}
               >
                 {activePanel === 'history' && <HistoryPanel onNavigate={handleNavigate} closedTabs={closedTabs} onReopenTab={reopenTab} />}
@@ -592,8 +596,9 @@ export default function App() {
                 <button
                   onClick={() => setActivePanel(null)}
                   title="Close panel (Esc)"
-                  className="absolute top-2 right-2 z-50 w-7 h-7 flex items-center justify-center text-muted hover:text-saffron bg-surface/80 border border-border/50 hover:border-saffron transition-colors text-xs"
-                >✕</button>
+                  aria-label="Close panel"
+                  className="absolute top-1.5 right-2 z-50 w-7 h-7 flex items-center justify-center rounded-md text-muted text-[20px] leading-none hover:text-text hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors duration-[120ms]"
+                >×</button>
               </div>
             )}
           </>
@@ -826,9 +831,9 @@ function PageLoadBar({ loading }: { loading: boolean }) {
         style={{
           height: '100%',
           width: `${width}%`,
-          background: 'linear-gradient(90deg, #FF4500 0%, #FF6A33 60%, #FFa040 100%)',
+          background: 'linear-gradient(90deg, #BEDE91 0%, #D2EAB0 60%, #FFa040 100%)',
           transition: width === 100 ? 'width 0.2s ease-out' : 'width 0.06s linear',
-          boxShadow: '0 0 8px #FF450088',
+          boxShadow: '0 0 8px #BEDE9188',
         }}
       />
     </div>

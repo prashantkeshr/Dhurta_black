@@ -459,7 +459,7 @@ try {
       var style = document.createElement('style')
       style.textContent = [
         ':host-context(*){all:initial}',
-        '.wrap{pointer-events:none;position:fixed;top:0;left:0}',
+        '.wrap{pointer-events:none;position:fixed;top:0;left:0;transform:translateX(-50%)}',
         '.pill{',
           'pointer-events:auto;display:flex;align-items:center;gap:6px;',
           'padding:5px 10px;border-radius:20px;cursor:pointer;',
@@ -508,31 +508,43 @@ try {
       wrap.appendChild(pill)
       shadow.appendChild(wrap)
 
-      var hideTimer, inVideo = false, inPill = false
-      function tryShow() {
+      var hideTimer, inVideo = false, inPill = false, raf = 0
+      function place() {
         var r = video.getBoundingClientRect()
-        if (r.width < MIN_W || r.height < MIN_H) return
-        wrap.style.top  = (r.top  + 10) + 'px'
-        wrap.style.left = (r.right - 52) + 'px'
+        wrap.style.top  = Math.max(8, r.top + 12) + 'px'
+        wrap.style.left = (r.left + r.width / 2) + 'px'
+      }
+      function tryShow() {
+        place()
         pill.classList.add('vis')
         clearTimeout(hideTimer)
       }
       function tryHide() {
+        clearTimeout(hideTimer)
         hideTimer = setTimeout(function () {
           if (!inVideo && !inPill) pill.classList.remove('vis')
-        }, 350)
+        }, 600)
       }
-      video.addEventListener('mouseenter', function () { inVideo = true;  tryShow() })
-      video.addEventListener('mouseleave', function () { inVideo = false; tryHide() })
+      // Player overlays (YouTube, Instagram, etc.) sit above <video>, so the video
+      // never receives mouseenter — hit-test the pointer against its rect instead.
+      document.addEventListener('mousemove', function (e) {
+        if (raf) return
+        var x = e.clientX, y = e.clientY
+        raf = requestAnimationFrame(function () {
+          raf = 0
+          var r = video.getBoundingClientRect()
+          var over = video.isConnected && r.width >= MIN_W && r.height >= MIN_H &&
+            x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+          if (over !== inVideo) { inVideo = over; over ? tryShow() : tryHide() }
+          else if (over) place()
+        })
+      }, { passive: true, capture: true })
+      document.documentElement.addEventListener('mouseleave', function () { inVideo = false; tryHide() })
       pill.addEventListener('mouseenter', function ()  { inPill = true;   clearTimeout(hideTimer) })
       pill.addEventListener('mouseleave', function ()  { inPill = false;  tryHide() })
-      document.addEventListener('scroll', function () {
-        if (pill.classList.contains('vis')) {
-          var r = video.getBoundingClientRect()
-          wrap.style.top  = (r.top  + 10) + 'px'
-          wrap.style.left = (r.right - 52) + 'px'
-        }
-      }, { passive: true })
+      window.addEventListener('scroll', function () {
+        if (pill.classList.contains('vis')) place()
+      }, { passive: true, capture: true })
 
       pill.addEventListener('click', function (e) {
         e.stopPropagation(); e.preventDefault()

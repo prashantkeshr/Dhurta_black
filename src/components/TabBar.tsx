@@ -218,7 +218,7 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
                   {tab.loading ? <LoadingSpinner /> : tab.favicon ? <img src={tab.favicon} className="w-3.5 h-3.5" alt="" /> : <DefaultFavicon ghost={tab.ghost} />}
                 </span>
                 <span className="text-xs truncate flex-1 font-sans">
-                  {tab.ghost && <svg width="11" height="11" viewBox="0 0 12 12" fill="#FF4500" className="mr-1 shrink-0 opacity-80"><path d="M6 1a5 5 0 0 1 5 5v5l-1.6-1.2-1.4 1.2-1.4-1.2-1.4 1.2L3.6 10 2 11V6a4 4 0 0 1 4-5z"/><circle cx="4.5" cy="6" r="0.9" fill="white"/><circle cx="7.5" cy="6" r="0.9" fill="white"/></svg>}
+                  {tab.ghost && <svg width="11" height="11" viewBox="0 0 12 12" fill="#BEDE91" className="mr-1 shrink-0 opacity-80"><path d="M6 1a5 5 0 0 1 5 5v5l-1.6-1.2-1.4 1.2-1.4-1.2-1.4 1.2L3.6 10 2 11V6a4 4 0 0 1 4-5z"/><circle cx="4.5" cy="6" r="0.9" fill="white"/><circle cx="7.5" cy="6" r="0.9" fill="white"/></svg>}
                   {tab.title || 'New Tab'}
                 </span>
                 {(tab.playing || tab.muted) && (
@@ -336,7 +336,7 @@ function LoadingSpinner() {
   return (
     <svg className="animate-spin" width="12" height="12" viewBox="0 0 12 12" fill="none">
       <circle cx="6" cy="6" r="5" stroke="#2A2A2A" strokeWidth="2" />
-      <path d="M6 1 A5 5 0 0 1 11 6" stroke="#FF4500" strokeWidth="2" strokeLinecap="square" />
+      <path d="M6 1 A5 5 0 0 1 11 6" stroke="#BEDE91" strokeWidth="2" strokeLinecap="square" />
     </svg>
   )
 }
@@ -348,7 +348,7 @@ function DefaultFavicon({ ghost }: { ghost: boolean }) {
       alt=""
       draggable={false}
       className="w-3.5 h-3.5 object-contain shrink-0"
-      style={{ filter: 'drop-shadow(0 0 3px #FF450099)' }}
+      style={{ filter: 'drop-shadow(0 0 3px #BEDE9199)' }}
     />
   )
   return <span className="favicon-shimmer w-3 h-3 inline-block shrink-0" />

@@ -131,7 +131,7 @@ export default function TitleBar({ title, onOpenOmni }: Props) {
           </button>
           <button
             onClick={close}
-            className="h-10 w-12 flex items-center justify-center text-muted hover:bg-saffron hover:text-white transition-colors"
+            className="h-10 w-12 flex items-center justify-center text-muted hover:bg-saffron hover:text-on-accent transition-colors"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.2">
               <line x1="0" y1="0" x2="10" y2="10" />

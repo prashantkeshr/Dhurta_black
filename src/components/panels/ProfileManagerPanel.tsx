@@ -104,7 +104,7 @@ export default function ProfileManagerPanel() {
       {/* Burn session */}
       <div className="px-3 py-3 border-t border-border/40 shrink-0">
         <button onClick={handleBurnSession}
-          className="w-full text-xs py-2 rounded-xl border border-[#FF4500]/40 text-[#FF4500]/80 hover:bg-[#FF4500]/10 hover:border-[#FF4500]/70 transition-colors">
+          className="w-full text-xs py-2 rounded-xl border border-[#BEDE91]/40 text-[#BEDE91]/80 hover:bg-[#BEDE91]/10 hover:border-[#BEDE91]/70 transition-colors">
           🔥 Burn Current Session
         </button>
         <p className="text-[10px] text-text/35 mt-1.5 text-center leading-snug">

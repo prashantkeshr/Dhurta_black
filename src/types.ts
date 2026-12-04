@@ -18,7 +18,7 @@ export interface Tab {
 export interface Container {
   id: number
   name: string
-  color: string    // hex e.g. #00D4FF
+  color: string    // hex e.g. #85C8BD
   icon: string     // emoji or SVG key
   createdAt: number
 }
@@ -248,7 +248,7 @@ export interface DhurtaAPI {
   getSetting(key: string): Promise<string>
   setSetting(key: string, value: string): Promise<void>
   setPanelWidth(width: number): Promise<void>
-  setChromeHeight(height: number): Promise<void>
+  setChromeHeight(height: number, left?: number): Promise<void>
   showConnTroublePopup(data: Record<string, unknown>): Promise<void>
   hideConnTroublePopup(): Promise<void>
   getSecuritySettings(): Promise<SecuritySettings>
