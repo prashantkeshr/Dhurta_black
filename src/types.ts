@@ -104,6 +104,7 @@ export type Panel =
   | 'transparency'
   | 'shortcuts'
   | 'ai'
+  | 'media'
   // ── Dhurta Black developer panels ──
   | 'containers'
   | 'proxy'

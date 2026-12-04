@@ -19,6 +19,7 @@ import DataHubPanel from './components/panels/DataHubPanel'
 import TransparencyPanel from './components/panels/TransparencyPanel'
 import ShortcutsPanel from './components/panels/ShortcutsPanel'
 import AIPanel from './components/panels/AIPanel'
+import MediaPanel from './components/panels/MediaPanel'
 import ContainersPanel from './components/panels/ContainersPanel'
 import ProxyMatrixPanel from './components/panels/ProxyMatrixPanel'
 import CodeSandboxPanel from './components/panels/CodeSandboxPanel'
@@ -562,6 +563,13 @@ export default function App() {
                 {activePanel === 'shortcuts' && <ShortcutsPanel />}
                 {activePanel === 'ai' && (
                   <AIPanel
+                    activeTabId={activeTabId}
+                    activeTabUrl={activeTab?.url}
+                    activeTabTitle={activeTab?.title}
+                  />
+                )}
+                {activePanel === 'media' && (
+                  <MediaPanel
                     activeTabId={activeTabId}
                     activeTabUrl={activeTab?.url}
                     activeTabTitle={activeTab?.title}

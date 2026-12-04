@@ -2351,6 +2351,39 @@ export function registerIpcHandlers() {
     } catch (_) { return '' }
   })
 
+  // Media — scan active tab for <video>/<audio> src elements
+  ipcMain.handle('media:scanPage', async (_e, tabId: number) => {
+    const tab = tabs.get(tabId)
+    if (!tab) return { items: [] }
+    try {
+      const items = await tab.view.webContents.executeJavaScript(`
+        (() => {
+          const seen = new Set()
+          const results = []
+          document.querySelectorAll('video, audio').forEach(el => {
+            const sources = [el.currentSrc, el.src, ...Array.from(el.querySelectorAll('source')).map(s => s.src)]
+            sources.forEach(src => {
+              if (src && !seen.has(src) && !src.startsWith('blob:') && src.startsWith('http')) {
+                seen.add(src)
+                results.push({
+                  src,
+                  tag: el.tagName.toLowerCase(),
+                  duration: el.duration || 0,
+                  width: el.videoWidth || 0,
+                  height: el.videoHeight || 0,
+                  title: document.title || '',
+                  pageUrl: location.href,
+                })
+              }
+            })
+          })
+          return results
+        })()
+      `)
+      return { items: Array.isArray(items) ? items : [] }
+    } catch (_) { return { items: [] } }
+  })
+
   // Navigation
   ipcMain.handle('nav:loadURL', async (_e, url: string) => {
     const tab = tabs.get(activeTabId)

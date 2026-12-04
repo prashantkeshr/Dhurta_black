@@ -245,6 +245,14 @@ export default function Sidebar({
         </svg>
       </SecBtn>
 
+      <SecBtn label="Media Downloader" active={activePanel === 'media'} onClick={() => toggle('media')}>
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+          <polygon points="6,5.5 11,8 6,10.5" fill="currentColor" stroke="none" />
+          <path d="M1.5 5.5h13" strokeOpacity=".4" />
+        </svg>
+      </SecBtn>
+
       <Divider />
 
       {/* ━━━ TIER 1 — Privacy (highlighted) ━━━ */}

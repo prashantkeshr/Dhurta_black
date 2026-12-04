@@ -169,6 +169,7 @@ contextBridge.exposeInMainWorld('dhurta', {
   mediaDownload:          (url: string)   => ipcRenderer.invoke('media:download', url),
   mediaYtdlpAvailable:    ()              => ipcRenderer.invoke('media:ytdlpAvailable'),
   mediaYtdlpDownload:     (opts: { pageUrl: string; format: string }) => ipcRenderer.invoke('media:ytdlpDownload', opts),
+  mediaScanPage:          (tabId: number) => ipcRenderer.invoke('media:scanPage', tabId),
 
   // Downloads
   getDownloads:           () =>           ipcRenderer.invoke('downloads:getAll'),
