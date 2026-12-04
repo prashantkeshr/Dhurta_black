@@ -115,7 +115,7 @@ contextBridge.exposeInMainWorld('dhurta', {
 
   // Panel layout sync
   setPanelWidth: (width: number) => ipcRenderer.invoke('panel:setWidth', width),
-  setChromeHeight: (height: number, left?: number) => ipcRenderer.invoke('layout:setChromeHeight', height, left),
+  setChromeHeight: (height: number, left?: number, bottom?: number) => ipcRenderer.invoke('layout:setChromeHeight', height, left, bottom),
 
   // Connection-trouble popup — floats above the BrowserView instead of growing the header
   showConnTroublePopup: (data: Record<string, unknown>) => ipcRenderer.invoke('connTrouble:show', data),
@@ -219,7 +219,7 @@ contextBridge.exposeInMainWorld('dhurta', {
   sendCrashReport: () => ipcRenderer.invoke('transparency:sendCrashReport'),
 
   // Native OS menus — render above BrowserViews
-  showThreeDotMenu: (opts: { url: string }) => ipcRenderer.invoke('menu:showThreeDot', opts),
+  showThreeDotMenu: (opts: { url: string; readerMode?: boolean; theme?: 'dark' | 'light'; showBookmarksBar?: boolean }) => ipcRenderer.invoke('menu:showThreeDot', opts),
 
   // Tab context menu — native OS menu so it renders above BrowserViews
   showTabContextMenu: (opts: { tabId: number; tabCount: number; x: number; y: number }) =>

@@ -248,7 +248,7 @@ export interface DhurtaAPI {
   getSetting(key: string): Promise<string>
   setSetting(key: string, value: string): Promise<void>
   setPanelWidth(width: number): Promise<void>
-  setChromeHeight(height: number, left?: number): Promise<void>
+  setChromeHeight(height: number, left?: number, bottom?: number): Promise<void>
   showConnTroublePopup(data: Record<string, unknown>): Promise<void>
   hideConnTroublePopup(): Promise<void>
   getSecuritySettings(): Promise<SecuritySettings>
@@ -303,7 +303,7 @@ export interface DhurtaAPI {
   openExtensionOptions(id: string): Promise<{ url?: string; error?: string }>
   showExtensionTrayMenu(): Promise<void>
   isBookmarked(url: string): Promise<boolean>
-  showThreeDotMenu(opts: { url: string }): Promise<void>
+  showThreeDotMenu(opts: { url: string; readerMode?: boolean; theme?: 'dark' | 'light'; showBookmarksBar?: boolean }): Promise<void>
   showTabContextMenu(opts: { tabId: number; tabCount: number; x: number; y: number }): Promise<void>
   showAppsPopup(pos: { x: number; y: number }): Promise<void>
   getAppIconDataUrl(url: string): Promise<string | null>

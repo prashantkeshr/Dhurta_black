@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBrowser } from './store/useBrowser'
 import { useTheme } from './store/useTheme'
 import TitleBar from './components/TitleBar'
+import DevStatusBar from './components/DevStatusBar'
 import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
 import URLBar from './components/URLBar'
@@ -486,12 +487,25 @@ export default function App() {
     const el = contentAreaRef.current
     const report = () => {
       const r = el.getBoundingClientRect()
-      window.dhurta.setChromeHeight(Math.round(r.top), Math.round(r.left))
+      const bottomInset = Math.max(0, window.innerHeight - r.bottom)
+      window.dhurta.setChromeHeight(Math.round(r.top), Math.round(r.left), Math.round(bottomInset))
     }
     report()
     const ro = new ResizeObserver(report)
     ro.observe(el)
-    return () => ro.disconnect()
+    window.addEventListener('resize', report)
+    return () => { ro.disconnect(); window.removeEventListener('resize', report) }
+  }, [])
+
+  // MCP server state — drives the sidebar dot and the status bar.
+  const [mcpStatus, setMcpStatus] = useState<{ running: boolean; port: number | null }>({ running: false, port: null })
+  useEffect(() => {
+    if (!isElectron) return
+    let active = true
+    const poll = () => window.dhurta.mcpServerStatus().then(st => { if (active) setMcpStatus(st) }).catch(() => {})
+    poll()
+    const t = setInterval(poll, 5000)
+    return () => { active = false; clearInterval(t) }
   }, [])
 
   // Drag-drop files onto the browser window
@@ -515,7 +529,7 @@ export default function App() {
       onDragOver={(e) => e.preventDefault()}
     >
       {/* Chrome hidden when video is fullscreen — BrowserView covers entire window */}
-      {!isVideoFullscreen && <TitleBar title={activeTab?.title ?? 'Dhurta'} onOpenOmni={() => handleNavigate('dhurta://omni')} />}
+      {!isVideoFullscreen && <TitleBar title={activeTab?.title ?? ''} />}
 
       <div className={['flex overflow-hidden', isVideoFullscreen ? 'h-screen' : 'flex-1'].join(' ')}>
         {/* Sidebar + panel drawer — hidden during video fullscreen */}
@@ -542,6 +556,7 @@ export default function App() {
               } : undefined}
               hasLock={lockStatus.hasPin}
               onSetupLock={() => setLockStatus({ locked: true, hasPin: false })}
+              mcpRunning={mcpStatus.running}
             />
             {activePanel && activePanelWidth > 0 && (
               <div
@@ -627,6 +642,7 @@ export default function App() {
                 pipActive={pipActive}
                 pipTitle={pipTitle}
               />
+              <div className="relative">
               <URLBar
                 url={urlInput}
                 loading={activeTab?.loading ?? false}
@@ -657,7 +673,11 @@ export default function App() {
                 onToggleBookmarksBar={toggleBookmarksBar}
                 readerMode={activeTab?.readerMode ?? false}
                 onToggleReader={() => activeTabId > 0 && toggleReader(activeTabId)}
+                onOpenSecurity={() => setActivePanel(activePanel === 'security' ? null : 'security')}
               />
+              {/* Page-load progress — on the URL bar's bottom edge so the native page view can't cover it */}
+              <PageLoadBar loading={activeTab?.loading ?? false} />
+              </div>
               {showBookmarksBar && (
                 <BookmarksBar
                   bookmarks={bookmarks}
@@ -721,8 +741,6 @@ export default function App() {
 
           {/* Content area */}
           <div ref={contentAreaRef} className="flex-1 relative bg-obsidian overflow-hidden">
-            {/* Page-load progress bar — Chrome-style thin bar at the top */}
-            <PageLoadBar loading={activeTab?.loading ?? false} />
 
             {/* Internal dhurta:// pages have no BrowserView of their own, so the
                 browser's normal Ctrl+scroll zoom (which sets zoom factor on the
@@ -762,6 +780,19 @@ export default function App() {
           </div>
         </div>
       </div>
+
+      {!isVideoFullscreen && (
+        <DevStatusBar
+          activeTab={activeTab}
+          activePanel={activePanel}
+          jsDisabled={jsDisabled}
+          zoomLevel={zoomLevel}
+          mcp={mcpStatus}
+          onToggleJS={toggleJS}
+          onZoomReset={zoomReset}
+          onOpenPanel={(p) => setActivePanel(p)}
+        />
+      )}
 
       {/* Tab search overlay — Ctrl+Shift+K */}
       {tabSearchOpen && (
@@ -824,16 +855,15 @@ function PageLoadBar({ loading }: { loading: boolean }) {
 
   return (
     <div
-      className="absolute top-0 left-0 right-0 h-[2.5px] z-50 pointer-events-none"
-      style={{ background: 'transparent' }}
+      aria-hidden
+      className="absolute bottom-0 left-0 right-0 h-0.5 z-50 pointer-events-none"
     >
       <div
         style={{
           height: '100%',
           width: `${width}%`,
-          background: 'linear-gradient(90deg, #BEDE91 0%, #D2EAB0 60%, #FFa040 100%)',
+          background: 'rgb(var(--color-accent))',
           transition: width === 100 ? 'width 0.2s ease-out' : 'width 0.06s linear',
-          boxShadow: '0 0 8px #BEDE9188',
         }}
       />
     </div>

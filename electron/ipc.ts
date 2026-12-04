@@ -569,13 +569,12 @@ let gestureSwipe     = true   // two-finger horizontal swipe → back / forward
 let bridgeServer: http.Server | null = null
 let bridgeCode: string | null = null
 
-// Layout constants — each row is border-box (height + its own border-b of 1px):
-//   TitleBar h-10 (40) +1  = 41
-//   TabBar   h-9  (36) +1  = 37
-//   URLBar   h-9  (36) +1  = 37
-// Total = 115px. Must match exactly, or the BrowserView native layer paints over
-// the bottom of the URL bar (making its buttons unclickable) or leaves a gap.
-const CHROME_HEIGHT = 115
+// Layout constants (Figma "02 Browser chrome"):
+//   TitleBar 32 + TabBar 34 + URLBar 40 = 106px above the page,
+//   Dev status bar 22px below it. The renderer reports the measured values via
+// layout:setChromeHeight; these are only the baseline until it does.
+const CHROME_HEIGHT = 106
+const STATUS_BAR_HEIGHT = 22
 
 // Dismissible banners (security warnings, update notices, the Ghost bootstrap
 // progress bar, the connection-trouble card) render BELOW the URL bar and
@@ -589,6 +588,8 @@ const CHROME_HEIGHT = 115
 let dynamicChromeHeight = CHROME_HEIGHT
 // Measured left edge of the content area (sidebar + open panel); -1 until the renderer reports it.
 let dynamicContentLeft = -1
+// Space reserved below the page (the dev status bar); 0 while it is hidden (video fullscreen).
+let dynamicContentBottom = STATUS_BAR_HEIGHT
 
 function getTabBounds(win: BrowserWindow) {
   // setBounds() and getBounds() both use logical (device-independent) pixels on
@@ -601,7 +602,7 @@ function getTabBounds(win: BrowserWindow) {
     x,
     y: dynamicChromeHeight,
     width:  Math.max(100, w - x),
-    height: Math.max(100, h - dynamicChromeHeight),
+    height: Math.max(100, h - dynamicChromeHeight - dynamicContentBottom),
   }
 }
 
@@ -2714,9 +2715,10 @@ export function registerIpcHandlers() {
   // Chrome height sync — see dynamicChromeHeight's comment above CHROME_HEIGHT.
   // Never shrinks below the static baseline (TitleBar+TabBar+URLBar); only
   // grows to cover whatever banners are currently stacked above the content area.
-  ipcMain.handle('layout:setChromeHeight', (_e, height: number, left?: number) => {
+  ipcMain.handle('layout:setChromeHeight', (_e, height: number, left?: number, bottom?: number) => {
     dynamicChromeHeight = Math.max(CHROME_HEIGHT, Math.round(height))
     if (typeof left === 'number' && Number.isFinite(left) && left >= 0) dynamicContentLeft = Math.round(left)
+    if (typeof bottom === 'number' && Number.isFinite(bottom) && bottom >= 0) dynamicContentBottom = Math.min(200, Math.round(bottom))
     const win = getMainWindow()
     const tab = tabs.get(activeTabId)
     if (win && tab && !isNewTabUrl(tab.url)) {
@@ -3588,7 +3590,7 @@ export function registerIpcHandlers() {
   })
 
   // Native three-dot menu — renders at OS level so it appears ABOVE BrowserViews
-  ipcMain.handle('menu:showThreeDot', (_e, opts: { url: string }) => {
+  ipcMain.handle('menu:showThreeDot', (_e, opts: { url: string; readerMode?: boolean; theme?: 'dark' | 'light'; showBookmarksBar?: boolean }) => {
     const win = getMainWindow()
     if (!win) return
 
@@ -3608,6 +3610,11 @@ export function registerIpcHandlers() {
       { type: 'separator' },
       // ── Page tools ────────────────────────────────────────────────────────
       { label: 'Find in Page',     accelerator: 'CmdOrCtrl+F', click: () => send('findInPage') },
+      { label: 'Reader Mode',      type: 'checkbox', checked: !!opts?.readerMode, click: () => send('urlbarTool', { tool: 'reader' }) },
+      { label: 'Eye Protection…',  click: () => send('urlbarTool', { tool: 'warmth' }) },
+      { label: opts?.theme === 'light' ? 'Dark Theme' : 'Light Theme', click: () => send('urlbarTool', { tool: 'theme' }) },
+      { label: 'Show Bookmarks Bar', type: 'checkbox', checked: !!opts?.showBookmarksBar, click: () => send('urlbarTool', { tool: 'bookmarksBar' }) },
+      { label: 'Open File…',       click: () => send('urlbarTool', { tool: 'openFile' }) },
       { label: 'Pop Out Page',     click: () => {
         const tab = tabs.get(activeTabId)
         const url = tab?.url ?? ''
