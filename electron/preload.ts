@@ -236,6 +236,7 @@ contextBridge.exposeInMainWorld('dhurta', {
 
   // AI assistant — extract page text for local LLM
   getPageTextForAI: (tabId: number) => ipcRenderer.invoke('ai:getPageText', tabId),
+  getConsoleErrors: (tabId: number) => ipcRenderer.invoke('ai:getConsoleErrors', tabId),
 
   // Notification permission — respond to a pending request
   respondPermission: (tabId: number, origin: string, allow: boolean, remember: boolean) =>

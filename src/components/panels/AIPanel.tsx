@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react'
+import { Panel, PanelHeader, PanelBody, IconBtn, Btn, Segmented, StatusPill, TextInput } from './PanelKit'
+import Icon from '../ui/Icon'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
@@ -8,6 +10,9 @@ type EngineStatus = 'idle' | 'loading' | 'ready' | 'error'
 interface Message {
   role: 'user' | 'assistant'
   content: string
+  /** What the bubble shows for user turns (content also carries injected context). */
+  display?: string
+  context?: string[]
 }
 
 const STORAGE_KEY = 'dhurta_ai_settings'
@@ -87,6 +92,7 @@ export default function AIPanel({ activeTabId, activeTabUrl, activeTabTitle }: P
   const [showSettings, setShowSettings] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pageLoading, setPageLoading] = useState(false)
+  const [attached, setAttached] = useState<{ label: string; text: string }[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -150,11 +156,11 @@ export default function AIPanel({ activeTabId, activeTabUrl, activeTabTitle }: P
   }, [engineStatus])
 
   // ── send (device AI) ──────────────────────────────────────────────────────
-  const sendDevice = useCallback(async (userText: string, contextPrefix?: string) => {
+  const sendDevice = useCallback(async (userText: string, contextPrefix?: string, contextLabels?: string[]) => {
     if (!userText.trim() || streaming) return
     setError(null)
 
-    const userMsg: Message = { role: 'user', content: contextPrefix ? `${contextPrefix}\n\n${userText}` : userText }
+    const userMsg: Message = { role: 'user', content: contextPrefix ? `${contextPrefix}\n\n${userText}` : userText, display: userText, context: contextLabels }
     const history = [...messages, userMsg]
     setMessages(history)
     setInput('')
@@ -199,11 +205,11 @@ export default function AIPanel({ activeTabId, activeTabUrl, activeTabTitle }: P
   }, [messages, streaming, deviceModel, initEngine])
 
   // ── send (API) ────────────────────────────────────────────────────────────
-  const sendApi = useCallback(async (userText: string, contextPrefix?: string) => {
+  const sendApi = useCallback(async (userText: string, contextPrefix?: string, contextLabels?: string[]) => {
     if (!userText.trim() || streaming) return
     setError(null)
 
-    const userMsg: Message = { role: 'user', content: contextPrefix ? `${contextPrefix}\n\n${userText}` : userText }
+    const userMsg: Message = { role: 'user', content: contextPrefix ? `${contextPrefix}\n\n${userText}` : userText, display: userText, context: contextLabels }
     const history = [...messages, userMsg]
     setMessages(history)
     setInput('')
@@ -265,8 +271,8 @@ export default function AIPanel({ activeTabId, activeTabUrl, activeTabTitle }: P
     }
   }, [endpoint, model, messages, streaming])
 
-  const send = useCallback((userText: string, contextPrefix?: string) => {
-    return mode === 'device' ? sendDevice(userText, contextPrefix) : sendApi(userText, contextPrefix)
+  const send = useCallback((userText: string, contextPrefix?: string, contextLabels?: string[]) => {
+    return mode === 'device' ? sendDevice(userText, contextPrefix, contextLabels) : sendApi(userText, contextPrefix, contextLabels)
   }, [mode, sendDevice, sendApi])
 
   // ── page helpers ──────────────────────────────────────────────────────────
@@ -303,289 +309,208 @@ export default function AIPanel({ activeTabId, activeTabUrl, activeTabTitle }: P
   const isDeviceReady = mode === 'device' && engineStatus === 'ready'
   const isDeviceLoading = mode === 'device' && engineStatus === 'loading'
 
-  return (
-    <div className="flex flex-col h-full bg-surface text-text text-[13px]">
 
-      {/* ── Header ── */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-border shrink-0">
-        <div className="flex items-center gap-2">
-          <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.4" className="text-saffron">
-            <circle cx="6.5" cy="4.5" r="2.5" />
-            <path d="M2 11c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4" />
-          </svg>
-          <span className="font-medium text-[12px] tracking-wide">AI Assistant</span>
-          {mode === 'device' ? (
-            engineStatus === 'ready' ? (
-              <span className="text-[10px] text-[#BEDE91] bg-[#BEDE91]/10 border border-[#BEDE91]/30 px-1.5 py-0.5 rounded">● on-device</span>
-            ) : engineStatus === 'loading' ? (
-              <span className="text-[10px] text-saffron bg-saffron/10 border border-saffron/30 px-1.5 py-0.5 rounded flex items-center gap-1">
-                <span className="w-2 h-2 border border-saffron border-t-transparent rounded-full animate-spin inline-block" />
-                loading…
-              </span>
-            ) : (
-              <span className="text-[10px] text-muted bg-surface/60 border border-border px-1.5 py-0.5 rounded">on-device</span>
-            )
-          ) : (
-            availableModels.length > 0 ? (
-              <span className="text-[10px] text-green-400 bg-green-900/20 border border-green-700/40 px-1.5 py-0.5 rounded">● connected</span>
-            ) : (
-              <span className="text-[10px] text-muted bg-surface/60 border border-border px-1.5 py-0.5 rounded">api</span>
-            )
-          )}
-        </div>
-        <div className="flex items-center gap-1">
-          {messages.length > 0 && (
-            <button onClick={handleClear} title="Clear conversation"
-              className="text-muted hover:text-saffron transition-colors text-[10px] px-1.5 py-0.5 border border-border/50 hover:border-saffron/50 rounded">
-              clear
-            </button>
-          )}
-          <button onClick={() => setShowSettings(v => !v)} title="Settings"
-            className={['w-6 h-6 flex items-center justify-center transition-colors', showSettings ? 'text-saffron' : 'text-muted hover:text-saffron'].join(' ')}>
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3">
-              <circle cx="6" cy="6" r="2" />
-              <path d="M6 1v1.5M6 9.5V11M1 6h1.5M9.5 6H11M2.64 2.64l1.06 1.06M8.3 8.3l1.06 1.06M2.64 9.36l1.06-1.06M8.3 3.7l1.06-1.06" strokeLinecap="square" />
-            </svg>
-          </button>
-        </div>
+  // ── page context to attach to the next message (Figma "Add page context") ──
+  const injectors: { id: string; label: string; run: () => Promise<{ label: string; text: string } | string> }[] = [
+    {
+      id: 'dom', label: '+ Inject current page DOM',
+      run: async () => {
+        const text = await getPageContext()
+        return text ? { label: 'Page content', text: `Page: "${activeTabTitle ?? activeTabUrl ?? ''}" (${activeTabUrl ?? ''})\n\n${text}` } : 'This page has no readable text.'
+      },
+    },
+    {
+      id: 'requests', label: '+ Inject recent network requests',
+      run: async () => {
+        const reqs = await window.dhurta.getRequests(activeTabId).catch(() => [])
+        if (!reqs.length) return 'No requests recorded for this tab yet — reload the page first.'
+        const recent = reqs.slice(-40)
+        return { label: `Requests (${recent.length})`, text: recent.map(r => `${r.method} ${r.status ?? '—'} ${r.type} ${r.url}`).join('\n') }
+      },
+    },
+    {
+      id: 'console', label: '+ Inject page console errors',
+      run: async () => {
+        const logs = await window.dhurta.getConsoleErrors(activeTabId).catch(() => [])
+        if (!logs.length) return 'No console warnings or errors on this page.'
+        return { label: `Console (${logs.length})`, text: logs.map(l => `[${l.level}] ${l.message}${l.source ? ` (${l.source}:${l.line})` : ''}`).join('\n') }
+      },
+    },
+    {
+      id: 'selection', label: '+ Inject selected text',
+      run: async () => {
+        const res = await window.dhurta.executeInTab(activeTabId, 'window.getSelection()?.toString() ?? ""').catch(() => ({ result: '' }))
+        const sel = typeof res?.result === 'string' ? res.result.trim() : ''
+        return sel ? { label: 'Selection', text: `Selected text:\n"${sel.slice(0, 6000)}"` } : 'No text selected — select some text on the page first.'
+      },
+    },
+  ]
+
+  const inject = async (id: string) => {
+    if (!isElectron || !activeTabId) { setError('Open a web page in a tab first.'); return }
+    const item = injectors.find(i => i.id === id)!
+    setPageLoading(true); setError(null)
+    try {
+      const r = await item.run()
+      if (typeof r === 'string') setError(r)
+      else setAttached(prev => [...prev.filter(a => a.label.split(' (')[0] !== r.label.split(' (')[0]), r])
+    } catch (e: any) { setError(friendlyError(e?.message ?? 'Could not read the page')) }
+    setPageLoading(false)
+  }
+
+  const submit = (text = input) => {
+    if (!text.trim() || streaming || chatLocked) return
+    const prefix = attached.length ? attached.map(a => `### ${a.label}\n${a.text}`).join('\n\n') : undefined
+    const labels = attached.length ? attached.map(a => a.label) : undefined
+    setAttached([])
+    send(text, prefix, labels)
+  }
+
+  const chatLocked = mode === 'device' && engineStatus !== 'ready'
+  const modelName = mode === 'device' ? deviceLabel.split(' ·')[0] : model
+
+  return (
+    <Panel>
+      <PanelHeader
+        title="AI Panel"
+        icon={<Icon src="sidebar/ai" size={18} />}
+        actions={<>
+          {messages.length > 0 && <IconBtn label="Clear conversation" onClick={handleClear}>⌫</IconBtn>}
+          <IconBtn label="Model settings" onClick={() => setShowSettings(v => !v)} active={showSettings}>⌖</IconBtn>
+        </>}
+      />
+
+      <div className="flex h-9 shrink-0 items-center gap-2 px-3">
+        <button type="button" onClick={() => setShowSettings(v => !v)} aria-expanded={showSettings} className="min-w-0 truncate text-left text-[12px] text-text hover:text-accent">
+          Model: {modelName} ▾
+        </button>
+        <span className="flex-1" />
+        {mode === 'device'
+          ? <StatusPill tone={engineStatus === 'ready' ? 'success' : engineStatus === 'loading' ? 'warning' : engineStatus === 'error' ? 'danger' : 'muted'}>
+              ● {engineStatus === 'ready' ? 'On-device' : engineStatus === 'loading' ? `${engineProgressPct}%` : engineStatus === 'error' ? 'Error' : 'Not loaded'}
+            </StatusPill>
+          : <StatusPill tone={availableModels.length ? 'success' : 'muted'}>● {availableModels.length ? 'Connected' : 'Local API'}</StatusPill>}
       </div>
 
-      {/* ── Settings drawer ── */}
       {showSettings && (
-        <div className="px-3 py-2.5 border-b border-border bg-obsidian/40 shrink-0 space-y-2.5">
-
-          {/* Mode toggle */}
-          <div className="flex items-center gap-1 p-0.5 bg-obsidian rounded-lg border border-border">
-            <button
-              onClick={() => { setMode('device'); persist({ mode: 'device' }) }}
-              className={['flex-1 text-[11px] py-1 rounded-md transition-colors font-medium', mode === 'device' ? 'bg-saffron/15 text-saffron border border-saffron/30' : 'text-muted hover:text-text'].join(' ')}
-            >
-              On-Device AI
-            </button>
-            <button
-              onClick={() => { setMode('api'); persist({ mode: 'api' }); fetchModels(endpoint) }}
-              className={['flex-1 text-[11px] py-1 rounded-md transition-colors font-medium', mode === 'api' ? 'bg-saffron/15 text-saffron border border-saffron/30' : 'text-muted hover:text-text'].join(' ')}
-            >
-              Ollama / API
-            </button>
-          </div>
-
+        <div className="flex shrink-0 flex-col gap-2.5 bg-surface-2 p-3">
+          <Segmented
+            value={mode}
+            onChange={v => { setMode(v); persist({ mode: v }); if (v === 'api') fetchModels(endpoint) }}
+            options={[{ value: 'device', label: 'On-device' }, { value: 'api', label: 'Ollama / API' }]}
+          />
           {mode === 'device' ? (
             <>
-              <p className="text-[10px] text-muted">Runs entirely on your device — no data leaves your machine. Requires WebGPU-capable GPU.</p>
-              <label className="block text-[11px] text-muted mb-0.5">Model</label>
+              <p className="text-[11px] leading-[16px] text-muted">Runs entirely on your GPU (WebGPU). Nothing leaves this machine.</p>
               <select
                 value={deviceModel}
                 onChange={e => { setDeviceModel(e.target.value); setEngineStatus('idle'); engineRef.current = null; persist({ deviceModel: e.target.value }) }}
-                className="w-full bg-surface border border-border text-text text-[11px] px-2 py-1 rounded outline-none focus:border-saffron/60"
+                aria-label="On-device model"
+                className="h-8 w-full rounded-lg border-[0.5px] border-border bg-obsidian px-2 text-[12px] text-text outline-none focus:border-accent"
               >
                 {DEVICE_MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
               </select>
-              <button
-                onClick={() => initEngine(deviceModel)}
-                disabled={engineStatus === 'loading' || engineStatus === 'ready'}
-                className="w-full py-1.5 text-[11px] rounded bg-saffron/10 border border-saffron/30 text-saffron hover:bg-saffron/20 disabled:opacity-40 disabled:cursor-default transition-colors font-medium"
-              >
-                {engineStatus === 'ready' ? '✓ Model loaded' : engineStatus === 'loading' ? 'Loading…' : 'Load Model'}
-              </button>
-              {engineStatus === 'loading' && engineProgress && (
-                <div className="space-y-1">
-                  <div className="w-full bg-border/40 rounded-full h-1">
-                    <div className="bg-saffron h-1 rounded-full transition-all duration-300" style={{ width: `${engineProgressPct}%` }} />
-                  </div>
-                  <p className="text-[10px] text-muted/70 truncate">{engineProgress}</p>
-                </div>
-              )}
+              <Btn variant="secondary" onClick={() => initEngine(deviceModel)} disabled={engineStatus === 'loading' || engineStatus === 'ready'}>
+                {engineStatus === 'ready' ? '✓ Model loaded' : engineStatus === 'loading' ? 'Loading…' : 'Load model'}
+              </Btn>
             </>
           ) : (
             <>
-              <p className="text-[10px] text-muted">Works with Ollama, LM Studio, or any OpenAI-compatible local server.</p>
-              <label className="block text-[11px] text-muted mb-0.5">Endpoint</label>
-              <input
-                value={endpoint}
-                onChange={e => { setEndpoint(e.target.value); persist({ endpoint: e.target.value }) }}
-                onBlur={e => fetchModels(e.target.value)}
-                placeholder="http://localhost:11434"
-                className="w-full bg-surface border border-border text-text text-[11px] px-2 py-1 rounded outline-none focus:border-saffron/60 font-mono"
-              />
-              <div className="flex items-center justify-between">
-                <label className="block text-[11px] text-muted">Model</label>
-                <button onClick={() => fetchModels(endpoint)} disabled={loadingModels}
-                  className="text-[10px] text-saffron hover:text-saffron/70 transition-colors disabled:opacity-40 font-mono">
-                  {loadingModels ? '…' : '↺ detect'}
-                </button>
+              <p className="text-[11px] leading-[16px] text-muted">Ollama, LM Studio or any OpenAI-compatible server on this machine.</p>
+              <TextInput value={endpoint} onChange={e => { setEndpoint(e.target.value); persist({ endpoint: e.target.value }) }} onBlur={e => fetchModels(e.target.value)} placeholder="http://localhost:11434" aria-label="Endpoint" className="font-mono text-[11px]" />
+              <div className="flex gap-2">
+                {availableModels.length > 0 ? (
+                  <select value={model} onChange={e => { setModel(e.target.value); persist({ model: e.target.value }) }} aria-label="Model"
+                    className="h-8 min-w-0 flex-1 rounded-lg border-[0.5px] border-border bg-obsidian px-2 font-mono text-[11px] text-text outline-none focus:border-accent">
+                    {availableModels.map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                ) : (
+                  <TextInput value={model} onChange={e => { setModel(e.target.value); persist({ model: e.target.value }) }} placeholder="llama3" aria-label="Model" className="flex-1 font-mono text-[11px]" />
+                )}
+                <Btn variant="ghost" onClick={() => fetchModels(endpoint)} disabled={loadingModels}>{loadingModels ? '…' : '↺ Detect'}</Btn>
               </div>
-              {availableModels.length > 0 ? (
-                <select value={model} onChange={e => { setModel(e.target.value); persist({ model: e.target.value }) }}
-                  className="w-full bg-surface border border-border text-text text-[11px] px-2 py-1 rounded outline-none focus:border-saffron/60 font-mono">
-                  {availableModels.map(m => <option key={m} value={m}>{m}</option>)}
-                </select>
-              ) : (
-                <input value={model} onChange={e => { setModel(e.target.value); persist({ model: e.target.value }) }}
-                  placeholder="llama3"
-                  className="w-full bg-surface border border-border text-text text-[11px] px-2 py-1 rounded outline-none focus:border-saffron/60 font-mono"
-                />
-              )}
-              <p className="text-[10px] text-muted/60">Ollama: <span className="font-mono">:11434</span> · LM Studio: <span className="font-mono">:1234</span></p>
+              <p className="font-mono text-[10px] text-muted">Ollama :11434 · LM Studio :1234</p>
             </>
           )}
         </div>
       )}
 
-      {/* ── Device AI progress (shown outside settings too) ── */}
-      {isDeviceLoading && !showSettings && (
-        <div className="px-3 py-2 shrink-0 border-b border-border bg-obsidian/40">
-          <div className="flex items-center gap-2 text-[11px] text-muted mb-1.5">
-            <span className="inline-block w-3 h-3 border border-saffron border-t-transparent rounded-full animate-spin shrink-0" />
-            <span className="truncate">{engineProgress || 'Loading model…'}</span>
+      {isDeviceLoading && (
+        <div className="flex shrink-0 flex-col gap-1.5 px-3 pb-2">
+          <div className="h-[3px] w-full overflow-hidden rounded-full bg-surface-3">
+            <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${engineProgressPct}%` }} />
           </div>
-          <div className="w-full bg-border/40 rounded-full h-1">
-            <div className="bg-saffron h-1 rounded-full transition-all duration-300" style={{ width: `${engineProgressPct}%` }} />
-          </div>
+          <p className="truncate text-[10px] text-muted">{engineProgress || 'Loading model…'}</p>
         </div>
       )}
 
-      {/* ── Device AI idle — show Load Model prompt ── */}
-      {mode === 'device' && engineStatus === 'idle' && messages.length === 0 && !showSettings && (
-        <div className="px-3 pt-4 pb-2 flex flex-col items-center text-center gap-3 shrink-0">
-          <div className="w-10 h-10 rounded-full bg-saffron/10 border border-saffron/20 flex items-center justify-center">
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" className="text-saffron">
-              <rect x="2" y="2" width="14" height="14" rx="2" />
-              <path d="M6 9h6M9 6v6" strokeLinecap="round" />
-            </svg>
-          </div>
-          <div>
-            <p className="text-[12px] font-medium text-text mb-0.5">On-Device AI</p>
-            <p className="text-[11px] text-muted">Runs <span className="text-[#BEDE91]">entirely on your device</span> — no internet, no API key, complete privacy.</p>
-          </div>
-          <p className="text-[10px] text-muted/70">Model: {deviceLabel}</p>
-          <button
-            onClick={() => initEngine(deviceModel)}
-            className="px-4 py-1.5 text-[12px] rounded bg-saffron/10 border border-saffron/30 text-saffron hover:bg-saffron/20 transition-colors font-medium"
-          >
-            Load Model
-          </button>
-          <p className="text-[10px] text-muted/50">First load downloads the model (~200 MB–2 GB). Cached after that.</p>
+      <PanelBody className="flex flex-col">
+        <div className="flex shrink-0 flex-col gap-2 p-3">
+          <p className="text-[10px] uppercase leading-4 text-muted">Add page context</p>
+          {injectors.map(i => (
+            <Btn key={i.id} variant="secondary" className="w-full" onClick={() => inject(i.id)} disabled={pageLoading || streaming}>{i.label}</Btn>
+          ))}
         </div>
-      )}
+        <div className="h-px shrink-0 bg-border" />
 
-      {/* ── Page-content loading indicator ── */}
-      {pageLoading && (
-        <div className="px-3 py-2 shrink-0 border-b border-border bg-obsidian/40">
-          <div className="flex items-center gap-2 text-[11px] text-muted">
-            <span className="inline-block w-3 h-3 border border-saffron border-t-transparent rounded-full animate-spin" />
-            Reading page content…
-          </div>
+        <div className="flex flex-col gap-3 p-3">
+          {messages.length === 0 && !streaming && (
+            mode === 'device' && engineStatus === 'idle' ? (
+              <div className="flex flex-col items-center gap-2 rounded-[10px] bg-surface-2 p-4 text-center">
+                <p className="text-[13px] text-text">On-device AI</p>
+                <p className="text-[11px] leading-[16px] text-muted">No internet, no API key. The first load downloads {deviceLabel.split('· ')[1]?.split(' ')[0] ?? 'the model'} and caches it.</p>
+                <Btn variant="primary" onClick={() => initEngine(deviceModel)}>Load {modelName}</Btn>
+              </div>
+            ) : !chatLocked && (
+              <div className="flex flex-col gap-2">
+                <p className="text-[11px] leading-[16px] text-muted">Attach page context above, then ask a question — or start with:</p>
+                <Btn variant="ghost" className="w-full" onClick={handleSummarizePage} disabled={pageLoading}>Summarize this page</Btn>
+              </div>
+            )
+          )}
+          {messages.map((m, i) => <MessageBubble key={i} message={m} />)}
+          {streaming && <MessageBubble message={{ role: 'assistant', content: streamBuffer || '…' }} streaming />}
+          {pageLoading && <p className="text-[11px] text-muted">Reading the page…</p>}
+          {error && <div role="alert" className="rounded-[10px] bg-danger/15 px-3 py-2 text-[12px] text-danger">{error}</div>}
+          <div ref={bottomRef} />
         </div>
-      )}
+      </PanelBody>
 
-      {/* ── Quick actions (shown when no messages yet and engine ready or mode=api) ── */}
-      {messages.length === 0 && !streaming && !pageLoading && (isDeviceReady || mode === 'api') && (
-        <div className="px-3 pt-3 pb-2 shrink-0">
-          <p className="text-[11px] text-muted mb-2">Quick actions</p>
-          <div className="flex flex-col gap-1.5">
-            <QuickBtn label="Summarize this page" icon={<PageIcon />} onClick={handleSummarizePage} disabled={streaming} />
-            <QuickBtn label="What is this page about?" icon={<InfoIcon />} disabled={streaming}
-              onClick={async () => {
-                const text = await getPageContext()
-                const title = activeTabTitle ?? activeTabUrl ?? 'this page'
-                send('What is this page about? Give a brief 2-3 sentence overview.',
-                  text ? `Page: "${title}"\n\nContent:\n${text}` : `Page: "${title}"`)
-              }}
-            />
-            <QuickBtn label="Extract key points" icon={<ListIcon />} disabled={streaming}
-              onClick={async () => {
-                const text = await getPageContext()
-                const title = activeTabTitle ?? activeTabUrl ?? 'this page'
-                send('Extract the key points from this page as a bullet list.',
-                  text ? `Page: "${title}"\n\nContent:\n${text}` : `Page: "${title}"`)
-              }}
-            />
-            <QuickBtn label="Explain selected text" icon={<SelectIcon />} disabled={streaming}
-              onClick={async () => {
-                if (!isElectron) return
-                const res = await window.dhurta.executeInTab(activeTabId, 'window.getSelection()?.toString() ?? ""').catch(() => ({ result: '' }))
-                const selection = typeof res?.result === 'string' ? res.result.trim() : ''
-                if (!selection) { setError('No text selected — select some text on the page first.'); return }
-                send('Explain this text clearly and concisely:', `Selected text:\n"${selection}"`)
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ── Messages ── */}
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-3 min-h-0">
-        {messages.map((msg, i) => <MessageBubble key={i} message={msg} />)}
-        {streaming && streamBuffer && <MessageBubble message={{ role: 'assistant', content: streamBuffer }} streaming />}
-        {error && (
-          <div className="bg-red-950/40 border border-red-700/40 rounded px-2.5 py-2 text-[11px] text-red-400">
-            <span className="font-medium">Error: </span>{error}
+      {/* Composer (Figma 2:1044) */}
+      <div className="flex shrink-0 flex-col gap-2 bg-surface-2 p-3">
+        {attached.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {attached.map(a => (
+              <span key={a.label} className="inline-flex items-center gap-1 rounded bg-secondary-tint px-1.5 py-0.5 font-mono text-[10px] text-secondary">
+                {a.label}
+                <button type="button" aria-label={`Remove ${a.label}`} onClick={() => setAttached(prev => prev.filter(x => x !== a))} className="hover:text-text">×</button>
+              </span>
+            ))}
           </div>
         )}
-        <div ref={bottomRef} />
-      </div>
-
-      {/* ── Input area ── */}
-      <div className="border-t border-border px-3 py-2 shrink-0">
-        {mode === 'device' && engineStatus !== 'ready' && engineStatus !== 'loading' && (
-          <p className="text-[10px] text-muted/50 mb-1.5 text-center">Load model in settings to chat</p>
-        )}
-        <div className="flex gap-2 items-end">
+        <div className="flex items-start gap-2">
           <textarea
             ref={textareaRef}
             value={input}
             onChange={e => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={mode === 'device' && engineStatus !== 'ready' && engineStatus !== 'loading'}
-            placeholder={mode === 'device' && engineStatus === 'idle' ? 'Load model first…' : 'Ask anything… (Enter to send, Shift+Enter for newline)'}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
+            disabled={chatLocked && !isDeviceLoading}
+            placeholder={chatLocked ? 'Load a model to start…' : 'Ask about this page…'}
+            aria-label="Message"
             rows={2}
-            className="flex-1 bg-obsidian/60 border border-border text-text text-[12px] px-2.5 py-1.5 rounded resize-none outline-none focus:border-saffron/60 placeholder:text-muted/50 leading-snug disabled:opacity-40"
+            className="min-h-[36px] min-w-0 flex-1 resize-none bg-transparent text-[12px] leading-[18px] text-text outline-none placeholder:text-muted disabled:opacity-50"
           />
-          {streaming ? (
-            <button onClick={handleStop} title="Stop"
-              className="w-8 h-8 flex items-center justify-center bg-red-900/40 border border-red-700/60 text-red-400 hover:text-red-300 rounded transition-colors shrink-0">
-              <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor"><rect x="1" y="1" width="8" height="8" rx="1" /></svg>
-            </button>
-          ) : (
-            <button onClick={() => send(input)} disabled={!input.trim() || (mode === 'device' && engineStatus !== 'ready')}
-              title="Send (Enter)"
-              className="w-8 h-8 flex items-center justify-center bg-saffron/10 border border-saffron/40 text-saffron hover:bg-saffron/20 rounded transition-colors disabled:opacity-30 disabled:cursor-default shrink-0">
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square">
-                <line x1="2" y1="6" x2="10" y2="6" /><polyline points="7,3 10,6 7,9" />
-              </svg>
-            </button>
-          )}
+          {streaming
+            ? <IconBtn label="Stop generating" tone="danger" onClick={handleStop}>■</IconBtn>
+            : <IconBtn label="Send (Enter)" onClick={() => submit()}>↵</IconBtn>}
         </div>
-        <p className="text-[10px] text-muted/40 mt-1">
-          {mode === 'device' ? 'All inference runs locally on your GPU — zero data leaves your machine.' : 'Processed by your local AI server — no cloud.'}
-        </p>
+        <div className="flex justify-between text-[10px] leading-4 text-muted">
+          <span>↵ Send</span>
+          <span>{mode === 'device' ? 'Runs locally' : 'Local server · no cloud'}</span>
+          <span>Shift+↵ new line</span>
+        </div>
       </div>
-    </div>
-  )
-}
-
-// ── Icon helpers ──────────────────────────────────────────────────────────────
-function PageIcon() {
-  return <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="1" y="1" width="9" height="9" rx="1" /><line x1="3" y1="3.5" x2="8" y2="3.5" /><line x1="3" y1="5.5" x2="8" y2="5.5" /><line x1="3" y1="7.5" x2="5.5" y2="7.5" /></svg>
-}
-function InfoIcon() {
-  return <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3"><circle cx="5.5" cy="5.5" r="4.5" /><path d="M5.5 5.5V5a1.2 1.2 0 1 1 1.2-1.2" /><circle cx="5.5" cy="7.5" r="0.6" fill="currentColor" stroke="none" /></svg>
-}
-function ListIcon() {
-  return <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3"><line x1="2" y1="2.5" x2="9" y2="2.5" /><circle cx="2" cy="5.5" r="0.8" fill="currentColor" stroke="none" /><line x1="3.5" y1="5.5" x2="9" y2="5.5" /><circle cx="2" cy="8.5" r="0.8" fill="currentColor" stroke="none" /><line x1="3.5" y1="8.5" x2="9" y2="8.5" /></svg>
-}
-function SelectIcon() {
-  return <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3"><path d="M2 2h7M2 4.5h5M2 7h7M2 9.5h4" strokeLinecap="round" /><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none" /></svg>
-}
-
-function QuickBtn({ label, icon, onClick, disabled }: { label: string; icon: React.ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button onClick={onClick} disabled={disabled}
-      className="flex items-center gap-2 w-full text-left px-2.5 py-1.5 bg-obsidian/40 border border-border hover:border-saffron/50 hover:text-saffron text-muted rounded text-[11px] transition-colors disabled:opacity-40 disabled:cursor-default">
-      <span className="shrink-0 text-saffron/70">{icon}</span>
-      {label}
-    </button>
+    </Panel>
   )
 }
 
@@ -621,12 +546,12 @@ function renderMarkdown(text: string): React.ReactNode[] {
       } else if (first.type === 'code') {
         const end = rem.indexOf('`', first.idx + 1)
         if (end < 0) { parts.push(rem); break }
-        parts.push(<code key={k++} className="font-mono text-[11px] bg-obsidian/60 text-saffron px-1 rounded">{rem.slice(first.idx + 1, end)}</code>)
+        parts.push(<code key={k++} className="rounded bg-obsidian px-1 font-mono text-[11px] text-secondary">{rem.slice(first.idx + 1, end)}</code>)
         rem = rem.slice(end + 1)
       } else {
         const end = rem.indexOf('*', first.idx + 1)
         if (end < 0) { parts.push(rem); break }
-        parts.push(<em key={k++} className="italic text-text/80">{rem.slice(first.idx + 1, end)}</em>)
+        parts.push(<em key={k++} className="italic">{rem.slice(first.idx + 1, end)}</em>)
         rem = rem.slice(end + 1)
       }
     }
@@ -638,37 +563,40 @@ function renderMarkdown(text: string): React.ReactNode[] {
       if (!inCode) { inCode = true; codeLines = [] }
       else {
         nodes.push(
-          <pre key={key++} className="bg-obsidian border border-border rounded p-2 text-[10px] font-mono text-saffron/90 overflow-x-auto my-1 leading-relaxed">
+          <pre key={key++} className="my-1 overflow-x-auto rounded-lg bg-obsidian p-2 font-mono text-[11px] leading-[17px] text-secondary">
             <code>{codeLines.join('\n')}</code>
-          </pre>
+          </pre>,
         )
         inCode = false
       }
       continue
     }
     if (inCode) { codeLines.push(line); continue }
-    if (line.startsWith('### ')) { nodes.push(<h3 key={key++} className="text-[12px] font-semibold text-text mt-2 mb-0.5">{inlineFormat(line.slice(4))}</h3>); continue }
-    if (line.startsWith('## '))  { nodes.push(<h2 key={key++} className="text-[13px] font-semibold text-text mt-2 mb-1">{inlineFormat(line.slice(3))}</h2>); continue }
-    if (line.startsWith('# '))   { nodes.push(<h1 key={key++} className="text-[14px] font-bold text-saffron mt-2 mb-1">{inlineFormat(line.slice(2))}</h1>); continue }
-    if (line.match(/^[-*] /))    { nodes.push(<div key={key++} className="flex gap-1.5 leading-snug"><span className="text-saffron/60 shrink-0 mt-0.5">•</span><span>{inlineFormat(line.slice(2))}</span></div>); continue }
-    if (line.match(/^\d+\. /))   { const m = line.match(/^(\d+)\. (.*)/)!; nodes.push(<div key={key++} className="flex gap-1.5 leading-snug"><span className="text-saffron/60 shrink-0 tabular-nums min-w-[1rem]">{m[1]}.</span><span>{inlineFormat(m[2])}</span></div>); continue }
+    if (line.startsWith('### ')) { nodes.push(<h3 key={key++} className="mt-1 text-[12px] font-semibold text-text">{inlineFormat(line.slice(4))}</h3>); continue }
+    if (line.startsWith('## '))  { nodes.push(<h2 key={key++} className="mt-1 text-[13px] font-semibold text-text">{inlineFormat(line.slice(3))}</h2>); continue }
+    if (line.startsWith('# '))   { nodes.push(<h1 key={key++} className="mt-1 text-[14px] font-semibold text-accent">{inlineFormat(line.slice(2))}</h1>); continue }
+    if (line.match(/^[-*] /))    { nodes.push(<div key={key++} className="flex gap-1.5"><span className="shrink-0 text-secondary">•</span><span>{inlineFormat(line.slice(2))}</span></div>); continue }
+    if (line.match(/^\d+\. /))   { const m = line.match(/^(\d+)\. (.*)/)!; nodes.push(<div key={key++} className="flex gap-1.5"><span className="min-w-[1rem] shrink-0 tabular-nums text-secondary">{m[1]}.</span><span>{inlineFormat(m[2])}</span></div>); continue }
     if (line.trim() === '') { nodes.push(<div key={key++} className="h-1.5" />); continue }
-    nodes.push(<p key={key++} className="leading-relaxed">{inlineFormat(line)}</p>)
+    nodes.push(<p key={key++}>{inlineFormat(line)}</p>)
   }
   return nodes
 }
 
+/** Figma "You message" (raised) / "Dhurta AI message" (surface) cards. */
 function MessageBubble({ message, streaming }: { message: Message; streaming?: boolean }) {
   const isUser = message.role === 'user'
   return (
-    <div className={['flex flex-col gap-0.5', isUser ? 'items-end' : 'items-start'].join(' ')}>
-      <span className="text-[10px] text-muted/60 px-1">{isUser ? 'you' : 'assistant'}</span>
-      <div className={[
-        'max-w-[92%] px-2.5 py-2 rounded text-[12px] break-words',
-        isUser ? 'bg-saffron/10 border border-saffron/25 text-text whitespace-pre-wrap' : 'bg-surface border border-border text-text/90 space-y-0.5',
-      ].join(' ')}>
-        {isUser ? message.content : renderMarkdown(message.content)}
-        {streaming && <span className="inline-block w-1.5 h-3 bg-saffron/70 ml-0.5 align-text-bottom animate-pulse" />}
+    <div className={`flex w-full flex-col gap-2 rounded-[10px] p-3 ${isUser ? 'bg-surface-3' : 'bg-surface-2'}`}>
+      <span className={`text-[10px] leading-4 ${isUser ? 'text-muted' : 'text-secondary'}`}>{isUser ? 'You' : 'Dhurta AI'}</span>
+      {isUser && message.context && message.context.length > 0 && (
+        <span className="flex flex-wrap gap-1">
+          {message.context.map(c => <span key={c} className="rounded bg-secondary-tint px-1.5 py-0.5 font-mono text-[10px] text-secondary">{c}</span>)}
+        </span>
+      )}
+      <div className={`break-words text-[12px] leading-[18px] text-text ${isUser ? 'whitespace-pre-wrap' : 'flex flex-col gap-0.5'}`}>
+        {isUser ? (message.display ?? message.content) : renderMarkdown(message.content)}
+        {streaming && <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-accent align-text-bottom" />}
       </div>
     </div>
   )

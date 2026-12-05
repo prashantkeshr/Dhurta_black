@@ -720,11 +720,27 @@ function safeSend(win: BrowserWindow, channel: string, ...args: unknown[]): void
   if (!win.isDestroyed()) win.webContents.send(channel, ...args)
 }
 
+// Per-tab console warnings/errors (last 50 since the last top-level navigation),
+// read by the AI panel's "Inject page console errors".
+interface ConsoleEntry { level: 'warning' | 'error'; message: string; source: string; line: number; timestamp: number }
+const consoleLogs = new Map<number, ConsoleEntry[]>()
+
 function attachViewEvents(tab: Tab) {
   const win = getMainWindow()
   if (!win) return
 
   const wc = tab.view.webContents
+
+  consoleLogs.set(tab.id, [])
+  wc.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level < 2) return
+    const list = consoleLogs.get(tab.id)
+    if (!list) return
+    list.push({ level: level >= 3 ? 'error' : 'warning', message: String(message).slice(0, 2000), source: sourceId, line, timestamp: Date.now() })
+    if (list.length > 50) list.shift()
+  })
+  wc.on('did-navigate', () => consoleLogs.set(tab.id, []))
+  wc.once('destroyed', () => consoleLogs.delete(tab.id))
 
   // Screen warmth overlay is now managed by webviewPreload.js (ipcRenderer-based).
   // It fetches the current level on load and listens for 'display:warmthChanged' pushes.
@@ -2334,6 +2350,8 @@ export function registerIpcHandlers() {
   })
 
   // AI assistant — extract readable page text for local LLM
+  ipcMain.handle('ai:getConsoleErrors', (_e, tabId: number) => consoleLogs.get(tabId) ?? [])
+
   ipcMain.handle('ai:getPageText', async (_e, tabId: number) => {
     const tab = tabs.get(tabId)
     if (!tab) return ''

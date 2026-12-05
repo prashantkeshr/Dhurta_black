@@ -320,6 +320,7 @@ export interface DhurtaAPI {
   exportMyData(): Promise<string>
   sendCrashReport(): Promise<{ success: boolean; url?: string; error?: string }>
   getPageTextForAI(tabId: number): Promise<string>
+  getConsoleErrors(tabId: number): Promise<{ level: 'warning' | 'error'; message: string; source: string; line: number; timestamp: number }[]>
   respondPermission(tabId: number, origin: string, allow: boolean, remember: boolean): Promise<boolean>
   forgetPermission(origin: string): Promise<void>
   torNewCircuit(): Promise<{ success: boolean; count?: number; error?: string }>
