@@ -1,116 +1,168 @@
 import React, { useEffect, useState } from 'react'
+import type { SecuritySettings } from '../../types'
+import { Panel, PanelHeader, PanelBody, IconBtn, Btn, TextInput } from './PanelKit'
+import Icon from '../ui/Icon'
 
-interface Profile {
-  id: string
-  name: string
-  createdAt: number
+interface Profile { id: string; name: string; createdAt: number }
+
+const api = () => window.dhurta
+const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
+const DEFAULT_ID = '__default'
+
+/** "Chrome 124 · Windows 11" for this machine, from the real user agent. */
+function deviceLine() {
+  const ua = navigator.userAgent
+  const chrome = ua.match(/Chrome\/(\d+)/)?.[1]
+  const os = /Windows NT 10/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown OS'
+  return `${chrome ? `Chromium ${chrome}` : 'Chromium'} · ${os}`
 }
+const screenLine = () => `${window.screen.width}×${window.screen.height} / ${Intl.DateTimeFormat().resolvedOptions().timeZone}`
 
-const api = () => (window as any).dhurta
+type Confirm = { kind: 'switch' | 'delete' | 'burn'; id?: string } | null
 
-export default function ProfileManagerPanel() {
+/** Figma "Profile Manager" (2:961): profile cards, fingerprint status, profile actions. */
+export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity: () => void }) {
   const [profiles, setProfiles] = useState<Profile[]>([])
+  const [selected, setSelected] = useState(DEFAULT_ID)
   const [creating, setCreating] = useState(false)
-  const [newName, setNewName]   = useState('')
-  const [switching, setSwitching] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [sec, setSec] = useState<SecuritySettings | null>(null)
+  const [confirm, setConfirm] = useState<Confirm>(null)
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null)
 
-  async function load() {
-    try { setProfiles(await api().getProfiles()) } catch {}
+  const load = async () => { if (isElectron) try { setProfiles(await api().getProfiles()) } catch { /* ignore */ } }
+  useEffect(() => {
+    load()
+    if (isElectron) api().getSecuritySettings().then(setSec).catch(() => {})
+  }, [])
+
+  async function create() {
+    const n = name.trim()
+    if (!n) return
+    const p = await api().createProfile(n)
+    setName(''); setCreating(false); await load(); setSelected(p.id)
+  }
+  async function doSwitch(id: string) {
+    setConfirm(null)
+    try { await api().switchProfile(id) } catch (e) { setMessage({ text: `Could not switch: ${String(e)}`, ok: false }) }
+  }
+  async function doDelete(id: string) {
+    setConfirm(null)
+    await api().deleteProfile(id)
+    setSelected(DEFAULT_ID); load()
+  }
+  async function doBurn() {
+    setConfirm(null)
+    try { await api().burnSession(); setMessage({ text: 'Session burned. Restart Dhurta to begin fresh.', ok: true }) }
+    catch (e) { setMessage({ text: String(e), ok: false }) }
   }
 
-  useEffect(() => { load() }, [])
+  const all: (Profile & { isDefault?: boolean })[] = [{ id: DEFAULT_ID, name: 'Default', createdAt: 0, isDefault: true }, ...profiles]
+  const current = all.find(p => p.id === selected) ?? all[0]
 
-  async function handleCreate() {
-    if (!newName.trim()) return
-    await api().createProfile(newName.trim())
-    setCreating(false); setNewName(''); load()
-  }
-
-  async function handleSwitch(id: string) {
-    if (!confirm('Switch profile? The browser will restart.')) return
-    setSwitching(id)
-    try { await api().switchProfile(id) } catch (e) {
-      alert('Failed to switch: ' + String(e))
-      setSwitching(null)
-    }
-  }
-
-  async function handleDelete(id: string) {
-    if (!confirm('Delete this profile? Its data cannot be recovered.')) return
-    await api().deleteProfile(id); load()
-  }
-
-  async function handleBurnSession() {
-    if (!confirm('Burn session? This clears all cookies, cache, and storage for the current session.')) return
-    try { await api().burnSession(); alert('Session burned. Restart the browser to begin fresh.') } catch (e) { alert(String(e)) }
-  }
-
-  const fmt = (ts: number) => new Date(ts).toLocaleDateString()
+  const protections = sec ? [sec.antiFingerprint, sec.blockWebRTC].filter(Boolean).length : 0
+  const risk = !sec ? '—' : protections === 2 ? 'Low' : protections === 1 ? 'Medium' : 'High'
+  const riskTone = risk === 'Low' ? 'text-success' : risk === 'Medium' ? 'text-warning' : risk === 'High' ? 'text-danger' : 'text-muted'
 
   return (
-    <div className="flex flex-col h-full text-text">
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between shrink-0">
-        <h2 className="text-sm font-semibold text-cyan">Profiles</h2>
-        <button onClick={() => setCreating(true)}
-          className="text-xs text-cyan/70 hover:text-cyan px-2 py-1 rounded-lg hover:bg-cyan/10 transition-colors">
-          + New
-        </button>
+    <Panel>
+      <PanelHeader
+        title="Profile Manager"
+        icon={<Icon src="sidebar/profile" size={18} />}
+        actions={<IconBtn label="Burn current session" onClick={() => setConfirm({ kind: 'burn' })}>⌖</IconBtn>}
+      />
+
+      <div className="flex h-9 shrink-0 items-center px-3">
+        <Btn variant="primary" className="h-8 flex-1" onClick={() => setCreating(v => !v)}>{creating ? 'Cancel' : '+ New profile'}</Btn>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-        {/* Default profile */}
-        <div className="flex items-center gap-2 p-2.5 rounded-xl bg-cyan/8 border border-cyan/30">
-          <div className="w-7 h-7 rounded-full bg-cyan/20 flex items-center justify-center text-xs text-cyan font-bold">D</div>
-          <div className="flex-1 min-w-0">
-            <div className="text-xs font-medium text-cyan">Default Profile</div>
-            <div className="text-[10px] text-text/40">Currently active</div>
-          </div>
-          <span className="text-[10px] bg-cyan/20 text-cyan px-1.5 py-0.5 rounded">Active</span>
-        </div>
+      {message && (
+        <div role="status" className={`mx-3 mt-2 rounded-lg px-3 py-2 text-[12px] ${message.ok ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger'}`}>{message.text}</div>
+      )}
 
-        {profiles.map(p => (
-          <div key={p.id} className="flex items-center gap-2 p-2.5 rounded-xl border border-border/40 hover:bg-surface2/40 group transition-colors">
-            <div className="w-7 h-7 rounded-full bg-surface3 flex items-center justify-center text-xs text-text/70 font-bold">
-              {p.name[0]?.toUpperCase()}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-xs font-medium text-text/90 truncate">{p.name}</div>
-              <div className="text-[10px] text-text/40">Created {fmt(p.createdAt)}</div>
-            </div>
-            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-              <button onClick={() => handleSwitch(p.id)} disabled={switching === p.id}
-                className="text-[10px] bg-cyan/15 hover:bg-cyan/25 text-cyan px-2 py-0.5 rounded-lg transition-colors disabled:opacity-50">
-                {switching === p.id ? '…' : 'Switch'}
-              </button>
-              <button onClick={() => handleDelete(p.id)}
-                className="text-[10px] text-text/40 hover:text-red-400 px-1 py-0.5 rounded">✕</button>
-            </div>
-          </div>
-        ))}
-
+      <PanelBody>
         {creating && (
-          <div className="border border-cyan/40 rounded-xl p-3 bg-surface2/40 space-y-2">
-            <input autoFocus placeholder="Profile name" value={newName} onChange={e => setNewName(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleCreate(); if (e.key === 'Escape') setCreating(false) }}
-              className="text-xs bg-surface2 border border-border/60 rounded-lg px-2 py-1.5 w-full outline-none focus:border-cyan/50" />
-            <div className="flex gap-2">
-              <button onClick={handleCreate} className="flex-1 text-xs bg-cyan/20 hover:bg-cyan/30 text-cyan py-1.5 rounded-lg transition-colors">Create</button>
-              <button onClick={() => setCreating(false)} className="flex-1 text-xs text-text/50 hover:text-text py-1.5 rounded-lg transition-colors">Cancel</button>
-            </div>
-          </div>
+          <form className="flex gap-2 bg-surface-2 p-4" onSubmit={e => { e.preventDefault(); create() }}>
+            <TextInput autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Profile name" aria-label="Profile name" className="flex-1" onKeyDown={e => { if (e.key === 'Escape') setCreating(false) }} />
+            <Btn type="submit" variant="secondary" disabled={!name.trim()}>Create</Btn>
+          </form>
         )}
-      </div>
 
-      {/* Burn session */}
-      <div className="px-3 py-3 border-t border-border/40 shrink-0">
-        <button onClick={handleBurnSession}
-          className="w-full text-xs py-2 rounded-xl border border-[#BEDE91]/40 text-[#BEDE91]/80 hover:bg-[#BEDE91]/10 hover:border-[#BEDE91]/70 transition-colors">
-          🔥 Burn Current Session
-        </button>
-        <p className="text-[10px] text-text/35 mt-1.5 text-center leading-snug">
-          Clears all cookies, cache and storage for this session.
-        </p>
-      </div>
+        {all.map(p => {
+          const isSel = p.id === current.id
+          return (
+            <React.Fragment key={p.id}>
+              <button
+                type="button"
+                onClick={() => { setSelected(p.id); setConfirm(null) }}
+                aria-pressed={isSel}
+                className={`flex w-full flex-col gap-2.5 p-4 text-left transition-colors ${isSel ? 'bg-surface-2' : 'hover:bg-surface-2/60'}`}
+              >
+                <span className="flex w-full items-center gap-2">
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] ${p.isDefault ? 'bg-surface-3 text-accent' : 'bg-obsidian text-muted'}`}>
+                    {p.name[0]?.toUpperCase() ?? '?'}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] leading-[19px] text-text">{p.name}</span>
+                  {p.isDefault && <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 font-mono text-[10px] leading-4 text-success">Active</span>}
+                </span>
+                {p.isDefault ? (
+                  <>
+                    <span className="text-[11px] leading-[17px] text-muted">{deviceLine()}</span>
+                    <span className="font-mono text-[10px] leading-4 text-muted">{screenLine()}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[11px] leading-[17px] text-muted">Separate history, bookmarks &amp; logins</span>
+                    <span className="font-mono text-[10px] leading-4 text-muted">Created {new Date(p.createdAt).toLocaleDateString()}</span>
+                  </>
+                )}
+              </button>
+              <div className="h-px bg-border" />
+            </React.Fragment>
+          )
+        })}
+
+        <StatRow label="Fingerprint risk" value={risk} tone={riskTone} />
+        <StatRow label="WebRTC" value={!sec ? '—' : sec.blockWebRTC ? 'Protected' : 'Exposed'} tone={sec?.blockWebRTC ? 'text-success' : 'text-warning'} />
+        <StatRow label="Canvas fingerprint" value={!sec ? '—' : sec.antiFingerprint ? 'Noise applied' : 'Unprotected'} tone={sec?.antiFingerprint ? 'text-muted' : 'text-warning'} />
+
+        <div className="flex flex-col gap-2 p-4">
+          {confirm ? (
+            <div className="flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
+              <p className="text-[12px] leading-[18px] text-text">
+                {confirm.kind === 'switch' && `Switch to “${current.name}”? Dhurta will restart.`}
+                {confirm.kind === 'delete' && `Delete “${current.name}”? Its data cannot be recovered.`}
+                {confirm.kind === 'burn' && 'Burn this session? All cookies, cache and storage are cleared.'}
+              </p>
+              <div className="flex gap-2">
+                <Btn
+                  variant={confirm.kind === 'switch' ? 'primary' : 'danger'}
+                  className="flex-1"
+                  onClick={() => confirm.kind === 'switch' ? doSwitch(current.id) : confirm.kind === 'delete' ? doDelete(current.id) : doBurn()}
+                >{confirm.kind === 'switch' ? 'Restart & switch' : confirm.kind === 'delete' ? 'Delete' : 'Burn session'}</Btn>
+                <Btn variant="ghost" className="flex-1" onClick={() => setConfirm(null)}>Cancel</Btn>
+              </div>
+            </div>
+          ) : (
+            <>
+              {!current.isDefault && <Btn variant="primary" className="w-full" onClick={() => setConfirm({ kind: 'switch' })}>Switch to this profile</Btn>}
+              <Btn variant="secondary" className="w-full" onClick={onOpenSecurity}>Edit fingerprint</Btn>
+              {current.isDefault
+                ? <Btn variant="danger" className="w-full" onClick={() => setConfirm({ kind: 'burn' })}>Burn current session</Btn>
+                : <Btn variant="danger" className="w-full" onClick={() => setConfirm({ kind: 'delete' })}>Delete profile</Btn>}
+            </>
+          )}
+        </div>
+      </PanelBody>
+    </Panel>
+  )
+}
+
+function StatRow({ label, value, tone }: { label: string; value: string; tone: string }) {
+  return (
+    <div className="flex h-9 items-center gap-2 px-3">
+      <span className="min-w-0 flex-1 text-[12px] text-text">{label}</span>
+      <span className={`font-mono text-[11px] ${tone}`}>{value}</span>
     </div>
   )
 }

@@ -1,128 +1,194 @@
 import React, { useEffect, useState } from 'react'
-import type { Container } from '../../types'
+import type { Container, Tab } from '../../types'
+import { Panel, PanelHeader, PanelBody, IconBtn, Btn, TextInput } from './PanelKit'
+import Icon from '../ui/Icon'
 
-const api = () => (window as any).dhurta
+const api = () => window.dhurta
+const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
-const COLORS = ['#85C8BD','#FF9500','#7C3AED','#FF0033','#00C853','#FFD600','#FF6E40','#40C4FF']
-const ICONS  = ['👤','💼','⚡','🕶','🔬','🛡','🌐','🔑']
+/** Figma container tones — stored as hex so the existing DB rows keep working. */
+const TONES: { hex: string; chip: string }[] = [
+  { hex: '#85C8BD', chip: 'bg-secondary-tint text-secondary' },
+  { hex: '#BEDE91', chip: 'bg-accent/15 text-accent' },
+  { hex: '#C0AAF0', chip: 'bg-purple/15 text-purple' },
+  { hex: '#EBC084', chip: 'bg-warning/15 text-warning' },
+  { hex: '#80D5AC', chip: 'bg-success/15 text-success' },
+  { hex: '#F09A9A', chip: 'bg-danger/15 text-danger' },
+]
+const toneFor = (hex: string) => TONES.find(t => t.hex.toLowerCase() === hex.toLowerCase())
 
-export default function ContainersPanel() {
+function Chip({ color, children }: { color: string; children: React.ReactNode }) {
+  const t = toneFor(color)
+  return t
+    ? <span className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 font-mono text-[10px] leading-4 ${t.chip}`}>{children}</span>
+    : <span className="inline-flex shrink-0 items-center rounded px-1.5 py-0.5 font-mono text-[10px] leading-4" style={{ background: color + '26', color }}>{children}</span>
+}
+
+function ago(ms: number) {
+  const s = (Date.now() - ms) / 1000
+  if (s < 60) return 'Just now'
+  if (s < 3600) return `${Math.floor(s / 60)} minute${s < 120 ? '' : 's'} ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} hour${s < 7200 ? '' : 's'} ago`
+  if (s < 172800) return 'Yesterday'
+  return new Date(ms).toLocaleDateString()
+}
+
+interface Props { tabs: Tab[]; onSwitchTab: (id: number) => void }
+
+/** Figma "Containers" (2:900): identity cards with tab counts, selected container's open tabs. */
+export default function ContainersPanel({ tabs, onSwitchTab }: Props) {
   const [containers, setContainers] = useState<Container[]>([])
+  const [selected, setSelected] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
-  const [newName, setNewName]   = useState('')
-  const [newColor, setNewColor] = useState(COLORS[0])
-  const [newIcon, setNewIcon]   = useState(ICONS[0])
-  const [editId, setEditId]     = useState<number | null>(null)
+  const [name, setName] = useState('')
+  const [color, setColor] = useState(TONES[0].hex)
+  const [editId, setEditId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
+  const [confirmDel, setConfirmDel] = useState<number | null>(null)
 
-  async function load() {
-    try { setContainers(await api().getContainers()) } catch {}
-  }
-
+  const load = async () => { if (isElectron) try { setContainers(await api().getContainers()) } catch { /* ignore */ } }
   useEffect(() => { load() }, [])
 
-  async function handleCreate() {
-    if (!newName.trim()) return
-    await api().createContainer(newName.trim(), newColor, newIcon)
-    setCreating(false); setNewName(''); setNewColor(COLORS[0]); setNewIcon(ICONS[0])
+  async function create() {
+    const n = name.trim()
+    if (!n) return
+    const c = await api().createContainer(n, color, '●')
+    setCreating(false); setName(''); setColor(TONES[(containers.length + 1) % TONES.length].hex)
+    await load(); if (c?.id) setSelected(c.id)
+  }
+  async function rename(id: number) {
+    const n = editName.trim()
+    setEditId(null)
+    if (n) { await api().updateContainer(id, { name: n }); load() }
+  }
+  async function remove(id: number) {
+    setConfirmDel(null)
+    await api().deleteContainer(id)
+    if (selected === id) setSelected(null)
     load()
   }
 
-  async function handleDelete(id: number) {
-    await api().deleteContainer(id); load()
-  }
-
-  async function handleRename(id: number) {
-    if (!editName.trim()) return
-    await api().updateContainer(id, { name: editName.trim() })
-    setEditId(null); load()
-  }
+  const normalTabs = tabs.filter(t => !t.ghost)
+  const tabsIn = (id: number | null) => normalTabs.filter(t => (t.containerId ?? null) === id)
+  const sel = containers.find(c => c.id === selected)
+  const selTabs = tabsIn(sel ? sel.id : null)
 
   return (
-    <div className="flex flex-col h-full text-text">
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between shrink-0">
-        <h2 className="text-sm font-semibold text-cyan">Storage Containers</h2>
-        <button onClick={() => setCreating(true)}
-          className="text-xs text-cyan/70 hover:text-cyan px-2 py-1 rounded-lg hover:bg-cyan/10 transition-colors">
-          + New
-        </button>
+    <Panel>
+      <PanelHeader
+        title="Containers"
+        icon={<Icon src="sidebar/container" size={18} />}
+        actions={<IconBtn label="New container" onClick={() => setCreating(true)} active={creating}>⌖</IconBtn>}
+      />
+
+      <div className="flex h-9 shrink-0 items-center px-3">
+        <Btn variant="primary" className="h-8 flex-1" onClick={() => setCreating(v => !v)}>{creating ? 'Cancel' : '+ New container'}</Btn>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-        {/* Default container */}
-        <div className="flex items-center gap-2 p-2 rounded-xl bg-surface2/40 border border-border/40">
-          <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs" style={{ background: '#444' }}>🌐</div>
-          <div className="flex-1 min-w-0">
-            <div className="text-xs font-medium text-text/70">Default</div>
-            <div className="text-[10px] text-text/40">Shared session — no isolation</div>
-          </div>
-        </div>
+      <PanelBody>
+        {creating && (
+          <form className="flex flex-col gap-3 bg-surface-2 p-4" onSubmit={e => { e.preventDefault(); create() }}>
+            <TextInput autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Container name, e.g. Work" aria-label="Container name" onKeyDown={e => { if (e.key === 'Escape') setCreating(false) }} />
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-[12px] text-text">Colour</span>
+              {TONES.map(t => (
+                <button
+                  key={t.hex}
+                  type="button"
+                  onClick={() => setColor(t.hex)}
+                  aria-label={`Colour ${t.hex}`}
+                  aria-pressed={color === t.hex}
+                  className={`h-5 w-5 rounded-full transition-transform ${color === t.hex ? 'ring-2 ring-text ring-offset-2 ring-offset-surface-2' : 'hover:scale-110'}`}
+                  style={{ background: t.hex }}
+                />
+              ))}
+            </div>
+            <Btn type="submit" variant="secondary" disabled={!name.trim()}>Create container</Btn>
+          </form>
+        )}
+
+        {/* Default (shared) session */}
+        <button
+          type="button"
+          onClick={() => setSelected(null)}
+          className={`flex w-full flex-col gap-2 p-4 text-left transition-colors ${selected === null ? 'bg-surface-2' : 'hover:bg-surface-2/60'}`}
+        >
+          <span className="flex w-full items-center gap-2">
+            <span className="inline-flex shrink-0 items-center rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] leading-4 text-muted">●</span>
+            <span className="min-w-0 flex-1 truncate text-[13px] leading-[19px] text-text">Default</span>
+            <span className="inline-flex shrink-0 items-center rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] leading-4 text-muted">{tabsIn(null).length} tabs</span>
+          </span>
+          <span className="text-[11px] leading-[17px] text-muted">Shared session — no isolation</span>
+        </button>
+        <div className="h-px bg-border" />
 
         {containers.map(c => (
-          <div key={c.id} className="flex items-center gap-2 p-2 rounded-xl hover:bg-surface2/60 transition-colors group border border-transparent hover:border-border/40">
-            <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs shrink-0" style={{ background: c.color + '33', border: `1.5px solid ${c.color}66` }}>
-              {c.icon}
-            </div>
-            <div className="flex-1 min-w-0">
-              {editId === c.id ? (
-                <input autoFocus value={editName} onChange={e => setEditName(e.target.value)}
-                  onBlur={() => handleRename(c.id)}
-                  onKeyDown={e => { if (e.key === 'Enter') handleRename(c.id); if (e.key === 'Escape') setEditId(null) }}
-                  className="text-xs bg-surface2 border border-cyan/50 rounded px-1 w-full outline-none" />
+          <React.Fragment key={c.id}>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setSelected(c.id)}
+              onKeyDown={e => { if (e.key === 'Enter' && editId !== c.id) setSelected(c.id) }}
+              className={`group flex cursor-pointer flex-col gap-2 p-4 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ${selected === c.id ? 'bg-surface-2' : 'hover:bg-surface-2/60'}`}
+            >
+              <div className="flex items-center gap-2">
+                <Chip color={c.color}>●</Chip>
+                {editId === c.id ? (
+                  <input
+                    autoFocus
+                    value={editName}
+                    onClick={e => e.stopPropagation()}
+                    onChange={e => setEditName(e.target.value)}
+                    onBlur={() => rename(c.id)}
+                    onKeyDown={e => { if (e.key === 'Enter') rename(c.id); if (e.key === 'Escape') setEditId(null) }}
+                    aria-label="Container name"
+                    className="h-6 min-w-0 flex-1 rounded border-[0.5px] border-accent bg-obsidian px-1.5 text-[13px] text-text outline-none"
+                  />
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-[13px] leading-[19px] text-text">{c.name}</span>
+                )}
+                <span className="hidden items-center group-hover:flex group-focus-within:flex">
+                  <IconBtn label="Rename" onClick={() => { setEditId(c.id); setEditName(c.name) }}>✎</IconBtn>
+                  <IconBtn label="Delete container" tone="danger" onClick={() => setConfirmDel(c.id)}>×</IconBtn>
+                </span>
+                <Chip color={c.color}>{tabsIn(c.id).length} tabs</Chip>
+              </div>
+              {confirmDel === c.id ? (
+                <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                  <span className="min-w-0 flex-1 text-[11px] text-danger">Delete and wipe its cookies &amp; storage?</span>
+                  <button type="button" onClick={() => remove(c.id)} className="font-mono text-[11px] text-danger hover:underline">Delete</button>
+                  <button type="button" onClick={() => setConfirmDel(null)} className="font-mono text-[11px] text-muted hover:text-text">Keep</button>
+                </div>
               ) : (
-                <div className="text-xs font-medium truncate" style={{ color: c.color }}>{c.name}</div>
+                <span className="text-[11px] leading-[17px] text-muted">Created {ago(c.createdAt).toLowerCase()}</span>
               )}
-              <div className="text-[10px] text-text/40">Isolated cookies · cache · storage</div>
             </div>
-            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-              <button onClick={() => { setEditId(c.id); setEditName(c.name) }}
-                className="text-[10px] text-text/50 hover:text-cyan px-1 py-0.5 rounded">✎</button>
-              <button onClick={() => handleDelete(c.id)}
-                className="text-[10px] text-text/50 hover:text-red-400 px-1 py-0.5 rounded">✕</button>
-            </div>
-          </div>
+            <div className="h-px bg-border" />
+          </React.Fragment>
         ))}
 
-        {/* Create form */}
-        {creating && (
-          <div className="border border-cyan/40 rounded-xl p-3 bg-surface2/40 space-y-2">
-            <input autoFocus placeholder="Container name" value={newName} onChange={e => setNewName(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleCreate(); if (e.key === 'Escape') setCreating(false) }}
-              className="text-xs bg-surface2 border border-border/60 rounded-lg px-2 py-1.5 w-full outline-none focus:border-cyan/50" />
-            <div>
-              <div className="text-[10px] text-text/40 mb-1">Color</div>
-              <div className="flex gap-1 flex-wrap">
-                {COLORS.map(c => (
-                  <button key={c} onClick={() => setNewColor(c)}
-                    className="w-5 h-5 rounded-full transition-transform hover:scale-110"
-                    style={{ background: c, outline: newColor === c ? `2px solid ${c}` : 'none', outlineOffset: '2px' }} />
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-text/40 mb-1">Icon</div>
-              <div className="flex gap-1 flex-wrap">
-                {ICONS.map(i => (
-                  <button key={i} onClick={() => setNewIcon(i)}
-                    className={`text-sm w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${newIcon === i ? 'bg-cyan/20 border border-cyan/50' : 'hover:bg-surface3'}`}>
-                    {i}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={handleCreate} className="flex-1 text-xs bg-cyan/20 hover:bg-cyan/30 text-cyan py-1.5 rounded-lg transition-colors">Create</button>
-              <button onClick={() => setCreating(false)} className="flex-1 text-xs text-text/50 hover:text-text py-1.5 rounded-lg transition-colors">Cancel</button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="px-4 py-2 border-t border-border/40 shrink-0">
-        <p className="text-[10px] text-text/35 leading-snug">
-          Each container has isolated cookies, localStorage, and cache. Great for multi-account workflows.
-        </p>
-      </div>
-    </div>
+        <div className="flex h-9 items-center px-3">
+          <span className="min-w-0 flex-1 truncate text-[12px] uppercase text-text">{sel ? sel.name : 'Default'} / Open tabs</span>
+        </div>
+        {selTabs.length === 0 ? (
+          <p className="px-3 pb-2 text-[11px] leading-[16px] text-muted">No open tabs in this container.</p>
+        ) : selTabs.map(t => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onSwitchTab(t.id)}
+            title={t.url}
+            className="flex h-9 w-full items-center gap-2 px-3 text-left hover:bg-surface-2"
+          >
+            <span className={`min-w-0 flex-1 truncate text-[12px] ${t.active ? 'text-accent' : 'text-text'}`}>{t.title || t.url || 'New tab'}</span>
+            <span className="font-mono text-[11px] text-muted">↗</span>
+          </button>
+        ))}
+        <div className="flex h-9 items-center gap-2 px-3">
+          <span className="min-w-0 flex-1 text-[12px] text-text">Cookies &amp; storage</span>
+          <span className="font-mono text-[11px] text-muted">{sel ? 'isolated' : 'shared'}</span>
+        </div>
+      </PanelBody>
+    </Panel>
   )
 }

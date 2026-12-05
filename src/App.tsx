@@ -595,11 +595,11 @@ export default function App() {
                   />
                 )}
                 {/* ── Dhurta Black developer panels ── */}
-                {activePanel === 'containers' && <ContainersPanel />}
+                {activePanel === 'containers' && <ContainersPanel tabs={tabs} onSwitchTab={switchTab} />}
                 {activePanel === 'proxy' && <ProxyMatrixPanel />}
                 {activePanel === 'sandbox' && <CodeSandboxPanel activeTabId={activeTabId} />}
                 {activePanel === 'animation' && <AnimationPanel activeTabId={activeTabId} />}
-                {activePanel === 'profiles' && <ProfileManagerPanel />}
+                {activePanel === 'profiles' && <ProfileManagerPanel onOpenSecurity={() => setActivePanel('security')} />}
                 {activePanel === 'connect' && (
                   <ConnectPanel
                     activeUrl={activeTab?.url ?? ''}
