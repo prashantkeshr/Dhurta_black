@@ -11,6 +11,11 @@ let blocker: ElectronBlocker | null = null
 let blockedCount = 0
 export function getBlockedCount() { return blockedCount }
 
+// Last 200 blocked requests, newest last — the Transparency panel's audit log.
+export interface BlockedEvent { url: string; type: string; timestamp: number }
+const blockedLog: BlockedEvent[] = []
+export function getBlockedLog() { return blockedLog.slice() }
+
 export async function setupAdBlocker(sess: Session) {
   const resourcesPath = app.isPackaged
     ? path.join(process.resourcesPath, 'resources', 'filters')
@@ -27,7 +32,11 @@ export async function setupAdBlocker(sess: Session) {
       // Fallback: load from bundled minimal list
       blocker = await ElectronBlocker.fromPrebuiltAdsOnly(fetch)
     }
-    blocker.on('request-blocked', () => { blockedCount++ })
+    blocker.on('request-blocked', (req: { url?: string; type?: string }) => {
+      blockedCount++
+      blockedLog.push({ url: String(req?.url ?? '').slice(0, 500), type: String(req?.type ?? 'other'), timestamp: Date.now() })
+      if (blockedLog.length > 200) blockedLog.shift()
+    })
     blocker.enableBlockingInSession(sess)
     console.log('[Dhurta] AdBlocker active')
   } catch (e) {

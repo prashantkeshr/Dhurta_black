@@ -146,6 +146,7 @@ contextBridge.exposeInMainWorld('dhurta', {
   checkPublicIp: (tabId?: number) => ipcRenderer.invoke('omni:checkIp', tabId),
   checkRealIp: () => ipcRenderer.invoke('omni:checkRealIp'),
   getBlockedCount: () => ipcRenderer.invoke('omni:getBlockedCount'),
+  getBlockedLog: () => ipcRenderer.invoke('omni:getBlockedLog'),
   getFingerprint: (tabId?: number) => ipcRenderer.invoke('omni:getFingerprint', tabId),
 
   // Picture-in-Picture / Pop-out
@@ -275,6 +276,9 @@ contextBridge.exposeInMainWorld('dhurta', {
   siteGetInfo:      (tabId: number) => ipcRenderer.invoke('site:getInfo', tabId),
   siteClearData:    (tabId: number) => ipcRenderer.invoke('site:clearData', tabId) as Promise<boolean>,
   siteClearHistory: (domain: string) => ipcRenderer.invoke('site:clearHistory', domain),
+  getCookieDomains: () => ipcRenderer.invoke('data:cookieDomains') as Promise<{ domain: string; cookies: number }[]>,
+  clearDomainData:  (domain: string) => ipcRenderer.invoke('data:clearDomain', domain) as Promise<boolean>,
+  getSiteUsage:     (tabId: number) => ipcRenderer.invoke('data:siteUsage', tabId),
 
   // Bridge — browser-to-browser connect
   bridgeHost: () => ipcRenderer.invoke('bridge:host'),

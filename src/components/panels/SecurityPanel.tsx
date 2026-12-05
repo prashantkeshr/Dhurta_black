@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { SecuritySettings } from '../../types'
+import { Panel, PanelHeader, PanelSearch, PanelBody, Btn, Toggle, StatusPill } from './PanelKit'
+import Icon from '../ui/Icon'
 
 const api = () => window.dhurta
 
@@ -29,7 +31,11 @@ const VPN_COUNTRIES = [
   { code: 'AU', label: 'Australia' },
 ]
 
-export default function SecurityPanel() {
+/** Figma "Security" (2:1293): threat summary, protection toggles, VPN, this-page connection, Ghost exit node. */
+export default function SecurityPanel({ activeTabUrl }: { activeTabUrl?: string }) {
+  const [query, setQuery] = useState('')
+  const [blocked, setBlocked] = useState<number | null>(null)
+  const [vpnOpen, setVpnOpen] = useState(false)
   const [settings, setSettings] = useState<SecuritySettings>({
     ipRotation: false,
     antiFingerprint: false,
@@ -47,6 +53,7 @@ export default function SecurityPanel() {
   useEffect(() => {
     if (typeof window.dhurta === 'undefined') return
     api().getSecuritySettings().then(setSettings)
+    api().getBlockedCount().then(setBlocked).catch(() => {})
     api().getSetting('vpnCountry').then(v => setVpnCountry(v ?? 'all')).catch(() => {})
     api().getSetting('security_ipRotation').then(v => {
       if (v === 'true') setVpnStatus('VPN connected')
@@ -139,204 +146,115 @@ export default function SecurityPanel() {
     }
   }
 
+  const layers: { key: Exclude<keyof SecuritySettings, 'ipRotation'>; label: string; hint: string }[] = [
+    { key: 'antiFingerprint', label: 'Anti-fingerprinting', hint: 'Canvas/audio noise, WebGL and screen spoofing. New tabs & reloads.' },
+    { key: 'blockWebRTC', label: 'WebRTC leak guard', hint: 'Stops sites learning your real IP. May break calls. New tabs.' },
+    { key: 'autoClean', label: 'Auto-clean closed tabs', hint: 'Wipes cookies, cache and storage when a tab closes.' },
+  ]
+  const onCount = layers.filter(l => settings[l.key]).length
+  const allOn = onCount === layers.length
+  const q = query.trim().toLowerCase()
+  const match = (...words: string[]) => !q || words.join(' ').toLowerCase().includes(q)
+
+  let pageUrl: URL | null = null
+  try { if (activeTabUrl && /^https?:/.test(activeTabUrl)) pageUrl = new URL(activeTabUrl) } catch { /* not a web page */ }
+  const secure = pageUrl?.protocol === 'https:'
+
   return (
-    <div className="panel-overlay flex flex-col h-full bg-surface border-r border-border w-80">
-      <div className="p-3 border-b border-border">
-        <h2 className="text-xs font-mono text-saffron uppercase tracking-widest">Security & VPN</h2>
-        <p className="text-[10px] text-muted font-mono mt-0.5">Client-side · no accounts · no cost</p>
-      </div>
+    <Panel>
+      <PanelHeader title="Security" icon={<Icon src="sidebar/shield" size={18} />} />
+      <PanelSearch value={query} onChange={setQuery} placeholder="Search security…" />
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
-
-        {/* VPN */}
-        <div className={['border p-2.5 space-y-2 transition-colors', settings.ipRotation ? 'border-saffron bg-obsidian' : 'border-border bg-obsidian'].join(' ')}>
-          <div className="flex items-center gap-2">
-            <span className="text-sm">🛡️</span>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs text-text font-mono">Free VPN</p>
-              <p className="text-[10px] text-muted font-mono mt-0.5 leading-relaxed">
-                Routes your traffic through a free public server, hiding your real IP. No sign-up needed.
-              </p>
-            </div>
-            <span className={['text-[10px] font-mono px-1.5 py-px border shrink-0', settings.ipRotation ? 'text-saffron border-saffron' : 'text-muted border-border'].join(' ')}>
-              {settings.ipRotation ? 'ON' : 'OFF'}
-            </span>
-          </div>
-
-          {/* Country selector */}
-          <div>
-            <label className="text-[10px] text-muted font-mono block mb-1">Server location</label>
-            <select
-              value={vpnCountry}
-              onChange={(e) => setVpnCountry(e.target.value)}
-              disabled={settings.ipRotation}
-              className="w-full bg-surface border border-border text-xs text-text font-mono px-2 py-1 outline-none focus:border-saffron disabled:opacity-50"
-            >
-              {VPN_COUNTRIES.map(c => (
-                <option key={c.code} value={c.code}>{c.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Status */}
-          {vpnStatus && (
-            <p className="text-[10px] font-mono text-text-dim truncate">{vpnStatus}</p>
-          )}
-
-          {/* Buttons */}
-          <div className="flex gap-1.5">
-            {settings.ipRotation ? (
-              <>
-                <button
-                  onClick={handleVpnRotate}
-                  disabled={vpnBusy}
-                  className="flex-1 text-[10px] font-mono text-text border border-border hover:border-saffron hover:text-saffron py-1.5 transition-colors disabled:opacity-40"
-                >
-                  {vpnBusy ? 'Switching…' : '↻ Switch Server'}
-                </button>
-                <button
-                  onClick={handleVpnDisconnect}
-                  disabled={vpnBusy}
-                  className="flex-1 text-[10px] font-mono text-muted border border-border hover:border-saffron hover:text-saffron py-1.5 transition-colors disabled:opacity-40"
-                >
-                  Disconnect
-                </button>
-              </>
-            ) : (
-              <button
-                onClick={handleVpnConnect}
-                disabled={vpnBusy}
-                className="w-full text-[10px] font-mono text-text border border-saffron hover:bg-saffron hover:text-on-accent py-1.5 transition-colors disabled:opacity-40"
-              >
-                {vpnBusy ? 'Connecting…' : 'Connect VPN'}
-              </button>
-            )}
-          </div>
-          <p className="text-[10px] text-muted font-mono italic">Free servers may be slower than paid VPNs. Takes effect on new requests.</p>
-        </div>
-
-        {/* Anti-Fingerprint */}
-        <SecurityCard
-          icon="🎭"
-          title="Anti-Fingerprint Engine"
-          desc="Adds noise to Canvas/Audio readings, spoofs WebGL GPU info and screen size so trackers can't profile your device."
-          note="Takes effect on new tabs and after reload."
-          value={settings.antiFingerprint}
-          loading={loading === 'antiFingerprint'}
-          onChange={(v) => handleToggle('antiFingerprint', v)}
-        />
-
-        {/* Block WebRTC */}
-        <SecurityCard
-          icon="🔇"
-          title="Block WebRTC Leaks"
-          desc="Disables WebRTC so websites can't discover your real IP even when using the VPN or a proxy."
-          note="May break voice/video calls. Takes effect on new tabs."
-          value={settings.blockWebRTC}
-          loading={loading === 'blockWebRTC'}
-          onChange={(v) => handleToggle('blockWebRTC', v)}
-        />
-
-        {/* Auto-Clean */}
-        <SecurityCard
-          icon="🧹"
-          title="Auto-Clean Memory"
-          desc="When you close a tab, all cookies, cache, and session data from it are instantly deleted."
-          value={settings.autoClean}
-          loading={loading === 'autoClean'}
-          onChange={(v) => handleToggle('autoClean', v)}
-        />
-
-        {/* Ghost Mode explainer */}
-        <div className="border-t border-border pt-3">
-          <p className="text-[10px] font-mono text-saffron uppercase tracking-widest mb-2">Ghost Mode — Maximum Privacy</p>
-          <div className="bg-obsidian border border-border p-2.5 space-y-1.5">
-            <FeatureLine icon="🎭" label="Auto-Spoof" detail="Fingerprint + UA rotation every 5 min" />
-            <FeatureLine icon="🔇" label="WebRTC Killed" detail="IP leaks impossible" />
-            <FeatureLine icon="💾" label="Memory Only" detail="Zero data written to disk" />
-            <FeatureLine icon="🧅" label="Real Tor Routing" detail="Bundled Tor binary — traffic + DNS exit via the Tor network" />
-            <FeatureLine icon="🔀" label="Circuit Isolation" detail="Separate Tor circuit per site — cross-tab correlation blocked" />
-            <FeatureLine icon="📐" label="Letterboxing" detail="Viewport rounded to standard size — dimension fingerprint blocked" />
-            <FeatureLine icon="⏱️" label="Timer Clamped" detail="performance.now() at 1ms precision — timing attacks blocked" />
-            <FeatureLine icon="🌐" label="FPI Active" detail="Storage partitioned per top-level site — cross-site tracking blocked" />
-          </div>
-
-          {/* Tor Exit Node Country */}
-          <div className="mt-2.5 p-2.5 bg-obsidian border border-border">
-            <p className="text-[10px] font-mono text-saffron mb-1.5">Tor Exit Node Country</p>
-            <p className="text-[10px] text-muted font-mono mb-2 leading-relaxed">
-              Pin Tor to exit via a specific country. Changes take effect immediately if Ghost Mode is active (Tor restarts).
+      <PanelBody className="flex flex-col gap-2 pb-4">
+        {!q && (
+          <div className={`flex flex-col gap-2 p-4 ${allOn ? 'bg-success/10' : 'bg-warning/10'}`}>
+            <p className={`text-[15px] leading-[21px] ${allOn ? 'text-success' : 'text-warning'}`}>
+              {allOn ? 'All protection layers active' : `${layers.length - onCount} of ${layers.length} protection layers off`}
             </p>
-            <div className="flex gap-1.5">
-              <select
-                value={exitCountry}
-                onChange={(e) => { setExitCountry(e.target.value); setExitStatus('') }}
-                disabled={exitBusy}
-                className="flex-1 bg-surface border border-border text-xs text-text font-mono px-2 py-1 outline-none focus:border-saffron disabled:opacity-50"
-              >
-                {TOR_EXIT_COUNTRIES.map(c => (
-                  <option key={c.code} value={c.code}>{c.label}</option>
-                ))}
-              </select>
-              <button
-                onClick={handleSetExitNode}
-                disabled={exitBusy}
-                className="text-[10px] font-mono text-text border border-border hover:border-saffron hover:text-saffron px-2.5 py-1 transition-colors disabled:opacity-40"
-              >
-                {exitBusy ? '…' : 'Apply'}
-              </button>
-            </div>
-            {exitStatus && (
-              <p className="text-[10px] font-mono text-text-dim mt-1.5 leading-relaxed">{exitStatus}</p>
+            <p className="text-[12px] leading-[18px] text-muted">
+              {blocked !== null ? `${blocked.toLocaleString()} ads & trackers blocked this session` : 'Ad & tracker blocking is on'}
+              {settings.ipRotation ? ' · VPN on' : ''}
+            </p>
+            {!allOn && (
+              <Btn variant="secondary" className="mt-1 w-fit" onClick={() => layers.forEach(l => { if (!settings[l.key]) handleToggle(l.key, true) })}>Turn all on</Btn>
             )}
           </div>
+        )}
 
-          <p className="text-[10px] text-muted font-mono mt-2 leading-relaxed">
-            Toggle via the <span className="text-saffron">Trishula</span> icon in the sidebar.
-          </p>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function SecurityCard({
-  icon, title, desc, note, value, loading, onChange, children,
-}: {
-  icon: string; title: string; desc: string; note?: string
-  value: boolean; loading: boolean; onChange: (v: boolean) => void
-  children?: React.ReactNode
-}) {
-  return (
-    <div className={['border p-2.5 transition-colors', value ? 'border-saffron bg-obsidian' : 'border-border bg-obsidian'].join(' ')}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2 flex-1 min-w-0">
-          <span className="text-sm mt-0.5 shrink-0">{icon}</span>
-          <div className="min-w-0">
-            <p className="text-xs text-text font-mono">{title}</p>
-            <p className="text-[10px] text-muted font-mono mt-0.5 leading-relaxed">{desc}</p>
-            {note && <p className="text-[10px] text-text-dim font-mono mt-1 italic">{note}</p>}
+        {layers.filter(l => match(l.label, l.hint)).map(l => (
+          <div key={l.key} className="flex min-h-10 items-center gap-2 px-3" title={l.hint}>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[12px] leading-[18px] text-text">{l.label}</span>
+              {q && <span className="text-[11px] text-muted">{l.hint}</span>}
+            </div>
+            <Toggle checked={settings[l.key]} disabled={loading === l.key} onChange={v => handleToggle(l.key, v)} label={l.label} />
           </div>
-        </div>
-        <button
-          onClick={() => onChange(!value)}
-          disabled={loading}
-          className={['shrink-0 w-8 h-4 border transition-colors mt-0.5 disabled:opacity-40', value ? 'bg-saffron border-saffron' : 'bg-obsidian border-border'].join(' ')}
-        >
-          <span className={['block w-3 h-3 bg-white transition-transform mx-0.5', value ? 'translate-x-4' : 'translate-x-0'].join(' ')} />
-        </button>
-      </div>
-      {children}
-    </div>
+        ))}
+
+        {match('vpn ip server location free') && (
+          <>
+            <div className="flex min-h-10 items-center gap-2 px-3">
+              <button type="button" onClick={() => setVpnOpen(v => !v)} aria-expanded={vpnOpen} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] leading-[18px] text-text">
+                <span aria-hidden className="w-2.5 text-[9px] text-muted">{vpnOpen ? '▾' : '▸'}</span>Free VPN
+              </button>
+              <Toggle checked={settings.ipRotation} disabled={vpnBusy} onChange={v => (v ? handleVpnConnect() : handleVpnDisconnect())} label={settings.ipRotation ? 'Disconnect VPN' : 'Connect VPN'} />
+            </div>
+            {(vpnOpen || vpnBusy) && (
+              <div className="mx-3 flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
+                <label className="flex items-center gap-2">
+                  <span className="flex-1 text-[12px] text-text">Server location</span>
+                  <select value={vpnCountry} onChange={e => setVpnCountry(e.target.value)} disabled={settings.ipRotation || vpnBusy}
+                    className="h-7 rounded-lg border-[0.5px] border-border bg-obsidian px-2 font-mono text-[11px] text-text outline-none focus:border-accent disabled:opacity-50">
+                    {VPN_COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+                  </select>
+                </label>
+                {vpnStatus && <p className="truncate font-mono text-[11px] text-muted" title={vpnStatus}>{vpnStatus}</p>}
+                {settings.ipRotation && <Btn variant="ghost" onClick={handleVpnRotate} disabled={vpnBusy}>{vpnBusy ? 'Switching…' : '↻ Switch server'}</Btn>}
+                <p className="text-[11px] leading-[16px] text-muted">Routes traffic through a free public server — no sign-up. Slower than a paid VPN; applies to new requests.</p>
+              </div>
+            )}
+          </>
+        )}
+
+        {match('connection certificate https page host') && (
+          <>
+            <div className="mx-3 h-px bg-border" />
+            <Row label="Connection" value={!pageUrl ? '—' : secure ? 'HTTPS · Encrypted' : 'HTTP · Not encrypted'} tone={!pageUrl ? 'text-muted' : secure ? 'text-success' : 'text-danger'} />
+            <Row label="Site" value={pageUrl?.host ?? 'No web page open'} />
+          </>
+        )}
+
+        {match('ghost tor exit node country') && (
+          <>
+            <div className="mx-3 h-px bg-border" />
+            <div className="flex h-10 items-center gap-2 px-3">
+              <span className="min-w-0 flex-1 text-[12px] uppercase text-text">Ghost mode</span>
+              <StatusPill tone="secondary">Tor</StatusPill>
+            </div>
+            <div className="mx-3 flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
+              <p className="text-[11px] leading-[16px] text-muted">Ghost tabs route traffic and DNS through Tor, keep everything in memory, block WebRTC, clamp timers and partition storage per site.</p>
+              <label className="flex items-center gap-2">
+                <span className="flex-1 text-[12px] text-text">Exit country</span>
+                <select value={exitCountry} onChange={e => { setExitCountry(e.target.value); setExitStatus('') }} disabled={exitBusy}
+                  className="h-7 rounded-lg border-[0.5px] border-border bg-obsidian px-2 font-mono text-[11px] text-text outline-none focus:border-accent disabled:opacity-50">
+                  {TOR_EXIT_COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+                </select>
+              </label>
+              <Btn variant="secondary" onClick={handleSetExitNode} disabled={exitBusy}>{exitBusy ? 'Applying…' : 'Apply exit country'}</Btn>
+              {exitStatus && <p className="font-mono text-[11px] leading-[16px] text-muted">{exitStatus}</p>}
+            </div>
+          </>
+        )}
+      </PanelBody>
+    </Panel>
   )
 }
 
-function FeatureLine({ icon, label, detail }: { icon: string; label: string; detail: string }) {
+function Row({ label, value, tone = 'text-muted' }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="flex gap-2 items-baseline">
-      <span className="text-xs shrink-0">{icon}</span>
-      <span className="text-[10px] font-mono text-saffron shrink-0">{label}</span>
-      <span className="text-[10px] font-mono text-muted">— {detail}</span>
+    <div className="flex h-10 items-center gap-2 px-3">
+      <span className="min-w-0 flex-1 text-[12px] text-text">{label}</span>
+      <span className={`max-w-[60%] truncate font-mono text-[11px] ${tone}`} title={value}>{value}</span>
     </div>
   )
 }

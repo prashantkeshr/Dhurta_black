@@ -1,4 +1,6 @@
-import React from 'react'
+import React, { useState } from 'react'
+import { Panel, PanelHeader, PanelSearch, PanelBody, EmptyState } from './PanelKit'
+import Icon from '../ui/Icon'
 
 interface ShortcutEntry {
   keys: string[]
@@ -76,54 +78,33 @@ const GROUPS: ShortcutGroup[] = [
   },
 ]
 
-function Key({ label }: { label: string }) {
-  return (
-    <kbd className="inline-flex items-center justify-center min-w-[1.5rem] h-5 px-1.5 border border-border bg-obsidian text-[10px] font-mono text-muted rounded-none">
-      {label}
-    </kbd>
-  )
-}
-
+/** Figma "Shortcuts" (2:1448): searchable groups of action → key chord rows. */
 export default function ShortcutsPanel() {
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const groups = GROUPS
+    .map(g => ({ ...g, items: g.items.filter(i => !q || `${i.label} ${i.keys.join('+')} ${g.title}`.toLowerCase().includes(q)) }))
+    .filter(g => g.items.length)
+
   return (
-    <div className="panel-overlay flex flex-col h-full bg-surface border-r border-border w-72">
-
-      {/* Header */}
-      <div className="p-3 border-b border-border shrink-0">
-        <h2 className="text-xs font-mono text-saffron uppercase tracking-widest">Keyboard Shortcuts</h2>
-        <p className="text-[10px] text-muted font-mono mt-0.5">Press ? to toggle this panel</p>
-      </div>
-
-      {/* List */}
-      <div className="flex-1 overflow-y-auto">
-        {GROUPS.map(group => (
-          <section key={group.title} className="border-b border-border">
-            <p className="text-[10px] font-mono text-muted uppercase tracking-widest px-3 pt-2.5 pb-1 bg-obsidian/40">
-              {group.title}
-            </p>
-            {group.items.map(item => (
-              <div key={item.label} className="flex items-center justify-between px-3 py-1.5 hover:bg-obsidian/50 gap-3">
-                <span className="text-[10px] font-mono text-text/80 leading-tight min-w-0">{item.label}</span>
-                <div className="flex items-center gap-0.5 shrink-0">
-                  {item.keys.map((k, i) => (
-                    <React.Fragment key={i}>
-                      {i > 0 && <span className="text-[10px] text-muted/50 font-mono mx-0.5">+</span>}
-                      <Key label={k} />
-                    </React.Fragment>
-                  ))}
-                </div>
+    <Panel>
+      <PanelHeader title="Shortcuts" icon={<Icon src="sidebar/keyboard" size={18} />} />
+      <PanelSearch value={query} onChange={setQuery} placeholder="Search shortcuts…" />
+      <PanelBody className="flex flex-col gap-2 pb-2">
+        {groups.length === 0 && <EmptyState title="No shortcuts match" hint={`Nothing found for “${query}”.`} />}
+        {groups.map(g => (
+          <section key={g.title} aria-label={g.title} className="flex flex-col">
+            <h3 className="flex h-10 items-center px-3 text-[12px] font-normal uppercase text-text">{g.title}</h3>
+            {g.items.map(item => (
+              <div key={`${g.title}-${item.label}`} className="flex h-10 items-center gap-2 px-3">
+                <span className="min-w-0 flex-1 truncate text-[12px] text-text">{item.label}</span>
+                <kbd className="shrink-0 font-mono text-[11px] text-muted">{item.keys.join('+')}</kbd>
               </div>
             ))}
           </section>
         ))}
-      </div>
-
-      {/* Footer */}
-      <div className="px-3 py-2 border-t border-border shrink-0">
-        <p className="text-[10px] font-mono text-muted/60">
-          Shortcuts apply when focus is in the browser chrome, not inside a web page.
-        </p>
-      </div>
-    </div>
+        <p className="px-3 pt-2 text-[11px] leading-[16px] text-muted">Shortcuts work when focus is in the browser chrome, not inside a web page.</p>
+      </PanelBody>
+    </Panel>
   )
 }

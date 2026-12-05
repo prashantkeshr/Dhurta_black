@@ -1,250 +1,145 @@
-import React, { useEffect, useState } from 'react'
-import type { HistoryEntry, Bookmark, Download } from '../../types'
+import React, { useCallback, useEffect, useState } from 'react'
+import { Panel, PanelHeader, PanelSearch, PanelBody, IconBtn, EmptyState, Btn } from './PanelKit'
+import Icon from '../ui/Icon'
 
 const api = () => window.dhurta
+const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
-type Tab = 'history' | 'bookmarks' | 'downloads'
+type Usage = { host: string; usage: number; indexedDB: number; caches: number; serviceWorkers: number; localStorage: number }
 
-interface Props {
-  onNavigate: (url: string) => void
+function bytes(n: number) {
+  if (!n) return '0 B'
+  if (n < 1024) return `${n} B`
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`
+  return `${(n / 1073741824).toFixed(2)} GB`
 }
 
-// ── History tab ──────────────────────────────────────────────────────────────
-function HistoryTab({ onNavigate }: { onNavigate: (url: string) => void }) {
-  const [entries, setEntries] = useState<HistoryEntry[]>([])
+interface Props { activeTabId: number | null; onNavigate: (url: string) => void }
+
+/** Figma "Data Hub" (2:1368): this site's storage breakdown, sites by cookies, clear selected. */
+export default function DataHubPanel({ activeTabId, onNavigate }: Props) {
+  const [usage, setUsage] = useState<Usage | null>(null)
+  const [siteCookies, setSiteCookies] = useState<number | null>(null)
+  const [domains, setDomains] = useState<{ domain: string; cookies: number }[]>([])
   const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
 
-  const load = async (q?: string) => {
-    if (typeof window.dhurta === 'undefined') return
-    setEntries(await api().getHistory(q || undefined, 300))
-  }
+  const load = useCallback(async () => {
+    if (!isElectron) return
+    const [u, info, list] = await Promise.all([
+      activeTabId ? api().getSiteUsage(activeTabId).catch(() => null) : Promise.resolve(null),
+      activeTabId ? api().siteGetInfo(activeTabId).catch(() => null) : Promise.resolve(null),
+      api().getCookieDomains().catch(() => []),
+    ])
+    setUsage(u); setSiteCookies(info?.cookieCount ?? null); setDomains(list)
+  }, [activeTabId])
 
-  useEffect(() => { load() }, [])
-  useEffect(() => {
-    const t = setTimeout(() => load(query), 200)
-    return () => clearTimeout(t)
-  }, [query])
+  useEffect(() => { load() }, [load])
+  useEffect(() => { if (usage?.host && selected === null) setSelected(usage.host.replace(/:\d+$/, '')) }, [usage, selected])
 
-  const del = async (id: number) => {
-    await api().deleteHistory(id)
-    setEntries(e => e.filter(x => x.id !== id))
-  }
-  const clearAll = async () => {
-    if (!confirm('Clear all browsing history?')) return
-    for (const e of entries) await api().deleteHistory(e.id)
-    setEntries([])
-  }
-
-  const fmt = (ts: number) => {
-    const d = new Date(ts)
-    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  }
-
-  return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-border">
-        <input
-          className="flex-1 bg-surface text-text text-[11px] font-mono px-2 py-1 rounded outline-none border border-border focus:border-accent"
-          placeholder="Search history…"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-        />
-        {entries.length > 0 && (
-          <button onClick={clearAll} className="text-[10px] font-mono text-danger hover:text-red-400 px-1.5 py-1 rounded border border-danger/30 hover:border-danger/60 shrink-0">
-            Clear All
-          </button>
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        {entries.length === 0 && (
-          <p className="text-muted text-[11px] font-mono text-center mt-10">No history</p>
-        )}
-        {entries.map(e => (
-          <div key={e.id} className="group flex items-center gap-1.5 px-2 py-1.5 hover:bg-surface border-b border-border/40">
-            {e.favicon
-              ? <img src={e.favicon} className="w-3.5 h-3.5 shrink-0 object-contain" onError={ev => { (ev.target as HTMLImageElement).style.display='none' }} />
-              : <div className="w-3.5 h-3.5 rounded-full bg-border shrink-0" />
-            }
-            <div className="flex-1 min-w-0 cursor-pointer" onClick={() => onNavigate(e.url)}>
-              <p className="text-[11px] font-mono text-text truncate">{e.title || e.url}</p>
-              <p className="text-[10px] font-mono text-muted truncate">{fmt(e.visited_at)}</p>
-            </div>
-            <button onClick={() => del(e.id)} className="opacity-0 group-hover:opacity-100 text-muted hover:text-danger text-[10px] shrink-0">✕</button>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// ── Bookmarks tab ────────────────────────────────────────────────────────────
-function BookmarksTab({ onNavigate }: { onNavigate: (url: string) => void }) {
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
-  const [query, setQuery] = useState('')
-
-  const load = async () => {
-    if (typeof window.dhurta === 'undefined') return
-    setBookmarks(await api().getBookmarks())
-  }
-  useEffect(() => { load() }, [])
-
-  const del = async (id: number) => {
-    await api().deleteBookmark(id)
-    setBookmarks(b => b.filter(x => x.id !== id))
-  }
-
-  const filtered = query
-    ? bookmarks.filter(b => b.title.toLowerCase().includes(query.toLowerCase()) || b.url.toLowerCase().includes(query.toLowerCase()))
-    : bookmarks
-
-  return (
-    <div className="flex flex-col h-full">
-      <div className="px-2 py-1.5 border-b border-border">
-        <input
-          className="w-full bg-surface text-text text-[11px] font-mono px-2 py-1 rounded outline-none border border-border focus:border-accent"
-          placeholder="Search bookmarks…"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-        />
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        {filtered.length === 0 && (
-          <p className="text-muted text-[11px] font-mono text-center mt-10">No bookmarks</p>
-        )}
-        {filtered.map(b => (
-          <div key={b.id} className="group flex items-center gap-1.5 px-2 py-1.5 hover:bg-surface border-b border-border/40">
-            {b.favicon
-              ? <img src={b.favicon} className="w-3.5 h-3.5 shrink-0 object-contain" onError={ev => { (ev.target as HTMLImageElement).style.display='none' }} />
-              : <div className="w-3.5 h-3.5 rounded-sm bg-accent/30 shrink-0" />
-            }
-            <div className="flex-1 min-w-0 cursor-pointer" onClick={() => onNavigate(b.url)}>
-              <p className="text-[11px] font-mono text-text truncate">{b.title || b.url}</p>
-              <p className="text-[10px] font-mono text-muted truncate">{b.url}</p>
-            </div>
-            <button onClick={() => del(b.id)} className="opacity-0 group-hover:opacity-100 text-muted hover:text-danger text-[10px] shrink-0">✕</button>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// ── Downloads tab ────────────────────────────────────────────────────────────
-function DownloadsTab() {
-  const [downloads, setDownloads] = useState<Download[]>([])
-
-  const load = async () => {
-    if (typeof window.dhurta === 'undefined') return
-    setDownloads(await api().getDownloads())
-  }
-
-  useEffect(() => {
+  async function clearSelected() {
+    if (!selected) return
+    setConfirming(false); setBusy(true)
+    const ok = await api().clearDomainData(selected).catch(() => false)
+    setBusy(false)
+    setToast(ok ? `Cleared cookies & storage for ${selected}` : `Could not clear ${selected}`)
+    setTimeout(() => setToast(null), 3500)
     load()
-    const onStart = (d: Download) => setDownloads(prev => [d, ...prev])
-    const onUpdate = (d: Download) => setDownloads(prev => prev.map(x => x.id === d.id ? d : x))
-    const onDone = (d: Download) => setDownloads(prev => prev.map(x => x.id === d.id ? d : x))
-    api().on('download:start', onStart as never)
-    api().on('download:update', onUpdate as never)
-    api().on('download:done', onDone as never)
-    return () => {
-      api().off('download:start', onStart as never)
-      api().off('download:update', onUpdate as never)
-      api().off('download:done', onDone as never)
-    }
-  }, [])
-
-  const clearDone = async () => {
-    const remaining = await api().clearDownloads()
-    setDownloads(remaining)
   }
 
-  const fmtBytes = (n: number) => {
-    if (!n) return '?'
-    if (n < 1024) return n + ' B'
-    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'
-    return (n / 1048576).toFixed(1) + ' MB'
-  }
+  const q = query.trim().toLowerCase()
+  const visible = q ? domains.filter(d => d.domain.toLowerCase().includes(q)) : domains
 
-  const hasDone = downloads.some(d => d.state === 'completed')
+  const rows: [string, string][] = usage ? [
+    ['Cookies', siteCookies === null ? '—' : String(siteCookies)],
+    ['localStorage', bytes(usage.localStorage)],
+    ['IndexedDB', bytes(usage.indexedDB)],
+    ['Cache storage', bytes(usage.caches)],
+    ...(usage.serviceWorkers ? [['Service workers', bytes(usage.serviceWorkers)] as [string, string]] : []),
+  ] : []
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between px-2 py-1.5 border-b border-border">
-        <span className="text-[10px] font-mono text-muted">{downloads.length} item{downloads.length !== 1 ? 's' : ''}</span>
-        {hasDone && (
-          <button onClick={clearDone} className="text-[10px] font-mono text-muted hover:text-accent">Clear done</button>
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        {downloads.length === 0 && (
-          <p className="text-muted text-[11px] font-mono text-center mt-10">No downloads</p>
-        )}
-        {downloads.map(d => {
-          const pct = d.totalBytes ? Math.round((d.receivedBytes / d.totalBytes) * 100) : 0
-          const done = d.state === 'completed'
-          return (
-            <div key={d.id} className="group px-2 py-2 border-b border-border/40 hover:bg-surface">
-              <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-[13px]">{done ? '✓' : d.state === 'progressing' ? '⬇' : '✕'}</span>
-                <span className="flex-1 text-[11px] font-mono text-text truncate">{d.filename}</span>
-                <span className="text-[10px] font-mono text-muted shrink-0">{fmtBytes(d.totalBytes)}</span>
+    <Panel>
+      <PanelHeader
+        title="Data Hub"
+        icon={<Icon src="sidebar/data" size={18} />}
+        actions={<IconBtn label="Refresh" onClick={load}>↺</IconBtn>}
+      />
+      <PanelSearch value={query} onChange={setQuery} placeholder="Search data hub…" />
+
+      {toast && <div role="status" className="mx-3 mt-2 rounded-lg bg-success/15 px-3 py-2 text-[12px] text-success">{toast}</div>}
+
+      <PanelBody className="flex flex-col gap-2">
+        {!q && (
+          usage ? (
+            <>
+              <div className="flex h-10 items-center gap-2 px-3">
+                <span className="min-w-0 flex-1 truncate text-[12px] uppercase text-text" title={usage.host}>Site storage · {usage.host}</span>
+                <span className="font-mono text-[11px] text-secondary">{bytes(usage.usage + usage.localStorage)}</span>
               </div>
-              {d.state === 'progressing' && (
-                <div className="h-0.5 bg-border rounded-full overflow-hidden">
-                  <div className="h-full bg-accent transition-all" style={{ width: pct + '%' }} />
+              {rows.map(([k, v]) => (
+                <div key={k} className="flex h-10 items-center gap-2 px-3">
+                  <span className="min-w-0 flex-1 text-[12px] text-text">{k}</span>
+                  <span className="font-mono text-[11px] text-muted">{v}</span>
                 </div>
-              )}
-              {done && (
-                <div className="flex gap-2 opacity-0 group-hover:opacity-100 mt-1">
-                  <button onClick={() => api().openDownloadItem(d.id)} className="text-[10px] font-mono text-accent hover:underline">Open</button>
-                  <button onClick={() => api().showDownloadInFolder(d.id)} className="text-[10px] font-mono text-muted hover:text-accent">Show in folder</button>
-                </div>
-              )}
-            </div>
+              ))}
+            </>
+          ) : (
+            <p className="px-3 pt-3 text-[11px] leading-[16px] text-muted">Open a website in the active tab to see what it stores on this device.</p>
           )
-        })}
-      </div>
-    </div>
-  )
-}
+        )}
 
-// ── DataHubPanel ─────────────────────────────────────────────────────────────
-export default function DataHubPanel({ onNavigate }: Props) {
-  const [activeTab, setActiveTab] = useState<Tab>('history')
+        <div className="flex h-10 items-center gap-2 px-3">
+          <span className="min-w-0 flex-1 text-[12px] text-text">DOMAIN ↓</span>
+          <span className="font-mono text-[11px] text-muted">COOKIES</span>
+        </div>
+        {visible.length === 0 ? (
+          <EmptyState title={domains.length ? 'No matching sites' : 'No cookies stored'} hint={domains.length ? undefined : 'Sites you visit in normal tabs appear here. Ghost tabs never store anything.'} />
+        ) : (
+          <div role="listbox" aria-label="Sites with stored data">
+            {visible.slice(0, 200).map(d => {
+              const isSel = d.domain === selected
+              return (
+                <div
+                  key={d.domain}
+                  role="option"
+                  aria-selected={isSel}
+                  tabIndex={0}
+                  onClick={() => { setSelected(d.domain); setConfirming(false) }}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(d.domain); setConfirming(false) } }}
+                  className={`group flex h-10 cursor-pointer items-center gap-2 px-3 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ${isSel ? 'bg-secondary-tint' : 'hover:bg-surface-2'}`}
+                >
+                  <span className={`min-w-0 flex-1 truncate text-[12px] ${isSel ? 'text-secondary' : 'text-text'}`}>{d.domain}</span>
+                  <span className="hidden group-hover:inline">
+                    <IconBtn label={`Open ${d.domain}`} onClick={() => onNavigate(`https://${d.domain}`)}>↗</IconBtn>
+                  </span>
+                  <span className="font-mono text-[11px] text-muted">{d.cookies}</span>
+                </div>
+              )
+            })}
+          </div>
+        )}
 
-  const tabs: { id: Tab; label: string; icon: string }[] = [
-    { id: 'history',   label: 'History',   icon: '⌚' },
-    { id: 'bookmarks', label: 'Bookmarks', icon: '★' },
-    { id: 'downloads', label: 'Downloads', icon: '⬇' },
-  ]
-
-  return (
-    <div className="flex flex-col h-full w-full bg-bg font-mono overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center gap-1 px-2 pt-2 pb-0 border-b border-border shrink-0">
-        {tabs.map(t => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id)}
-            className={[
-              'flex items-center gap-1 text-[11px] px-2 py-1.5 rounded-t border-b-2 transition-colors',
-              activeTab === t.id
-                ? 'border-accent text-accent bg-surface'
-                : 'border-transparent text-muted hover:text-text',
-            ].join(' ')}
-          >
-            <span>{t.icon}</span>
-            <span>{t.label}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Tab content */}
-      <div className="flex-1 overflow-hidden">
-        {activeTab === 'history'   && <HistoryTab   onNavigate={onNavigate} />}
-        {activeTab === 'bookmarks' && <BookmarksTab onNavigate={onNavigate} />}
-        {activeTab === 'downloads' && <DownloadsTab />}
-      </div>
-    </div>
+        <div className="flex flex-col gap-2 p-4">
+          {confirming ? (
+            <div className="flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
+              <p className="text-[12px] leading-[18px] text-text">Clear all cookies and storage for <span className="font-mono text-secondary">{selected}</span>? You'll be signed out of it.</p>
+              <div className="flex gap-2">
+                <Btn variant="danger" className="flex-1" onClick={clearSelected}>Clear data</Btn>
+                <Btn variant="ghost" className="flex-1" onClick={() => setConfirming(false)}>Cancel</Btn>
+              </div>
+            </div>
+          ) : (
+            <Btn variant="primary" className="w-full" onClick={() => setConfirming(true)} disabled={!selected || busy}>
+              {busy ? 'Clearing…' : selected ? `Clear ${selected} data` : 'Select a site to clear'}
+            </Btn>
+          )}
+        </div>
+      </PanelBody>
+    </Panel>
   )
 }

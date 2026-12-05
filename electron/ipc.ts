@@ -24,7 +24,7 @@ import {
   openGhostSession, hardenNormalSession, webRTCPolicyFor,
   type NetHostDeps,
 } from './net'
-import { enableAdBlocker, getBlockedCount } from './adBlocker'
+import { enableAdBlocker, getBlockedCount, getBlockedLog } from './adBlocker'
 import { isLockEnabled, verifyPin, verifyRecovery, setupPin, changePin, clearPin } from './appLock'
 import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
@@ -3971,6 +3971,7 @@ export function registerIpcHandlers() {
 
   // Ad/tracker blocking counter — concrete "here's what was stopped" stat.
   ipcMain.handle('omni:getBlockedCount', () => getBlockedCount())
+  ipcMain.handle('omni:getBlockedLog', () => getBlockedLog())
 
   // Live fingerprint scan of the active tab — reads the ACTUAL values a real
   // website sees right now (not this internal dhurta:// page's own values,
@@ -4166,6 +4167,51 @@ export function registerIpcHandlers() {
     if (!domain) return
     const db = getDb()
     db.prepare("DELETE FROM history WHERE url LIKE ?").run(`%${domain}%`)
+  })
+
+  // Data Hub — cookie counts per site in the normal (persistent) session
+  ipcMain.handle('data:cookieDomains', async () => {
+    const ses = session.fromPartition('persist:default')
+    const all = await ses.cookies.get({}).catch(() => [] as Electron.Cookie[])
+    const counts = new Map<string, number>()
+    for (const c of all) {
+      const d = (c.domain ?? '').replace(/^\./, '')
+      if (d) counts.set(d, (counts.get(d) ?? 0) + 1)
+    }
+    return [...counts.entries()].map(([domain, cookies]) => ({ domain, cookies })).sort((a, b) => b.cookies - a.cookies)
+  })
+
+  // Data Hub — storage usage of the page open in a tab (measured inside the page)
+  ipcMain.handle('data:siteUsage', async (_e, tabId: number) => {
+    const tab = tabs.get(tabId)
+    if (!tab) return null
+    const url = tab.view.webContents.getURL()
+    if (!/^https?:/.test(url)) return null
+    try {
+      return await tab.view.webContents.executeJavaScript(`(async () => {
+        const e = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : {}
+        const d = e.usageDetails || {}
+        let ls = 0
+        try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; ls += (k.length + (localStorage.getItem(k) || '').length) * 2 } } catch {}
+        return { host: location.host, usage: e.usage || 0, indexedDB: d.indexedDB || 0, caches: d.caches || 0, serviceWorkers: d.serviceWorkerRegistrations || 0, localStorage: ls }
+      })()`, true)
+    } catch { return null }
+  })
+
+  // Data Hub — clear cookies + site storage for one domain in the normal session
+  ipcMain.handle('data:clearDomain', async (_e, domain: string) => {
+    if (typeof domain !== 'string' || !/^[a-z0-9.-]+(:\d+)?$/i.test(domain)) return false
+    const ses = session.fromPartition('persist:default')
+    const host = domain.replace(/:\d+$/, '')
+    const cookies = await ses.cookies.get({ domain: host }).catch(() => [] as Electron.Cookie[])
+    await Promise.all(cookies.map(c => {
+      const d = (c.domain ?? host).replace(/^\./, '')
+      return ses.cookies.remove(`${c.secure ? 'https' : 'http'}://${d}${c.path ?? '/'}`, c.name).catch(() => {})
+    }))
+    for (const scheme of ['https', 'http']) {
+      await ses.clearStorageData({ origin: `${scheme}://${domain}`, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'websql', 'filesystem'] }).catch(() => {})
+    }
+    return true
   })
 }
 

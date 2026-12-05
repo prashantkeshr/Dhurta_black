@@ -222,6 +222,11 @@ export interface DhurtaAPI {
     city?: string; region?: string; lat?: number; lon?: number; org?: string; error?: string
   }>
   getBlockedCount(): Promise<number>
+  getBlockedLog(): Promise<{ url: string; type: string; timestamp: number }[]>
+  siteGetInfo(tabId: number): Promise<{ url: string; domain: string; isHttps: boolean; origin: string; cookieCount: number } | null>
+  getCookieDomains(): Promise<{ domain: string; cookies: number }[]>
+  clearDomainData(domain: string): Promise<boolean>
+  getSiteUsage(tabId: number): Promise<{ host: string; usage: number; indexedDB: number; caches: number; serviceWorkers: number; localStorage: number } | null>
   getFingerprint(tabId?: number): Promise<{
     success?: boolean; error?: string
     userAgent?: string; platform?: string

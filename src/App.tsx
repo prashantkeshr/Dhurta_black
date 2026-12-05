@@ -574,10 +574,10 @@ export default function App() {
                 {activePanel === 'interceptor' && <InterceptorPanel activeTabId={activeTabId} />}
                 {activePanel === 'network' && <NetworkPanel activeTabId={activeTabId} />}
                 {activePanel === 'settings' && <SettingsPanel />}
-                {activePanel === 'security' && <SecurityPanel />}
+                {activePanel === 'security' && <SecurityPanel activeTabUrl={activeTab?.url} />}
                 {activePanel === 'downloads' && <DownloadsPanel />}
                 {activePanel === 'extensions' && <ExtensionsPanel />}
-                {activePanel === 'data' && <DataHubPanel onNavigate={handleNavigate} />}
+                {activePanel === 'data' && <DataHubPanel activeTabId={activeTabId} onNavigate={handleNavigate} />}
                 {activePanel === 'transparency' && <TransparencyPanel />}
                 {activePanel === 'shortcuts' && <ShortcutsPanel />}
                 {activePanel === 'ai' && (
