@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { THEMES, GRADIENT_THEMES, WALLPAPER_THEMES } from '../NewTabPage'
 import { useTheme } from '../../store/useTheme'
 import { SEARCH_ENGINES } from '../../constants/searchEngines'
+import { Panel, PanelHeader, PanelSearch, Toggle as KitToggle } from './PanelKit'
 
 export { SEARCH_ENGINES }
 
@@ -10,7 +11,7 @@ const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurt
 
 const MAX_WALLPAPERS = 5
 
-type Section = 'general' | 'appearance' | 'privacy' | 'lock' | 'about'
+type Section = 'general' | 'appearance' | 'privacy' | 'developer' | 'lock' | 'about'
 
 /** Notify the rest of the app that a setting changed so the home page can update in real time. */
 function notifyChange(key: string, value: string) {
@@ -24,7 +25,7 @@ function saveAndNotify(key: string, val: string) {
 
 export default function SettingsPanel() {
   const { theme: uiTheme, toggle: toggleUiTheme } = useTheme()
-  const [section,         setSection]         = useState<Section>('general')
+  const [section,         setSection]         = useState<Section>('appearance')
   const [navSearch,       setNavSearch]       = useState('')
   const [uiDensity,       setUiDensity]       = useState<'compact' | 'normal' | 'comfortable'>('normal')
   const [uiFontSize,      setUiFontSize]      = useState<'small' | 'normal' | 'large' | 'xlarge'>('normal')
@@ -129,21 +130,37 @@ export default function SettingsPanel() {
     }
   }
 
-  const allNavItems: { id: Section; icon: string; label: string }[] = [
-    { id: 'general', icon: '⚙', label: 'General' }, { id: 'appearance', icon: '🎨', label: 'Appearance' },
-    { id: 'privacy', icon: '🔒', label: 'Privacy' }, { id: 'lock', icon: '🔑', label: 'Lock' }, { id: 'about', icon: 'ℹ', label: 'About' },
+  const navItems: { id: Section; label: string; keywords: string }[] = [
+    { id: 'appearance', label: 'Appearance', keywords: 'theme dark light night density text size font wallpaper gradient new tab' },
+    { id: 'privacy',    label: 'Privacy',    keywords: 'cookie ad tracker blocker https dns doh ghost tor clear data' },
+    { id: 'general',    label: 'Search',     keywords: 'search engine gestures pinch swipe startup session restore history auto-delete downloads save location' },
+    { id: 'developer',  label: 'Developer',  keywords: 'mcp server port automation agent devtools' },
+    { id: 'lock',       label: 'Lock',       keywords: 'pin lock password recovery phrase' },
+    { id: 'about',      label: 'About',      keywords: 'version publisher contact feature guide legal' },
   ]
-  const filteredNavItems = navSearch.trim()
-    ? allNavItems.filter(item => item.label.toLowerCase().includes(navSearch.toLowerCase()))
-    : null
+  const q = navSearch.trim().toLowerCase()
+  const filteredNavItems = q ? navItems.filter(i => `${i.label} ${i.keywords}`.toLowerCase().includes(q)) : null
+  useEffect(() => {
+    if (filteredNavItems && filteredNavItems.length && !filteredNavItems.some(i => i.id === section)) setSection(filteredNavItems[0].id)
+  }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const navItems: { id: Section; icon: string; label: string }[] = [
-    { id: 'general',    icon: '⚙',  label: 'General' },
-    { id: 'appearance', icon: '🎨', label: 'Appearance' },
-    { id: 'privacy',    icon: '🔒', label: 'Privacy' },
-    { id: 'lock',       icon: '🔑', label: 'Lock' },
-    { id: 'about',      icon: 'ℹ',  label: 'About' },
-  ]
+  // MCP server (Developer section)
+  const [mcp, setMcp] = useState<{ running: boolean; port: number | null }>({ running: false, port: null })
+  const [mcpBusy, setMcpBusy] = useState(false)
+  useEffect(() => {
+    if (!isElectron) return
+    api().mcpServerStatus().then(setMcp).catch(() => {})
+  }, [])
+  const toggleMcp = async (on: boolean) => {
+    setMcpBusy(true)
+    try {
+      if (on) { const r = await api().mcpServerStart(); setMcp({ running: true, port: r.port }) }
+      else { await api().mcpServerStop(); setMcp(m => ({ running: false, port: m.port })) }
+    } catch { /* status refresh below */ } finally {
+      setMcpBusy(false)
+      api().mcpServerStatus().then(setMcp).catch(() => {})
+    }
+  }
 
   const changeDownloadPath = async () => {
     const chosen = await api().setDownloadDefaultPath()
@@ -182,43 +199,55 @@ export default function SettingsPanel() {
   }
 
   return (
-    <div className="panel-overlay flex h-full w-full bg-surface border-r border-border overflow-hidden">
-      {/* Left nav */}
-      <div className="w-44 shrink-0 border-r border-border bg-obsidian flex flex-col">
-        <div className="p-3 border-b border-border space-y-2">
-          <h2 className="text-xs font-sans text-saffron uppercase tracking-widest">Settings</h2>
-          <input
-            type="text"
-            value={navSearch}
-            onChange={e => setNavSearch(e.target.value)}
-            placeholder="Search…"
-            className="w-full bg-surface border border-border text-[11px] font-sans text-text px-2 py-1 outline-none focus:border-saffron placeholder:text-muted rounded-md transition-colors"
-          />
-        </div>
-        <nav className="flex-1 py-1">
-          {(filteredNavItems ?? navItems).map(item => (
-            <button
-              key={item.id}
-              onClick={() => setSection(item.id)}
-              className={[
-                'w-full flex items-center gap-2.5 px-3 py-2 text-xs font-sans transition-colors text-left',
-                section === item.id
-                  ? 'bg-saffron/10 text-saffron rounded-lg'
-                  : 'text-muted hover:text-text hover:bg-surface/60 rounded-lg',
-              ].join(' ')}
-            >
-              <span className="text-sm w-4 text-center shrink-0">{item.icon}</span>
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        <div className="p-3 border-t border-border">
-          <p className="text-[10px] text-muted font-mono">Dhurta v{__APP_VERSION__}</p>
-        </div>
-      </div>
+    <Panel>
+      <PanelHeader title="Settings" />
+      <PanelSearch value={navSearch} onChange={setNavSearch} placeholder="Search settings…" />
+      <div className="flex min-h-0 flex-1">
+      {/* Sub-navigation (Figma 2:5615) */}
+      <nav aria-label="Settings sections" className="flex w-[132px] shrink-0 flex-col gap-1.5 overflow-y-auto bg-obsidian px-2 pt-3">
+        {(filteredNavItems ?? navItems).map(item => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setSection(item.id)}
+            aria-current={section === item.id ? 'page' : undefined}
+            className={[
+              'flex h-8 w-full shrink-0 items-center rounded-md pl-2.5 text-left text-[12px] transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+              section === item.id ? 'bg-secondary-tint text-secondary' : 'text-muted hover:bg-surface-2 hover:text-text',
+            ].join(' ')}
+          >
+            {item.label}
+          </button>
+        ))}
+        {filteredNavItems && filteredNavItems.length === 0 && (
+          <p className="px-2.5 text-[11px] text-muted">No matching settings</p>
+        )}
+        <p className="mt-auto pb-3 pl-2.5 font-mono text-[10px] text-muted">v{__APP_VERSION__}</p>
+      </nav>
 
       {/* Content area */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden pb-6">
+
+        {/* ── Developer ── */}
+        {section === 'developer' && (
+          <>
+            <PageTitle>Developer settings</PageTitle>
+            <SettingGroup title="MCP server">
+              <SettingRow label="Enable MCP server" desc="Lets local AI agents drive this browser over the Model Context Protocol. Listens on localhost only.">
+                <Toggle value={mcp.running} onChange={toggleMcp} disabled={mcpBusy || !isElectron} />
+              </SettingRow>
+              <ValueRow label="Port" value={mcp.port ? String(mcp.port) : '—'} />
+              <ValueRow
+                label="Status"
+                value={mcpBusy ? 'Working…' : mcp.running ? '● Listening on localhost' : '○ Stopped'}
+                tone={mcp.running ? 'success' : 'muted'}
+              />
+            </SettingGroup>
+            <SettingGroup title="About">
+              <ValueRow label="About Dhurta" value={`v${__APP_VERSION__}`} />
+            </SettingGroup>
+          </>
+        )}
 
         {/* ── General ── */}
         {section === 'general' && (
@@ -709,7 +738,7 @@ export default function SettingsPanel() {
         {section === 'about' && (
           <>
             <PageTitle>About Dhurta</PageTitle>
-            <div className="bg-obsidian border border-border p-5 space-y-3">
+            <div className="mx-3 rounded-[10px] bg-surface-2 p-4 space-y-3">
               <div className="flex items-center gap-3">
                 <img src="./dhurta-logo.png" alt="Dhurta" className="w-10 h-10 object-contain" />
                 <div>
@@ -844,7 +873,7 @@ export default function SettingsPanel() {
             </SettingGroup>
 
             <SettingGroup title="Publisher & Contact">
-              <div className="bg-obsidian border border-border p-5 space-y-1">
+              <div className="rounded-[10px] bg-surface-2 p-4 space-y-1">
                 {[
                   ['Publisher', 'Dhurta'],
                   ['Address',   'Main Road, Ranchi, Jharkhand, India'],
@@ -867,45 +896,48 @@ export default function SettingsPanel() {
           </>
         )}
       </div>
-    </div>
+      </div>
+    </Panel>
   )
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 function PageTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="text-sm font-mono text-text border-b border-border pb-2">{children}</h2>
+  return <h2 className="flex h-10 shrink-0 items-center px-3 text-[12px] text-text">{children}</h2>
 }
 
 function SettingGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div>
-      <h3 className="text-[10px] font-mono text-saffron uppercase tracking-widest mb-3">{title}</h3>
-      <div className="space-y-3">{children}</div>
-    </div>
+    <section className="flex flex-col">
+      <h3 className="flex h-10 items-center px-3 text-[12px] uppercase text-text">{title}</h3>
+      <div className="flex flex-col gap-2 px-3 pb-2">{children}</div>
+    </section>
   )
 }
 
 function SettingRow({ label, desc, children }: { label: string; desc: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="flex-1">
-        <p className="text-xs text-text font-mono">{label}</p>
-        <p className="text-[10px] text-muted font-mono mt-0.5 leading-relaxed">{desc}</p>
+    <div className="flex min-h-10 items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="text-[12px] leading-[18px] text-text">{label}</p>
+        {desc && <p className="text-[11px] leading-[16px] text-muted">{desc}</p>}
       </div>
-      <div className="shrink-0 mt-0.5">{children}</div>
+      <div className="shrink-0">{children}</div>
     </div>
   )
 }
 
-function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+function ValueRow({ label, value, tone = 'muted' }: { label: string; value: string; tone?: 'muted' | 'success' }) {
   return (
-    <button
-      onClick={() => onChange(!value)}
-      className={['toggle-track w-10 h-5 border transition-colors shrink-0 relative rounded-full', value ? 'bg-saffron border-saffron' : 'bg-obsidian border-border'].join(' ')}
-    >
-      <span className={['toggle-thumb block w-3.5 h-3.5 bg-white rounded-full absolute top-[3px] transition-all', value ? 'left-[calc(100%-1.125rem)]' : 'left-[3px]'].join(' ')} />
-    </button>
+    <div className="flex h-10 items-center gap-2">
+      <p className="min-w-0 flex-1 text-[12px] text-text">{label}</p>
+      <p className={`shrink-0 font-mono text-[11px] ${tone === 'success' ? 'text-success' : 'text-muted'}`}>{value}</p>
+    </div>
   )
+}
+
+function Toggle({ value, onChange, disabled }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return <KitToggle checked={value} onChange={onChange} label={value ? 'On' : 'Off'} disabled={disabled} />
 }
 
 const DOH_PROVIDERS = [

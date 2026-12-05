@@ -209,7 +209,7 @@ export function Segmented<T extends string>({ value, options, onChange, classNam
   )
 }
 
-/** On/off switch, 28×16. */
+/** On/off switch — Figma "Toggle on" / "Toggle off" assets, 32×18. */
 export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
@@ -217,11 +217,12 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      title={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 ${checked ? 'bg-accent' : 'bg-surface-3'}`}
+      className="relative h-[18px] w-8 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40"
     >
-      <span className={`absolute top-0.5 h-3 w-3 rounded-full transition-all duration-[120ms] ${checked ? 'left-3.5 bg-on-accent' : 'left-0.5 bg-muted'}`} />
+      <img src={checked ? './icons/ui/toggle-on.svg' : './icons/ui/toggle-off.svg'} width={32} height={18} alt="" draggable={false} className="block" />
     </button>
   )
 }
