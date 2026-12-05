@@ -1,62 +1,48 @@
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { RequestEntry } from '../../types'
+import { Panel, PanelHeader, PanelBody, IconBtn, EmptyState } from './PanelKit'
+import { MethodBadge } from './InterceptorPanel'
+import Icon from '../ui/Icon'
 
 const api = () => window.dhurta
+const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
-const METHOD_COLORS: Record<string, string> = {
-  GET:     'text-green-400',
-  POST:    'text-saffron',
-  PUT:     'text-yellow-400',
-  DELETE:  'text-red-400',
-  PATCH:   'text-purple-400',
-  OPTIONS: 'text-muted',
-  HEAD:    'text-blue-400',
-}
+type Filter = 'all' | 'doc' | 'js' | 'css' | 'xhr' | 'img' | 'ws'
+const FILTERS: { id: Filter; label: string; match: (t: string) => boolean }[] = [
+  { id: 'all', label: 'All', match: () => true },
+  { id: 'doc', label: 'Doc', match: t => t === 'mainFrame' || t === 'subFrame' },
+  { id: 'js',  label: 'JS',  match: t => t === 'script' },
+  { id: 'css', label: 'CSS', match: t => t === 'stylesheet' },
+  { id: 'xhr', label: 'XHR', match: t => t === 'xhr' || t === 'fetch' },
+  { id: 'img', label: 'Img', match: t => t === 'image' },
+  { id: 'ws',  label: 'WS',  match: t => t === 'webSocket' },
+]
 
-const TYPE_FILTER = ['all', 'xhr', 'fetch', 'script', 'stylesheet', 'image', 'media', 'other']
-
-function statusColor(code?: number) {
-  if (!code) return 'text-muted'
-  if (code < 300) return 'text-green-400'
-  if (code < 400) return 'text-yellow-400'
-  return 'text-red-400'
-}
-
-function formatDomain(url: string) {
-  try {
-    const u = new URL(url)
-    return u.hostname
-  } catch { return url.slice(0, 24) }
-}
-
-function formatPath(url: string) {
-  try {
-    const u = new URL(url)
-    const p = u.pathname + (u.search.length > 30 ? u.search.slice(0, 30) + '…' : u.search)
-    return p.length > 48 ? p.slice(0, 48) + '…' : p
-  } catch { return '' }
+const SHORT_TYPE: Record<string, string> = {
+  mainFrame: 'doc', subFrame: 'frame', script: 'js', stylesheet: 'css', xhr: 'xhr', fetch: 'xhr',
+  image: 'img', media: 'media', font: 'font', webSocket: 'ws', ping: 'ping', other: 'other',
 }
 
 interface Props { activeTabId: number }
 
+/** Figma "Network" (2:578): type filters, timeline, sortable list, selection summary, request-rate sparkline. */
 export default function NetworkPanel({ activeTabId }: Props) {
   const [requests, setRequests] = useState<RequestEntry[]>([])
-  const [filter, setFilter]     = useState('')
-  const [typeFilter, setTypeFilter] = useState('all')
-  const [paused, setPaused]     = useState(false)
-  const [selected, setSelected] = useState<RequestEntry | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
+  const [paused, setPaused] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [sort, setSort] = useState<'time' | 'type' | 'path' | 'status'>('time')
   const listRef = useRef<HTMLDivElement>(null)
 
-  // Load existing requests on mount / tab change
   useEffect(() => {
-    if (typeof window.dhurta === 'undefined') return
-    api().getRequests(activeTabId).then(setRequests)
-    setSelected(null)
+    setRequests([]); setSelectedId(null)
+    if (!isElectron) return
+    api().getRequests(activeTabId).then(setRequests).catch(() => {})
   }, [activeTabId])
 
-  // Live updates
   useEffect(() => {
-    if (typeof window.dhurta === 'undefined') return
+    if (!isElectron) return
     const handler = (data: { tabId: number; entry: RequestEntry }) => {
       if (data.tabId !== activeTabId || paused) return
       setRequests(prev => [...prev, data.entry].slice(-1000))
@@ -65,150 +51,165 @@ export default function NetworkPanel({ activeTabId }: Props) {
     return () => api().off('interceptor:request', handler as never)
   }, [activeTabId, paused])
 
-  // Auto-scroll when not paused
-  useEffect(() => {
-    if (!paused && listRef.current && !selected) {
-      listRef.current.scrollTop = listRef.current.scrollHeight
+  const matcher = FILTERS.find(f => f.id === filter)!.match
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const list = requests.filter(r => matcher(r.type) && (!q || r.url.toLowerCase().includes(q) || r.method.toLowerCase().includes(q)))
+    if (sort === 'time') return list
+    return [...list].sort((a, b) =>
+      sort === 'type' ? a.type.localeCompare(b.type)
+      : sort === 'status' ? (a.status ?? 0) - (b.status ?? 0)
+      : pathOf(a.url).localeCompare(pathOf(b.url)))
+  }, [requests, matcher, query, sort])
+
+  const t0 = requests[0]?.timestamp ?? 0
+  const span = requests.length > 1 ? requests[requests.length - 1].timestamp - t0 : 0
+  const selected = requests.find(r => r.id === selectedId) ?? null
+
+  // Timeline: last 8 requests positioned by start time.
+  const recent = visible.slice(-8)
+  const tStart = recent[0]?.timestamp ?? 0
+  const tSpan = Math.max(1, (recent[recent.length - 1]?.timestamp ?? 0) - tStart)
+
+  // Requests per second over the last 40 s.
+  const spark = useMemo(() => {
+    const now = requests[requests.length - 1]?.timestamp ?? 0
+    const buckets = new Array(40).fill(0)
+    for (const r of requests) {
+      const i = 39 - Math.floor((now - r.timestamp) / 1000)
+      if (i >= 0 && i < 40) buckets[i]++
     }
-  }, [requests, paused, selected])
-
-  const visible = requests.filter(r => {
-    const matchesText = !filter || r.url.includes(filter) || r.method.includes(filter.toUpperCase()) || r.type.includes(filter)
-    const matchesType = typeFilter === 'all' || r.type === typeFilter
-    return matchesText && matchesType
-  })
-
-  // Stats
-  const total   = visible.length
-  const errors  = visible.filter(r => (r.status ?? 0) >= 400).length
-  const pending = visible.filter(r => !r.status).length
+    const max = Math.max(1, ...buckets)
+    return buckets.map(n => n / max)
+  }, [requests])
 
   return (
-    <div className="panel-overlay flex flex-col h-full bg-surface border-r border-border w-96">
-      {/* Header */}
-      <div className="p-3 border-b border-border shrink-0">
-        <div className="flex items-center justify-between mb-2">
-          <div>
-            <h2 className="text-xs font-mono text-saffron uppercase tracking-widest">Network Monitor</h2>
-            <p className="text-[10px] text-muted font-mono mt-0.5">
-              {total} req · <span className="text-red-400">{errors} err</span>
-              {pending > 0 && <> · <span className="text-yellow-400">{pending} pending</span></>}
-            </p>
-          </div>
-          <div className="flex gap-1">
-            <button
-              onClick={() => setPaused(p => !p)}
-              className={`text-[10px] border px-1.5 py-0.5 font-mono transition-colors ${
-                paused ? 'border-saffron text-saffron' : 'border-border text-muted hover:border-saffron hover:text-saffron'
-              }`}
-            >
-              {paused ? 'RESUME' : 'PAUSE'}
-            </button>
-            <button
-              onClick={() => { setRequests([]); setSelected(null) }}
-              className="text-[10px] border border-border text-muted px-1.5 py-0.5 font-mono hover:border-saffron hover:text-saffron transition-colors"
-            >
-              CLEAR
-            </button>
-          </div>
+    <Panel>
+      <PanelHeader
+        title="Network"
+        icon={<Icon src="sidebar/network" size={18} />}
+        actions={<IconBtn label="Clear log" onClick={() => { setRequests([]); setSelectedId(null) }}>⌖</IconBtn>}
+      />
+
+      <div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto px-3 no-scrollbar">
+        {FILTERS.map(f => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            aria-pressed={filter === f.id}
+            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] leading-4 transition-colors ${filter === f.id ? 'bg-secondary-tint text-secondary' : 'bg-surface-3 text-muted hover:text-text'}`}
+          >{f.label}</button>
+        ))}
+      </div>
+
+      <PanelBody className="flex flex-col">
+        <div className="flex h-[42px] shrink-0 items-center gap-2 px-3">
+          <button type="button" onClick={() => setPaused(p => !p)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] text-text" title={paused ? 'Resume recording' : 'Pause recording'}>
+            <span aria-hidden className={`h-2 w-2 rounded-full ${paused ? 'bg-muted' : 'animate-pulse bg-danger'}`} />
+            {paused ? 'Paused' : 'Recording'}
+          </button>
+          <input
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Filter URL…"
+            aria-label="Filter requests by URL"
+            spellCheck={false}
+            className="h-6 w-28 rounded-md border-[0.5px] border-border bg-obsidian px-2 font-mono text-[11px] text-text outline-none placeholder:text-muted focus:border-accent"
+          />
         </div>
 
-        {/* Search */}
-        <input
-          className="w-full bg-obsidian border border-border text-xs text-text px-2 py-1 font-mono placeholder:text-muted outline-none focus:border-saffron transition-colors"
-          placeholder="Filter by URL, method, type…"
-          value={filter}
-          onChange={e => setFilter(e.target.value)}
-        />
+        {/* Timeline */}
+        <div className="flex h-[170px] shrink-0 flex-col gap-2 bg-obsidian p-3">
+          <div className="flex justify-between font-mono text-[10px] leading-4 text-muted">
+            {[0, 0.33, 0.66, 1].map((f, i) => <span key={i}>{Math.round(tSpan * f)}{i === 3 ? 'ms' : ''}</span>)}
+          </div>
+          {recent.length === 0
+            ? <p className="pt-6 text-center text-[11px] text-muted">The request timeline appears here</p>
+            : recent.map((r, i) => {
+              const left = ((r.timestamp - tStart) / tSpan) * 80
+              return (
+                <button key={r.id} type="button" onClick={() => setSelectedId(r.id)} title={r.url} className="relative h-[11px] w-full">
+                  <span
+                    className={`absolute top-[2.5px] h-1.5 rounded-sm ${i % 3 === 0 || r.id === selectedId ? 'bg-accent' : 'bg-secondary-tint'}`}
+                    style={{ left: `${left}%`, width: '18%' }}
+                  />
+                </button>
+              )
+            })}
+        </div>
 
-        {/* Type filter chips */}
-        <div className="flex gap-1 mt-1.5 flex-wrap">
-          {TYPE_FILTER.map(t => (
+        {/* Columns */}
+        <div className="flex h-[30px] shrink-0 items-center gap-2 bg-surface-2 px-3 font-mono text-[10px] text-muted">
+          {(['type', 'path', 'status', 'time'] as const).map(c => (
             <button
-              key={t}
-              onClick={() => setTypeFilter(t)}
-              className={`text-[10px] font-mono px-1.5 py-0.5 border transition-colors ${
-                typeFilter === t
-                  ? 'border-saffron text-saffron bg-saffron/10'
-                  : 'border-border text-muted hover:border-saffron/50'
-              }`}
+              key={c}
+              type="button"
+              onClick={() => setSort(c)}
+              className={`${c === 'path' ? 'min-w-0 flex-1 text-left' : c === 'type' ? 'w-9 text-left' : 'w-12 text-right'} uppercase ${sort === c ? 'text-secondary' : 'hover:text-text'}`}
+            >{c}</button>
+          ))}
+        </div>
+
+        <div ref={listRef} className="min-h-[120px] flex-1 overflow-y-auto">
+          {visible.length === 0 ? (
+            <EmptyState title={requests.length ? 'Nothing matches this filter' : 'No requests recorded'} hint={requests.length ? undefined : 'Reload the page to capture its network activity.'} />
+          ) : visible.map((r, i) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setSelectedId(r.id === selectedId ? null : r.id)}
+              title={r.url}
+              className={`flex h-[33px] w-full items-center gap-2 px-3 text-left font-mono text-[11px] transition-colors ${r.id === selectedId ? 'bg-secondary-tint' : i % 2 ? 'bg-surface-2' : ''} hover:bg-hover`}
             >
-              {t}
+              <span className="w-9 shrink-0 text-secondary">{SHORT_TYPE[r.type] ?? r.type}</span>
+              <span className="min-w-0 flex-1 truncate text-text">{pathOf(r.url)}</span>
+              <span className={`w-12 shrink-0 text-right ${statusTone(r.status)}`}>{r.status ?? '—'}</span>
+              <span className="w-12 shrink-0 text-right text-[10px] text-muted">+{Math.max(0, r.timestamp - t0)}ms</span>
             </button>
           ))}
         </div>
-      </div>
 
-      {/* Request list */}
-      <div ref={listRef} className="flex-1 overflow-y-auto font-mono min-h-0">
-        {visible.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-32 text-muted">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" className="mb-2 opacity-30">
-              <path d="M22 12h-4l-3 9L9 3l-3 9H2" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            <p className="text-[10px]">Waiting for requests…</p>
-          </div>
-        ) : (
-          visible.map(r => (
-            <button
-              key={r.id}
-              onClick={() => setSelected(selected?.id === r.id ? null : r)}
-              className={[
-                'w-full text-left px-3 py-1.5 border-b border-border/40 hover:bg-surface-2 transition-colors',
-                selected?.id === r.id ? 'bg-surface-2 border-l-2 border-l-saffron' : '',
-              ].join(' ')}
-            >
-              <div className="flex items-center gap-1.5">
-                {/* Method */}
-                <span className={`text-[10px] font-bold shrink-0 w-10 ${METHOD_COLORS[r.method] ?? 'text-text-dim'}`}>
-                  {r.method}
-                </span>
-                {/* Status */}
-                <span className={`text-[10px] font-mono shrink-0 w-8 ${statusColor(r.status)}`}>
-                  {r.status ?? '…'}
-                </span>
-                {/* Domain */}
-                <span className="text-[10px] text-muted shrink-0 truncate max-w-[70px]" title={r.url}>
-                  {formatDomain(r.url)}
-                </span>
-                {/* Type chip */}
-                <span className="text-[10px] font-mono border border-border/40 text-muted/60 px-1 shrink-0">
-                  {r.type.slice(0, 6)}
-                </span>
-                {/* Time */}
-                <span className="text-[10px] text-muted/50 ml-auto shrink-0">
-                  {new Date(r.timestamp).toLocaleTimeString('en', { hour12: false })}
-                </span>
+        {selected && (() => {
+          let host = selected.url
+          try { host = new URL(selected.url).host } catch { /* keep */ }
+          return (
+            <div className="shrink-0">
+              <div className="h-px bg-border" />
+              <div className="flex h-9 items-center gap-2 px-3">
+                <MethodBadge method={selected.method} />
+                <span className="min-w-0 flex-1 truncate text-[12px] text-text">{host}</span>
+                <span className="font-mono text-[11px] text-muted">{selected.type}</span>
               </div>
-              <p className="text-[10px] text-muted/70 truncate mt-0.5 pl-[4.5rem]">{formatPath(r.url)}</p>
-            </button>
-          ))
-        )}
-      </div>
+              <div className="flex h-9 items-center gap-2 px-3">
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted" title={selected.url}>{selected.url}</span>
+                <IconBtn label="Copy URL" onClick={() => navigator.clipboard?.writeText(selected.url).catch(() => {})}>⧉</IconBtn>
+              </div>
+            </div>
+          )
+        })()}
 
-      {/* Detail pane — shown when a request is selected */}
-      {selected && (
-        <div className="border-t border-border bg-obsidian p-3 shrink-0 max-h-44 overflow-y-auto">
-          <div className="flex items-center justify-between mb-2">
-            <span className={`text-[10px] font-mono font-bold ${METHOD_COLORS[selected.method] ?? 'text-text'}`}>
-              {selected.method}
-            </span>
-            <span className={`text-[10px] font-mono ${statusColor(selected.status)}`}>
-              {selected.status ? `HTTP ${selected.status}` : 'Pending'}
-            </span>
-            <button onClick={() => setSelected(null)} className="text-[10px] text-muted hover:text-saffron">✕</button>
-          </div>
-          <p className="text-[10px] font-mono text-text break-all leading-relaxed">{selected.url}</p>
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
-            <span className="text-[10px] text-muted font-mono">Type</span>
-            <span className="text-[10px] text-text font-mono">{selected.type}</span>
-            <span className="text-[10px] text-muted font-mono">Time</span>
-            <span className="text-[10px] text-text font-mono">
-              {new Date(selected.timestamp).toLocaleTimeString('en', { hour12: false })}
-            </span>
-          </div>
+        {/* Requests per second */}
+        <div className="flex h-[54px] shrink-0 items-end gap-1 overflow-hidden bg-obsidian p-3" aria-label="Requests per second, last 40 seconds" role="img">
+          {spark.map((v, i) => <span key={i} className="w-1 shrink-0 bg-secondary-tint" style={{ height: `${Math.max(2, v * 30)}px` }} />)}
         </div>
-      )}
-    </div>
+      </PanelBody>
+
+      <div className="flex h-9 shrink-0 items-center gap-2 px-3">
+        <span className="min-w-0 flex-1 truncate text-[12px] text-text">{visible.length} request{visible.length === 1 ? '' : 's'}{filter !== 'all' ? ` of ${requests.length}` : ''}</span>
+        <span className="font-mono text-[11px] text-muted">{span} ms</span>
+      </div>
+    </Panel>
   )
+}
+
+function pathOf(url: string) {
+  try { const u = new URL(url); return u.pathname + u.search } catch { return url }
+}
+function statusTone(code?: number) {
+  if (!code) return 'text-muted'
+  if (code < 300) return 'text-success'
+  if (code < 400) return 'text-info'
+  if (code < 500) return 'text-warning'
+  return 'text-danger'
 }
