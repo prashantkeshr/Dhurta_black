@@ -19,7 +19,7 @@ export interface ThemeDef {
 
 export const THEMES: ThemeDef[] = [
   // ── Gradient themes ──
-  { id: 'dark',     label: 'Dark',       bg: '#0A0A0A',                                                              light: false },
+  { id: 'dark',     label: 'Dark',       bg: '#0D1015',                                                              light: false },
   { id: 'bw',       label: 'B&W',        bg: 'linear-gradient(135deg,#1a1a1a 0%,#3a3a3a 40%,#f5f5f5 100%)',         light: false },
   { id: 'midnight', label: 'Midnight',   bg: 'linear-gradient(135deg,#0a0a2e 0%,#1a1a4e 50%,#0d0d1f 100%)',         light: false },
   { id: 'ocean',    label: 'Ocean',      bg: 'linear-gradient(160deg,#0a1628 0%,#0d2847 40%,#1a3d6e 100%)',         light: false },
@@ -96,7 +96,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   const [searchEngine,    setSearchEngine]    = useState('brave')
   const [customSearchUrl, setCustomSearchUrl] = useState('')
   const [bookmarks,       setBookmarks]       = useState<Bookmark[]>([])
-  const [themeBg,     setThemeBg]     = useState('#0A0A0A')
+  const [themeBg,     setThemeBg]     = useState('#0D1015')
   const [themeId,     setThemeId]     = useState('dark')
   const [editBm,      setEditBm]      = useState<Bookmark | null>(null)
   const [editUrl,     setEditUrl]     = useState('')
@@ -120,6 +120,17 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
   // Engine switcher animation
   const [engineFlip, setEngineFlip] = useState(false)
+
+  // Real tracker-blocked count for the privacy stats row
+  const [blockedCount, setBlockedCount] = useState<number | null>(null)
+  useEffect(() => {
+    if (!isElectron || ghost) return
+    let alive = true
+    const tick = () => window.dhurta.getBlockedCount().then(n => { if (alive) setBlockedCount(n) }).catch(() => {})
+    tick()
+    const t = setInterval(tick, 5000)
+    return () => { alive = false; clearInterval(t) }
+  }, [ghost])
 
   const reload = useCallback(async () => {
     if (!isElectron || ghost) return
@@ -312,7 +323,8 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     })
   }
 
-  const timeStr = `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}:${pad(now.getUTCSeconds())}`
+  const timeStr = `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`
+  const secStr  = pad(now.getUTCSeconds())
   const dateStr = `${DAY[now.getUTCDay()]}, ${MON[now.getUTCMonth()]} ${now.getUTCDate()}`
   const utcHour = now.getUTCHours()
   const greeting = utcHour < 5 ? 'Good night' : utcHour < 12 ? 'Good morning' : utcHour < 17 ? 'Good afternoon' : utcHour < 21 ? 'Good evening' : 'Good night'
@@ -326,105 +338,112 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   // Light-mode: only for gradient light themes, not for wallpaper-based themes
   const isLight = !hasWallpaper && (activeThemeObj?.light ?? false)
 
-  // Theme-aware tokens — avoids repeating ternaries everywhere
-  const tt = {
-    text:        isLight ? 'text-gray-800'         : 'text-white',
-    textDim:     isLight ? 'text-gray-500'         : 'text-white/60',
-    textMuted:   isLight ? 'text-gray-400'         : 'text-white/40',
-    textFaint:   isLight ? 'text-gray-400/70'      : 'text-white/25',
-    textPlaceholder: isLight ? 'placeholder:text-gray-400' : 'placeholder:text-white/35',
-    bgGlass:     isLight ? 'bg-white/80'           : 'bg-black/35',
-    borderGlass: isLight ? 'border-gray-300/60'    : 'border-white/25',
-    bgTile:      isLight ? 'bg-white/70'           : 'bg-black/20',
-    borderTile:  isLight ? 'border-gray-200'       : 'border-white/15',
-    ctrlBg:      isLight ? 'bg-white/60'           : 'bg-black/50',
-    ctrlBorder:  isLight ? 'border-gray-300/70'    : 'border-white/20',
-    ctrlText:    isLight ? 'text-gray-500'         : 'text-white/60',
+  // Theme-aware tokens. Dark (default) uses the design-system surfaces; wallpapers
+  // get a glass treatment so the image shows through; light gradients stay light.
+  const tt = isLight ? {
+    text: 'text-gray-800', textDim: 'text-gray-500', textMuted: 'text-gray-400', textFaint: 'text-gray-400/70',
+    textPlaceholder: 'placeholder:text-gray-400',
+    bgGlass: 'bg-white/85', borderGlass: 'border-gray-300/70',
+    bgTile: 'bg-white/70 hover:bg-white/90', borderTile: 'border-gray-200',
+    ctrlBg: 'bg-white/70', ctrlBorder: 'border-gray-300/70', ctrlText: 'text-gray-500',
+    modal: 'bg-white border-gray-200', field: 'bg-gray-50 border-gray-200 text-gray-800',
+  } : hasWallpaper ? {
+    text: 'text-white', textDim: 'text-white/70', textMuted: 'text-white/50', textFaint: 'text-white/35',
+    textPlaceholder: 'placeholder:text-white/45',
+    bgGlass: 'bg-black/40 backdrop-blur-md', borderGlass: 'border-white/20',
+    bgTile: 'bg-black/30 backdrop-blur-sm hover:bg-black/45', borderTile: 'border-white/15',
+    ctrlBg: 'bg-black/45 backdrop-blur-sm', ctrlBorder: 'border-white/20', ctrlText: 'text-white/60',
+    modal: 'bg-surface-2 border-border', field: 'bg-surface border-border text-text',
+  } : {
+    text: 'text-text', textDim: 'text-text-dim', textMuted: 'text-muted', textFaint: 'text-muted/70',
+    textPlaceholder: 'placeholder:text-muted',
+    bgGlass: 'bg-surface-3', borderGlass: 'border-border',
+    bgTile: 'bg-surface hover:bg-surface-2', borderTile: 'border-border',
+    ctrlBg: 'bg-surface-2', ctrlBorder: 'border-border', ctrlText: 'text-muted',
+    modal: 'bg-surface-2 border-border', field: 'bg-surface border-border text-text',
   }
+
+  const TOOL_GROUPS = [
+    { label: 'Ecosystem', tools: [
+      { id: 'setu',      name: 'Dhurta Setu',     desc: 'Bridge & web index',    url: 'dhurta-tool://setu' },
+      { id: 'connect',   name: 'Dhurta Connect',  desc: 'P2P chat & file share', url: 'dhurta-tool://connect' },
+    ] },
+    { label: 'Built-in', tools: [
+      { id: 'omni',      name: 'Dhurta Omni',     desc: 'Privacy dashboard',     url: 'dhurta://omni' },
+      { id: 'developer', name: 'Developer Tools', desc: 'Inspect & debug pages', url: 'dhurta-tool://developer' },
+      { id: 'bridge',    name: 'Browser Connect', desc: 'Cross-device sync',     url: 'dhurta-tool://bridge' },
+    ] },
+  ]
+
+  const eng = SEARCH_ENGINES.find(e => e.value === searchEngine) ?? SEARCH_ENGINES[0]
 
   // ── Widget render map ──
   const widgetMap: Partial<Record<WidgetId, React.ReactNode>> = {
     logo: (
-      <div className="flex flex-col items-center">
+      <div className="flex flex-col items-center gap-2">
         <img
           src="./dhurta-logo.png"
           alt="Dhurta"
           draggable={false}
-          className={[
-            'w-28 h-28 object-contain select-none transition-all duration-500',
-            ghost
-              ? 'drop-shadow-[0_0_20px_#FF003388] drop-shadow-[0_0_50px_#FF003355] drop-shadow-[0_0_80px_#FF003333]'
-              : 'drop-shadow-[0_0_16px_#FFB30077]',
-          ].join(' ')}
-          style={ghost ? { filter: 'drop-shadow(0 0 18px #FF0033cc) drop-shadow(0 0 40px #FF003388)' } : {}}
+          className="w-16 h-16 object-contain select-none transition-all duration-500"
+          style={{ filter: ghost
+            ? 'drop-shadow(0 0 18px rgb(var(--color-purple) / 0.55))'
+            : 'drop-shadow(0 0 14px rgb(var(--color-accent) / 0.25))' }}
         />
-        <h1
-          className="text-base font-mono font-light tracking-[0.45em] uppercase mt-1"
-          style={{
-            color: ghost ? '#FF0033' : '#FF1133',
-            textShadow: ghost
-              ? '0 0 6px #FF0033, 0 0 18px #FF003399, 0 0 36px #FF003355'
-              : '0 0 8px #FF113388, 0 0 20px #FF113344',
-          }}
-        >
-          {ghost ? 'GHOST MODE' : 'DHURTA'}
-        </h1>
-        {ghost && (
-          <p className="text-[10px] font-mono tracking-wider mt-0.5" style={{ color: '#FF0033', textShadow: '0 0 6px #FF003388' }}>
-            No WebRTC · Spoofed Fingerprint · Zero Disk
-          </p>
+        {ghost ? (
+          <div className="flex flex-col items-center gap-1">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-purple/40 bg-purple/15 px-3 py-0.5 text-[11px] font-medium text-purple">
+              <span className="h-1.5 w-1.5 rounded-full bg-purple" /> Ghost mode
+            </span>
+            <p className={`text-[10px] font-mono uppercase tracking-[0.12em] ${tt.textMuted}`}>
+              No WebRTC · Spoofed fingerprint · Zero disk
+            </p>
+          </div>
+        ) : (
+          <h1 className={`font-display text-[13px] font-medium uppercase tracking-[0.4em] ${tt.textDim}`}>Dhurta</h1>
         )}
       </div>
     ),
 
     clock: (
-      <div className="flex flex-col items-center">
-        <p className={`text-[13px] font-sans font-medium tracking-wide mb-1.5 ${tt.textDim}`}>{greeting}</p>
-        <div className="flex items-baseline gap-2">
-          <p className={`text-5xl font-mono font-light tracking-[0.15em] tabular-nums ${isLight ? '' : 'drop-shadow-lg'} ${tt.text}`}>
-            {timeStr}
+      <div className="flex flex-col items-center gap-1">
+        <div className="flex items-start gap-2">
+          <p className={`font-display text-5xl font-light leading-none tabular-nums tracking-tight ${tt.text}`}>
+            {timeStr}<span className={`ml-1 text-2xl ${tt.textMuted}`}>{secStr}</span>
           </p>
-          <span className={`text-[11px] font-mono px-2 py-0.5 border rounded-full ${tt.borderGlass} ${tt.textDim} tracking-widest`}>UTC</span>
+          <span className={`mt-1 rounded-full border px-1.5 py-px font-mono text-[9px] tracking-widest ${tt.borderGlass} ${tt.textMuted}`}>UTC</span>
         </div>
-        <p className={`text-[11px] font-mono mt-1 tracking-widest uppercase ${tt.textDim}`}>
-          {dateStr}
+        <p className={`font-mono text-[10px] uppercase tracking-[0.14em] ${tt.textMuted}`}>{dateStr}</p>
+        <p className={`mt-3 font-display text-lg font-medium ${tt.text}`}>
+          {ghost ? 'Nothing you do here is remembered.' : `${greeting}. Browse on your terms.`}
         </p>
       </div>
     ),
 
-    search: (() => {
-      const eng = SEARCH_ENGINES.find(e => e.value === searchEngine) ?? SEARCH_ENGINES[0]
-      return (
-      <form onSubmit={handleSearch} className="w-full max-w-xl relative">
-        {/* Focus glow ring */}
+    search: (
+      <form onSubmit={handleSearch} className="relative w-[540px] max-w-full">
         <div className={[
-          'flex border rounded-full overflow-hidden transition-all duration-200',
-          tt.borderGlass,
-          tt.bgGlass,
-          'backdrop-blur-md',
-          'focus-within:border-[#BEDE91]/70',
-          isLight
-            ? 'shadow-md focus-within:shadow-[0_0_0_3px_rgba(190,222,145,0.12)]'
-            : 'shadow-lg shadow-black/30 focus-within:shadow-[0_0_0_3px_rgba(190,222,145,0.18)]',
-          'relative z-20',
+          'relative z-20 flex h-11 items-center rounded-full border pl-1.5 pr-1.5 transition-all duration-200',
+          tt.borderGlass, tt.bgGlass,
+          ghost ? 'focus-within:border-purple/70' : 'focus-within:border-accent/70',
+          isLight ? 'shadow-md' : 'shadow-lg shadow-black/20',
         ].join(' ')}>
-          {/* Engine switcher button */}
+          {/* Engine switcher */}
           <button
             type="button"
             onClick={cycleEngine}
             title={`Search engine: ${eng.label} — click to switch`}
             className={[
-              'flex items-center gap-2 pl-3 pr-2.5 py-2.5 border-r shrink-0 transition-all duration-150',
-              tt.borderGlass,
+              'flex h-8 shrink-0 items-center gap-1.5 rounded-full pl-2 pr-1.5 transition-all duration-150',
               engineFlip ? 'scale-90 opacity-50' : 'opacity-100',
-              isLight ? 'hover:bg-black/6' : 'hover:bg-white/8',
+              isLight ? 'hover:bg-black/5' : 'hover:bg-white/5',
             ].join(' ')}
           >
-            <span className="w-[22px] h-[22px] flex items-center justify-center relative shrink-0">
+            <span className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
               <img
                 src={eng.logo}
                 alt={eng.label}
-                className="w-[22px] h-[22px] object-contain"
+                className="h-[18px] w-[18px] object-contain"
                 onError={(ev) => {
                   const t = ev.currentTarget
                   t.style.display = 'none'
@@ -433,21 +452,22 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
                 }}
               />
               <span
-                className="w-[22px] h-[22px] hidden absolute inset-0 items-center justify-center text-[10px] font-mono font-bold border leading-none"
+                className="absolute inset-0 hidden h-[18px] w-[18px] items-center justify-center rounded border font-mono text-[9px] font-bold leading-none"
                 style={{ color: eng.letterColor, borderColor: eng.letterColor + '55', background: eng.letterColor + '18' }}
               >{eng.letter}</span>
             </span>
-            {/* chevrons icon */}
             <svg width="8" height="10" viewBox="0 0 8 10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
               className={`${tt.textMuted} shrink-0`}>
               <polyline points="2.5,1 0.5,3 2.5,5" />
               <polyline points="5.5,5 7.5,7 5.5,9" />
             </svg>
           </button>
+          <span className={`mx-1 h-4 w-px ${isLight ? 'bg-gray-300' : hasWallpaper ? 'bg-white/20' : 'bg-border'}`} />
+          <span className={`pl-1 text-sm ${ghost ? 'text-purple' : 'text-accent'}`} aria-hidden>⌕</span>
 
           <input
-            className={`flex-1 bg-transparent px-3.5 py-3 text-[15px] font-sans outline-none ${tt.text} ${tt.textPlaceholder}`}
-            placeholder={ghost ? `Search anonymously via ${eng.label}…` : `Search with ${eng.label}…`}
+            className={`min-w-0 flex-1 bg-transparent px-2.5 font-sans text-[13px] outline-none ${tt.text} ${tt.textPlaceholder}`}
+            placeholder={ghost ? `Search privately via ${eng.label} or type a URL` : `Search with ${eng.label} or type a URL`}
             value={search}
             onChange={e => { setSearch(e.target.value); setSuggIdx(-1); fetchSuggestions(e.target.value) }}
             onKeyDown={e => {
@@ -463,48 +483,38 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
           />
           <button
             type="submit"
-            className="bg-[#BEDE91] hover:bg-[#e03d00] active:scale-95 text-on-accent px-5 py-3 text-[11px] font-mono tracking-[0.18em] font-semibold transition-all shrink-0"
-          >GO</button>
+            aria-label="Search"
+            className={[
+              'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm transition-all active:scale-95',
+              ghost ? 'text-purple hover:bg-purple/15' : 'text-accent hover:bg-accent/15',
+            ].join(' ')}
+          >→</button>
         </div>
         {/* Suggestions dropdown */}
         {showSugg && suggestions.length > 0 && (
-          <div className={`absolute left-0 right-0 top-[calc(100%+4px)] z-10 border rounded-2xl ${tt.borderGlass} ${tt.bgGlass} backdrop-blur-md shadow-xl overflow-hidden`}>
+          <div className={`absolute left-0 right-0 top-[calc(100%+6px)] z-10 overflow-hidden rounded-[10px] border py-1 shadow-xl ${tt.borderGlass} ${isLight ? 'bg-white' : hasWallpaper ? 'bg-black/70 backdrop-blur-md' : 'bg-surface-2'}`}>
             {suggestions.map((s, i) => (
               <button
                 key={i}
                 type="button"
                 onMouseDown={() => { setSearch(s); doSearch(s) }}
                 className={[
-                  'w-full text-left px-4 py-2.5 text-sm font-mono transition-colors flex items-center gap-2.5',
-                  i === suggIdx
-                    ? 'bg-[#BEDE91]/15 text-[#BEDE91]'
-                    : `${tt.text} hover:bg-[#BEDE91]/8 hover:text-[#BEDE91]`,
+                  'flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px] transition-colors',
+                  i === suggIdx ? 'bg-accent/15 text-accent' : `${tt.text} hover:bg-accent/10`,
                 ].join(' ')}
               >
-                <svg className={`w-3 h-3 shrink-0 ${i === suggIdx ? 'text-[#BEDE91]' : tt.textMuted}`} fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 12 12">
-                  <circle cx="5" cy="5" r="3.5"/><line x1="7.5" y1="7.5" x2="11" y2="11"/>
-                </svg>
+                <span className={`text-xs ${i === suggIdx ? 'text-accent' : tt.textMuted}`}>⌕</span>
                 {s}
               </button>
             ))}
           </div>
         )}
       </form>
-      )
-    })(),
+    ),
 
     favourites: !ghost ? (
-      <div className="w-full max-w-lg">
-        <div className="flex items-center justify-between mb-2">
-          <p className={`text-[10px] font-sans uppercase tracking-widest ${tt.textMuted}`}>Favourites</p>
-          <div className="flex gap-1">
-            <button onClick={() => setShowToolPicker(true)} title="Add Dhurta Tool"
-              className={`text-[11px] font-mono px-1.5 py-0.5 border ${tt.ctrlBorder} ${tt.ctrlText} hover:border-[#BEDE91] hover:text-[#BEDE91] transition-colors`}>
-              + Tool
-            </button>
-          </div>
-        </div>
-        <div className="grid grid-cols-4 gap-2">
+      <div className="flex w-full max-w-[560px] flex-col items-center gap-2">
+        <div className="flex flex-wrap justify-center gap-3">
           {pinned.map((b, i) => (
             <SpeedDialTile
               key={b.id}
@@ -512,7 +522,8 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
               onNavigate={onNavigate}
               onEdit={openEdit}
               onDelete={handleDelete}
-              isLight={isLight}
+              tileClass={`${tt.bgTile} ${tt.borderTile}`}
+              labelClass={tt.textMuted}
               draggable
               onDragStart={() => setDragIdx(i)}
               onDragOver={e => e.preventDefault()}
@@ -533,78 +544,52 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
           {pinned.length < 8 && (
             <button
               onClick={openAdd}
-              className={`flex flex-col items-center justify-center gap-1 h-[84px] border ${tt.borderTile} ${tt.bgTile} backdrop-blur-sm hover:border-[#BEDE91] transition-colors`}
+              className={`flex h-20 w-[100px] flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed transition-colors hover:border-accent/60 ${tt.borderTile} ${tt.textMuted} hover:text-accent`}
             >
-              <span className={`text-xl leading-none ${tt.textFaint}`}>+</span>
-              <span className={`text-[11px] font-mono ${tt.textFaint}`}>Add</span>
+              <span className="text-2xl font-light leading-none">+</span>
+              <span className="text-[11px]">Add shortcut</span>
             </button>
           )}
         </div>
+        <button onClick={() => setShowToolPicker(true)} title="Add a Dhurta tool as a shortcut"
+          className={`rounded-full px-2.5 py-0.5 text-[11px] transition-colors hover:text-accent ${tt.textMuted}`}>
+          + Add Dhurta tool
+        </button>
+
         {showToolPicker && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
             onClick={() => setShowToolPicker(false)}>
-            <div className={`${isLight ? 'bg-white border-gray-200 shadow-xl' : 'bg-[#111] border-[#2a2a2a]'} border p-4 w-72 shadow-2xl`}
-              onClick={e => e.stopPropagation()}>
-              <h3 className="text-[10px] font-mono text-[#BEDE91] uppercase tracking-widest mb-3">Add Dhurta Tool</h3>
-              <p className={`text-[11px] font-mono uppercase tracking-wider mb-1 ${tt.textMuted}`}>Ecosystem</p>
-              {[
-                { id: 'setu', name: 'Dhurta Setu', desc: 'Bridge & web index', url: 'dhurta-tool://setu' },
-                { id: 'connect', name: 'Dhurta Connect', desc: 'P2P chat & file share', url: 'dhurta-tool://connect' },
-              ].map(t => {
-                const exists = bookmarks.some(b => b.url === t.url)
-                return (
-                  <button key={t.id} disabled={exists}
-                    onClick={async () => {
-                      if (!isElectron) return
-                      await window.dhurta.addBookmark({ url: t.url, title: t.name })
-                      setShowToolPicker(false)
-                      reload()
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2 mb-1 border transition-colors ${
-                      exists
-                        ? `${isLight ? 'border-gray-100 text-gray-300' : 'border-[#1a1a1a] text-[#333]'} cursor-not-allowed`
-                        : `${isLight ? 'border-gray-200 hover:border-[#BEDE91]' : 'border-[#2a2a2a] hover:border-[#BEDE91]'} ${tt.text}`
-                    }`}>
-                    <SmartFavicon url={`dhurta-tool://${t.id}`} name={t.name} size={16} />
-                    <div className="text-left">
-                      <p className="text-[10px] font-mono">{t.name}</p>
-                      <p className={`text-[11px] font-mono ${tt.textMuted}`}>{exists ? 'Already added' : t.desc}</p>
-                    </div>
-                  </button>
-                )
-              })}
-              <p className={`text-[11px] font-mono uppercase tracking-wider mt-2 mb-1 ${tt.textMuted}`}>Built-in</p>
-              {[
-                { id: 'omni', name: 'Dhurta Omni', desc: 'Privacy dashboard', url: 'dhurta://omni' },
-                { id: 'developer', name: 'Developer Tools', desc: 'Inspect & debug pages', url: 'dhurta-tool://developer' },
-                { id: 'bridge', name: 'Browser Connect', desc: 'Cross-device sync', url: 'dhurta-tool://bridge' },
-              ].map(t => {
-                const exists = bookmarks.some(b => b.url === t.url)
-                return (
-                  <button key={t.id} disabled={exists}
-                    onClick={async () => {
-                      if (!isElectron) return
-                      await window.dhurta.addBookmark({ url: t.url, title: t.name })
-                      setShowToolPicker(false)
-                      reload()
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2 mb-1 border transition-colors ${
-                      exists
-                        ? `${isLight ? 'border-gray-100 text-gray-300' : 'border-[#1a1a1a] text-[#333]'} cursor-not-allowed`
-                        : `${isLight ? 'border-gray-200 hover:border-[#BEDE91]' : 'border-[#2a2a2a] hover:border-[#BEDE91]'} ${tt.text}`
-                    }`}>
-                    <SmartFavicon url={`dhurta-tool://${t.id}`} name={t.name} size={16} />
-                    <div className="text-left">
-                      <p className="text-[10px] font-mono">{t.name}</p>
-                      <p className={`text-[11px] font-mono ${tt.textMuted}`}>{exists ? 'Already added' : t.desc}</p>
-                    </div>
-                  </button>
-                )
-              })}
-              <button onClick={() => setShowToolPicker(false)}
-                className={`mt-2 w-full text-[10px] font-mono py-1.5 border ${tt.ctrlBorder} ${tt.ctrlText} hover:border-[#BEDE91] hover:text-[#BEDE91] transition-colors`}>
-                Close
-              </button>
+            <div className={`w-80 rounded-[10px] border p-4 shadow-2xl ${tt.modal}`} onClick={e => e.stopPropagation()}>
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className={`text-[13px] font-semibold ${isLight ? 'text-gray-800' : 'text-text'}`}>Add Dhurta tool</h3>
+                <button onClick={() => setShowToolPicker(false)} aria-label="Close" className={`text-sm leading-none ${tt.textMuted} hover:text-accent`}>✕</button>
+              </div>
+              {TOOL_GROUPS.map(g => (
+                <div key={g.label} className="mb-2">
+                  <p className={`mb-1 font-mono text-[10px] uppercase tracking-[0.12em] ${tt.textMuted}`}>{g.label}</p>
+                  {g.tools.map(t => {
+                    const exists = bookmarks.some(b => b.url === t.url)
+                    return (
+                      <button key={t.id} disabled={exists}
+                        onClick={async () => {
+                          if (!isElectron) return
+                          await window.dhurta.addBookmark({ url: t.url, title: t.name })
+                          setShowToolPicker(false)
+                          reload()
+                        }}
+                        className={`mb-1 flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors ${
+                          exists ? 'cursor-not-allowed opacity-40 ' + tt.borderTile : `${tt.borderTile} hover:border-accent/60`
+                        }`}>
+                        <SmartFavicon url={`dhurta-tool://${t.id}`} name={t.name} size={16} />
+                        <div className="min-w-0">
+                          <p className={`text-[12px] font-medium ${isLight ? 'text-gray-800' : 'text-text'}`}>{t.name}</p>
+                          <p className={`text-[11px] ${tt.textMuted}`}>{exists ? 'Already added' : t.desc}</p>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -612,62 +597,48 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     ) : undefined,
 
     status: ghost ? (
-      <div className="flex flex-col items-center gap-3">
-        <p className="text-[10px] font-mono tracking-widest text-white/25">
-          🔒 In-memory session · wiped on close
-        </p>
-
-        {/* Tor status check — Ghost Mode only */}
+      <div className="flex flex-col items-center gap-2.5">
+        <p className={`font-mono text-[10px] tracking-[0.12em] ${tt.textMuted}`}>In-memory session · wiped on close</p>
         <button
           onClick={() => onNavigate('https://check.torproject.org')}
-          className="group flex items-center gap-2.5 px-4 py-2 border border-[#FF0033]/30 hover:border-[#FF0033] bg-[#FF0033]/5 hover:bg-[#FF0033]/12 transition-all duration-200"
+          className="group flex items-center gap-2 rounded-full border border-purple/35 bg-purple/10 px-4 py-1.5 text-[12px] font-medium text-purple transition-colors hover:border-purple hover:bg-purple/20"
           title="Opens check.torproject.org to verify your Tor connection"
         >
-          {/* Onion icon */}
-          <svg width="14" height="16" viewBox="0 0 14 16" fill="none" className="shrink-0 transition-all group-hover:drop-shadow-[0_0_6px_#FF0033]">
-            <ellipse cx="7" cy="8" rx="6.5" ry="7.5" stroke="#FF0033" strokeWidth="1" opacity="0.5" />
-            <ellipse cx="7" cy="8" rx="4.5" ry="5.5" stroke="#FF0033" strokeWidth="1" opacity="0.7" />
-            <ellipse cx="7" cy="8" rx="2.5" ry="3.5" stroke="#FF0033" strokeWidth="1" />
-            <line x1="7" y1="0.5" x2="7" y2="2.5" stroke="#FF0033" strokeWidth="1" strokeLinecap="round" />
+          <svg width="12" height="14" viewBox="0 0 14 16" fill="none" stroke="currentColor" className="shrink-0">
+            <ellipse cx="7" cy="8" rx="6.5" ry="7.5" strokeWidth="1" opacity="0.5" />
+            <ellipse cx="7" cy="8" rx="4.5" ry="5.5" strokeWidth="1" opacity="0.75" />
+            <ellipse cx="7" cy="8" rx="2.5" ry="3.5" strokeWidth="1" />
           </svg>
-
-          <span
-            className="text-[10px] font-mono tracking-widest uppercase transition-all"
-            style={{ color: '#FF0033', textShadow: '0 0 8px #FF003355' }}
-          >
-            Verify Tor Circuit
-          </span>
-
-          {/* Arrow */}
-          <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="#FF0033" strokeWidth="1.2" strokeLinecap="round" className="shrink-0 opacity-50 group-hover:opacity-100 transition-opacity">
-            <path d="M1 4h6M4 1l3 3-3 3" />
-          </svg>
+          Verify Tor circuit
+          <span className="opacity-60 transition-opacity group-hover:opacity-100">→</span>
         </button>
-
-        <p className="text-[11px] font-mono text-white/15 tracking-wide">
-          via check.torproject.org
-        </p>
       </div>
     ) : (
-      <p className={`text-[10px] font-mono tracking-widest ${tt.textFaint}`}>
-        Sovereign Browser · Zero telemetry
-      </p>
+      <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
+        {[
+          { value: blockedCount === null ? '—' : blockedCount.toLocaleString(), label: 'trackers blocked' },
+          { value: '0', label: 'bytes of telemetry' },
+          { value: eng.label, label: 'search engine' },
+        ].map(s => (
+          <div key={s.label} className="flex items-baseline gap-1.5">
+            <span className={`font-mono text-[13px] ${s.label === 'trackers blocked' ? 'text-accent' : tt.text}`}>{s.value}</span>
+            <span className={`text-[11px] ${tt.textMuted}`}>{s.label}</span>
+          </div>
+        ))}
+      </div>
     ),
   }
 
+  const ctrlBtn = `flex h-5 w-5 items-center justify-center rounded text-[10px] border transition-colors ${tt.ctrlBg} ${tt.ctrlBorder} ${tt.ctrlText}`
+
   return (
     <div
-      className="relative flex flex-col items-center justify-center w-full h-full select-none overflow-y-auto py-8"
+      className="relative flex h-full w-full select-none flex-col items-center justify-center overflow-y-auto py-10"
       style={hasWallpaper ? {} : { background: themeBg }}
     >
       {/* Wallpaper — built-in theme wallpaper (static) */}
       {themeWallpaper && !activeWallpaper && (
-        <img
-          src={themeWallpaper}
-          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-          alt=""
-          aria-hidden
-        />
+        <img src={themeWallpaper} className="pointer-events-none absolute inset-0 h-full w-full object-cover" alt="" aria-hidden />
       )}
 
       {/* Wallpaper — user-uploaded (with crossfade slideshow support) */}
@@ -675,25 +646,26 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         <img
           src={activeWallpaper}
           className={[
-            'absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-500',
+            'pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-500',
             wpVisible ? 'opacity-100' : 'opacity-0',
           ].join(' ')}
           alt=""
           aria-hidden
         />
       )}
-      {hasWallpaper && <div className="absolute inset-0 pointer-events-none" style={{ background: `rgba(0,0,0,${wpDim / 100})` }} />}
+      {hasWallpaper && <div className="pointer-events-none absolute inset-0" style={{ background: `rgba(0,0,0,${wpDim / 100})` }} />}
 
       {/* Slideshow indicator dots — only for user-uploaded multi-wallpaper */}
       {wallpapers.length > 1 && (
-        <div className="absolute bottom-10 left-1/2 -translate-x-1/2 flex gap-1.5 z-20">
+        <div className="absolute bottom-12 left-1/2 z-20 flex -translate-x-1/2 gap-1.5">
           {wallpapers.map((_, i) => (
             <button
               key={i}
+              aria-label={`Wallpaper ${i + 1}`}
               onClick={() => { setWpIdx(i); setWpVisible(true) }}
               className={[
-                'w-1.5 h-1.5 rounded-full transition-all',
-                i === wpIdx ? 'bg-[#BEDE91] scale-125' : 'bg-white/30 hover:bg-white/60',
+                'h-1.5 w-1.5 rounded-full transition-all',
+                i === wpIdx ? 'scale-125 bg-accent' : 'bg-white/30 hover:bg-white/60',
               ].join(' ')}
             />
           ))}
@@ -701,7 +673,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       )}
 
       {/* Ordered widgets */}
-      <div className="relative z-10 flex flex-col items-center gap-5 w-full px-4">
+      <div className="relative z-10 flex w-full flex-col items-center gap-7 px-4">
         {layout.map((w, idx) => {
           if (!w.visible && !customizing) return null
           const node = widgetMap[w.id]
@@ -711,45 +683,32 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
           const alignIcon = align === 'left' ? '◧' : align === 'right' ? '◨' : '▣'
 
           return (
-            <div key={w.id} className={['flex items-center gap-2 w-full justify-center', !w.visible ? 'opacity-30' : ''].join(' ')}>
-              {/* Up/Down controls */}
+            <div key={w.id} className={[
+              'flex w-full items-center justify-center gap-2',
+              customizing ? `rounded-[10px] border border-dashed p-1.5 ${tt.ctrlBorder}` : '',
+              !w.visible ? 'opacity-30' : '',
+            ].join(' ')}>
               {customizing && (
-                <div className="flex flex-col gap-0.5 shrink-0">
-                  <button
-                    onClick={() => moveWidget(w.id, -1)}
-                    disabled={idx === 0}
-                    className={`w-5 h-5 text-[10px] ${tt.ctrlBg} border ${tt.ctrlBorder} hover:border-[#BEDE91] ${tt.ctrlText} hover:text-white disabled:opacity-20 disabled:cursor-not-allowed transition-colors`}
-                  >▲</button>
-                  <button
-                    onClick={() => moveWidget(w.id, 1)}
-                    disabled={idx === layout.length - 1}
-                    className={`w-5 h-5 text-[10px] ${tt.ctrlBg} border ${tt.ctrlBorder} hover:border-[#BEDE91] ${tt.ctrlText} hover:text-white disabled:opacity-20 disabled:cursor-not-allowed transition-colors`}
-                  >▼</button>
+                <div className="flex shrink-0 flex-col gap-0.5">
+                  <button onClick={() => moveWidget(w.id, -1)} disabled={idx === 0} title="Move up"
+                    className={`${ctrlBtn} hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-20`}>▲</button>
+                  <button onClick={() => moveWidget(w.id, 1)} disabled={idx === layout.length - 1} title="Move down"
+                    className={`${ctrlBtn} hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-20`}>▼</button>
                 </div>
               )}
 
-              <div className={`flex-1 flex ${justifyClass}`}>
-                {node ?? <span className={`text-[10px] font-mono italic ${tt.textFaint}`}>{w.id}</span>}
+              <div className={`flex flex-1 ${justifyClass}`}>
+                {node ?? <span className={`font-mono text-[10px] italic ${tt.textFaint}`}>{w.id}</span>}
               </div>
 
-              {/* Alignment cycle + show/hide toggle */}
               {customizing && (
-                <div className="flex flex-col gap-0.5 shrink-0">
-                  <button
-                    onClick={() => cycleAlign(w.id)}
-                    title={`Align: ${align} → click to cycle`}
-                    className={`w-5 h-5 text-[10px] ${tt.ctrlBg} border ${tt.ctrlBorder} hover:border-[#BEDE91] ${tt.ctrlText} hover:text-white transition-colors`}
-                  >{alignIcon}</button>
-                  <button
-                    onClick={() => toggleWidget(w.id)}
-                    title={w.visible ? 'Hide widget' : 'Show widget'}
-                    className={[
-                      `w-5 h-5 text-[10px] ${tt.ctrlBg} border transition-colors`,
-                      w.visible
-                        ? `${tt.ctrlBorder} hover:border-red-500 ${tt.ctrlText} hover:text-red-400`
-                        : 'border-[#BEDE91]/50 text-[#BEDE91]/80 hover:border-[#BEDE91] hover:text-[#BEDE91]',
-                    ].join(' ')}
-                  >
+                <div className="flex shrink-0 flex-col gap-0.5">
+                  <button onClick={() => cycleAlign(w.id)} title={`Align: ${align} → click to cycle`}
+                    className={`${ctrlBtn} hover:border-accent hover:text-accent`}>{alignIcon}</button>
+                  <button onClick={() => toggleWidget(w.id)} title={w.visible ? 'Hide widget' : 'Show widget'}
+                    className={w.visible
+                      ? `${ctrlBtn} hover:border-danger hover:text-danger`
+                      : `${ctrlBtn} border-accent/50 text-accent`}>
                     {w.visible ? '✕' : '+'}
                   </button>
                 </div>
@@ -761,19 +720,15 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
       {/* Wallpaper dim slider — only when wallpaper active */}
       {hasWallpaper && !ghost && (
-        <div className="absolute bottom-3 left-3 z-20 flex items-center gap-2 bg-black/40 backdrop-blur-sm rounded-full px-3 py-1.5">
-          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="1.2">
-            <circle cx="5" cy="5" r="3.5"/>
-            <line x1="5" y1="0.5" x2="5" y2="2"/><line x1="5" y1="8" x2="5" y2="9.5"/>
-            <line x1="0.5" y1="5" x2="2" y2="5"/><line x1="8" y1="5" x2="9.5" y2="5"/>
-          </svg>
+        <div className="absolute bottom-3 left-3 z-20 flex items-center gap-2 rounded-full bg-black/45 px-3 py-1.5 backdrop-blur-sm">
+          <span className="text-[11px] text-white/50" aria-hidden>☼</span>
           <input
             type="range" min={0} max={80} value={wpDim}
             onChange={e => setWpDim(Number(e.target.value))}
-            className="w-20 h-1 accent-saffron cursor-pointer"
+            className="h-1 w-20 cursor-pointer accent-accent"
             title="Wallpaper dim level"
           />
-          <span className="text-[9px] font-mono text-white/35 w-6 text-right">{wpDim}%</span>
+          <span className="w-7 text-right font-mono text-[10px] text-white/50">{wpDim}%</span>
         </div>
       )}
 
@@ -782,12 +737,10 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         <button
           onClick={() => setCustomizing(c => !c)}
           className={[
-            'absolute bottom-3 right-3 z-20 text-[10px] font-mono px-2.5 py-1 border transition-colors',
+            'absolute bottom-3 right-3 z-20 rounded-md border px-2.5 py-1 text-[11px] transition-colors',
             customizing
-              ? 'border-[#BEDE91] text-[#BEDE91] ' + (isLight ? 'bg-white/80' : 'bg-black/60')
-              : isLight
-                ? 'border-gray-300/50 text-gray-400 hover:border-gray-400 hover:text-gray-600 bg-white/50'
-                : 'border-white/15 text-white/25 hover:border-white/40 hover:text-white/50 bg-black/20',
+              ? `border-accent text-accent ${tt.ctrlBg}`
+              : `${tt.ctrlBorder} ${tt.ctrlBg} ${tt.textMuted} hover:text-accent`,
           ].join(' ')}
         >
           {customizing ? '✓ Done' : '⊞ Customize'}
@@ -796,45 +749,46 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
       {/* Edit / Add favourite modal */}
       {editBm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className={`${isLight ? 'bg-white border-gray-200 shadow-xl' : 'bg-[#111] border-[#2a2a2a]'} border p-5 w-80 shadow-2xl`}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-[10px] font-mono text-[#BEDE91] uppercase tracking-widest">
-                {editBm.id === -1 ? 'Add Favourite' : 'Edit Favourite'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setEditBm(null)}>
+          <div className={`w-80 rounded-[10px] border p-5 shadow-2xl ${tt.modal}`} onClick={e => e.stopPropagation()}>
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className={`text-[13px] font-semibold ${isLight ? 'text-gray-800' : 'text-text'}`}>
+                {editBm.id === -1 ? 'Add shortcut' : 'Edit shortcut'}
               </h3>
-              <button onClick={() => setEditBm(null)} className={`text-sm leading-none ${isLight ? 'text-gray-400 hover:text-gray-700' : 'text-[#555] hover:text-white'}`}>✕</button>
+              <button onClick={() => setEditBm(null)} aria-label="Close" className={`text-sm leading-none ${tt.textMuted} hover:text-accent`}>✕</button>
             </div>
             <div className="space-y-3">
               <label className="block">
-                <span className={`text-[10px] font-mono uppercase tracking-wider ${isLight ? 'text-gray-400' : 'text-[#555]'}`}>Name</span>
+                <span className={`font-mono text-[10px] uppercase tracking-[0.12em] ${tt.textMuted}`}>Name</span>
                 <input
                   value={editTitle}
                   onChange={e => setEditTitle(e.target.value)}
-                  placeholder="My Site"
-                  className={`mt-1 w-full border text-xs font-mono px-2 py-1.5 outline-none focus:border-[#BEDE91] ${isLight ? 'bg-gray-50 border-gray-200 text-gray-800' : 'bg-[#1a1a1a] border-[#2a2a2a] text-white'}`}
+                  placeholder="My site"
+                  className={`mt-1 w-full rounded-md border px-2.5 py-1.5 text-[13px] outline-none focus:border-accent ${tt.field}`}
                 />
               </label>
               <label className="block">
-                <span className={`text-[10px] font-mono uppercase tracking-wider ${isLight ? 'text-gray-400' : 'text-[#555]'}`}>URL</span>
+                <span className={`font-mono text-[10px] uppercase tracking-[0.12em] ${tt.textMuted}`}>URL</span>
                 <input
                   value={editUrl}
                   onChange={e => setEditUrl(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleSave()}
                   placeholder="https://example.com"
-                  className={`mt-1 w-full border text-xs font-mono px-2 py-1.5 outline-none focus:border-[#BEDE91] ${isLight ? 'bg-gray-50 border-gray-200 text-gray-800' : 'bg-[#1a1a1a] border-[#2a2a2a] text-white'}`}
+                  className={`mt-1 w-full rounded-md border px-2.5 py-1.5 font-mono text-[12px] outline-none focus:border-accent ${tt.field}`}
                   autoFocus={editBm.id === -1}
                 />
               </label>
             </div>
-            <div className="flex gap-2 mt-4">
-              <button
-                onClick={handleSave}
-                className="flex-1 text-xs font-mono text-on-accent bg-[#BEDE91] hover:bg-orange-500 py-2 transition-colors"
-              >Save</button>
+            <div className="mt-4 flex gap-2">
               <button
                 onClick={() => setEditBm(null)}
-                className={`flex-1 text-xs font-mono border hover:border-[#BEDE91] py-2 transition-colors ${isLight ? 'text-gray-500 border-gray-200 hover:text-gray-800' : 'text-[#666] border-[#2a2a2a] hover:text-white'}`}
+                className={`flex-1 rounded-md border py-1.5 text-[12px] transition-colors hover:border-accent/60 ${tt.borderTile} ${tt.textDim}`}
               >Cancel</button>
+              <button
+                onClick={handleSave}
+                disabled={!editUrl.trim()}
+                className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-semibold text-on-accent transition-opacity hover:opacity-90 disabled:opacity-40"
+              >Save</button>
             </div>
           </div>
         </div>
@@ -843,26 +797,16 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   )
 }
 
-// FaviconImg kept for backward compat but now delegates to SmartFavicon
-function FaviconImg({ src: _src, fallback }: { src: string; fallback: string }) {
-  // SpeedDialTile passes the full bookmark object directly now; this shim
-  // exists for any call-sites that still pass a raw src string.
-  return (
-    <div className="w-5 h-5 shrink-0 flex items-center justify-center text-[10px] font-mono text-[#BEDE91] border border-[#BEDE91]/50">
-      {fallback}
-    </div>
-  )
-}
-
 // ── Speed Dial Tile ──────────────────────────────────────────────────────────
-function SpeedDialTile({ bookmark, onNavigate, onEdit, onDelete, isLight = false,
+function SpeedDialTile({ bookmark, onNavigate, onEdit, onDelete, tileClass, labelClass,
   draggable, onDragStart, onDragOver, onDrop, onDragEnd, isDragging,
 }: {
   bookmark: Bookmark
   onNavigate: (url: string) => void
   onEdit: (bm: Bookmark) => void
   onDelete: (id: number) => void
-  isLight?: boolean
+  tileClass: string
+  labelClass: string
   draggable?: boolean
   onDragStart?: () => void
   onDragOver?: (e: React.DragEvent) => void
@@ -875,10 +819,6 @@ function SpeedDialTile({ bookmark, onNavigate, onEdit, onDelete, isLight = false
     catch { return bookmark.title || bookmark.url }
   })()
 
-  const tileBg      = isLight ? 'bg-white/75 border-gray-200 hover:border-[#BEDE91] hover:bg-white/90' : 'bg-black/25 border-white/15 hover:border-[#BEDE91] hover:bg-black/40'
-  const tileLabel   = isLight ? 'text-gray-500 group-hover:text-gray-800' : 'text-white/60 group-hover:text-white/90'
-  const ctrlBg      = isLight ? 'bg-white/90 border border-gray-200' : 'bg-black/80'
-
   return (
     <div className={`group relative ${isDragging ? 'opacity-40' : ''}`}
       draggable={draggable}
@@ -890,31 +830,31 @@ function SpeedDialTile({ bookmark, onNavigate, onEdit, onDelete, isLight = false
       <button
         onClick={() => onNavigate(bookmark.url)}
         title={bookmark.url}
-        className={`w-full h-[84px] flex flex-col items-center justify-center gap-1.5 p-2 border backdrop-blur-sm transition-all duration-200 cursor-pointer hover:scale-[1.05] hover:shadow-2xl rounded-xl ${tileBg}`}
+        className={`flex h-20 w-[100px] flex-col items-center justify-center gap-2 rounded-[10px] border px-2 transition-colors hover:border-accent/60 ${tileClass}`}
       >
         <SmartFavicon
           url={bookmark.url}
           name={bookmark.title || domain}
-          size={20}
-          className="w-5 h-5 object-contain shrink-0"
-          letterClassName="w-5 h-5 flex items-center justify-center text-[10px] font-mono text-[#BEDE91] border border-[#BEDE91]/50 shrink-0"
+          size={24}
+          className="h-6 w-6 shrink-0 object-contain"
+          letterClassName="flex h-6 w-6 shrink-0 items-center justify-center font-mono text-[18px] font-medium text-secondary"
         />
-        <span className={`text-[11px] font-mono w-full text-center leading-tight transition-colors line-clamp-2 px-1 ${tileLabel}`}>
+        <span className={`w-full truncate text-center text-[11px] leading-tight transition-colors group-hover:text-accent ${labelClass}`}>
           {bookmark.title || domain}
         </span>
       </button>
 
       {/* Edit + delete on hover */}
-      <div className="absolute top-0.5 right-0.5 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10 pointer-events-none group-hover:pointer-events-auto">
+      <div className="pointer-events-none absolute right-1 top-1 z-10 flex gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
         <button
           onClick={e => { e.stopPropagation(); onEdit(bookmark) }}
           title="Edit"
-          className={`w-[18px] h-[18px] flex items-center justify-center ${ctrlBg} hover:bg-[#BEDE91] text-gray-500 hover:text-on-accent text-[10px] transition-colors`}
+          className="flex h-[18px] w-[18px] items-center justify-center rounded bg-surface-3 text-[10px] text-muted transition-colors hover:bg-accent hover:text-on-accent"
         >✎</button>
         <button
           onClick={e => { e.stopPropagation(); onDelete(bookmark.id) }}
           title="Remove"
-          className={`w-[18px] h-[18px] flex items-center justify-center ${ctrlBg} hover:bg-red-600 text-gray-500 hover:text-white text-[10px] transition-colors`}
+          className="flex h-[18px] w-[18px] items-center justify-center rounded bg-surface-3 text-[10px] text-muted transition-colors hover:bg-danger hover:text-white"
         >✕</button>
       </div>
     </div>
