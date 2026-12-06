@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { Banner, BannerButton, BannerProgress } from './ui/Banner'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
@@ -51,88 +52,32 @@ export default function UpdateBanner({ onOpenUpdatePage }: Props) {
   const isReady = state === 'ready'
 
   return (
-    <div className="flex items-center gap-3 px-4 py-[7px] text-xs border-b border-border bg-surface shrink-0">
-      {/* Icon */}
-      <span className="text-base shrink-0 text-saffron">
-        {isReady ? '🔱' : '⬇'}
-      </span>
-
-      {/* Message */}
-      <span className="flex-1 text-text">
+    <Banner
+      tone="accent"
+      icon={isReady ? '↻' : '⬇'}
+      onClose={() => setDismissed(true)}
+      actions={<>
         {isReady && (
-          <>
-            <span className="font-semibold text-saffron">
-              Dhurta {info?.version} is ready
-            </span>
-            {' — restart to install the update'}
-          </>
+          <BannerButton tone="accent" variant="solid" onClick={() => (window as any).dhurta.installUpdate?.()}>
+            Restart &amp; update
+          </BannerButton>
         )}
-        {state === 'downloading' && (
-          <>
-            <span className="font-semibold text-saffron">
-              Downloading update…
-            </span>
-            {' '}
-            <span className="text-muted">{percent}%</span>
-            <span
-              className="inline-block ml-2 rounded-full overflow-hidden align-middle"
-              style={{ width: 80, height: 4, background: 'var(--color-border)' }}
-            >
-              <span
-                className="block h-full rounded-full"
-                style={{
-                  width: `${percent}%`,
-                  background: 'linear-gradient(90deg, #BEDE91, #FF6B00)',
-                  transition: 'width 0.3s ease',
-                }}
-              />
-            </span>
-          </>
-        )}
-        {state === 'available' && !isReady && (
-          <>
-            <span className="font-semibold text-saffron">
-              Dhurta {info?.version} available
-            </span>
-            {' — downloading in the background…'}
-          </>
-        )}
-      </span>
-
-      {/* Actions */}
-      <div className="flex items-center gap-2 shrink-0">
-        {isReady && (
-          <>
-            <button
-              onClick={() => (window as any).dhurta.installUpdate?.()}
-              className="px-3 py-1 text-[11px] font-semibold bg-saffron hover:bg-saffron/90 text-black transition-colors"
-            >
-              Restart &amp; Update
-            </button>
-            <button
-              onClick={onOpenUpdatePage}
-              className="px-2 py-1 text-[11px] text-saffron hover:text-saffron/80 transition-colors"
-            >
-              Details
-            </button>
-          </>
-        )}
-        {!isReady && (
-          <button
-            onClick={onOpenUpdatePage}
-            className="px-2 py-1 text-[11px] text-saffron hover:text-saffron/80 transition-colors"
-          >
-            Details
-          </button>
-        )}
-        <button
-          onClick={() => setDismissed(true)}
-          className="w-5 h-5 flex items-center justify-center rounded text-[#666] hover:text-[#aaa] transition-colors text-[10px]"
-          title="Dismiss"
-        >
-          ✕
-        </button>
-      </div>
-    </div>
+        <BannerButton tone="accent" onClick={onOpenUpdatePage}>Details</BannerButton>
+      </>}
+    >
+      {isReady && (
+        <><span className="font-medium">Dhurta {info?.version} is ready</span><span className="text-text-dim"> — restart to install the update</span></>
+      )}
+      {state === 'downloading' && (
+        <span className="inline-flex items-center gap-2">
+          <span className="font-medium">Downloading update…</span>
+          <BannerProgress tone="accent" percent={percent} width={80} />
+          <span className="font-mono text-[11px] text-text-dim">{Math.round(percent)}%</span>
+        </span>
+      )}
+      {state === 'available' && (
+        <><span className="font-medium">Dhurta {info?.version} available</span><span className="text-text-dim"> — downloading in the background…</span></>
+      )}
+    </Banner>
   )
 }

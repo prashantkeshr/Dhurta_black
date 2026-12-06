@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import type { SecuritySettings } from '../types'
+import { Banner, BannerButton } from './ui/Banner'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 const api = () => (window as any).dhurta
@@ -64,6 +65,8 @@ export default function SecurityBreachBanner({ securityStatus, ghostMode, onOpen
     },
   ]
 
+  const active = threats.filter(t => !securityStatus[t.id])
+
   const applyFix = useCallback(async (t: Threat) => {
     if (!isElectron) return
     setFixing(t.id)
@@ -84,82 +87,47 @@ export default function SecurityBreachBanner({ securityStatus, ghostMode, onOpen
       onStatusChange(updated)
     } catch {}
     finally { setFixing(null) }
-  }, []) // eslint-disable-line
+  }, [active, onStatusChange]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (ghostMode || dismissed) return null
-
-  const active = threats.filter(t => !securityStatus[t.id])
   if (active.length === 0) return null
 
   return (
-    <div className="shrink-0 border-b border-[#BEDE91]/25 bg-[#0c0400] animate-[security-slide-down_0.15s_ease-out]">
-      {/* ── Collapsed single-line summary ── */}
-      <div className="flex items-center gap-2 px-3 h-8">
-        {/* Warning dot */}
-        <span className="w-1.5 h-1.5 rounded-full bg-[#BEDE91] shrink-0 animate-pulse" />
-
-        {/* Threat pills */}
-        <div className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
+    <Banner
+      tone="warning"
+      icon={<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />}
+      onClose={() => setDismissed(true)}
+      closeLabel="Dismiss warnings"
+      actions={<>
+        <BannerButton tone="warning" variant="solid" onClick={fixAll} disabled={fixing !== null}>
+          {fixing === 'all' ? 'Fixing…' : 'Fix all'}
+        </BannerButton>
+        <BannerButton tone="warning" onClick={() => setExpanded(v => !v)} title={expanded ? 'Collapse' : 'Show details'}>
+          {expanded ? 'Less ▴' : 'Details ▾'}
+        </BannerButton>
+      </>}
+      details={expanded ? (
+        <div className="divide-y divide-white/5">
           {active.map(t => (
-            <span key={t.id}
-              className="text-[10px] font-mono text-[#BEDE91]/90 bg-[#BEDE91]/10 border border-[#BEDE91]/25 px-1.5 py-0.5 rounded-sm shrink-0 whitespace-nowrap"
-            >
-              {t.short}
-            </span>
-          ))}
-        </div>
-
-        {/* Fix all */}
-        <button
-          onClick={fixAll}
-          disabled={fixing !== null}
-          className="text-[10px] font-mono px-2.5 py-0.5 bg-[#BEDE91] text-black hover:bg-[#FF5a1a] disabled:opacity-50 transition-all duration-100 active:scale-[0.93] shrink-0"
-        >
-          {fixing === 'all' ? 'Fixing…' : 'Fix All'}
-        </button>
-
-        {/* Expand details */}
-        <button
-          onClick={() => setExpanded(v => !v)}
-          className="text-[#BEDE91]/50 hover:text-[#BEDE91] transition-colors text-[10px] px-1"
-          title={expanded ? 'Collapse' : 'Show details'}
-        >
-          {expanded ? '▲' : '▼'}
-        </button>
-
-        {/* Dismiss */}
-        <button
-          onClick={() => setDismissed(true)}
-          className="text-[#BEDE91]/30 hover:text-[#BEDE91]/60 transition-colors text-[11px] w-5 flex items-center justify-center"
-          title="Dismiss warnings"
-        >✕</button>
-      </div>
-
-      {/* ── Expanded detail rows ── */}
-      {expanded && (
-        <div className="border-t border-[#BEDE91]/10 animate-[security-slide-down_0.12s_ease-out]">
-          {active.map((t, i) => (
-            <div key={t.id}
-              className={`flex items-center gap-3 px-4 py-1.5 ${i < active.length - 1 ? 'border-b border-[#BEDE91]/8' : ''}`}
-            >
-              <p className="flex-1 text-[10px] font-mono text-[#BEDE91]/70 leading-snug">{t.detail}</p>
-              <button
-                onClick={() => applyFix(t)}
-                disabled={fixing !== null}
-                className="text-[10px] font-mono px-2 py-0.5 border border-[#BEDE91]/40 text-[#BEDE91] hover:bg-[#BEDE91]/10 disabled:opacity-40 transition-colors shrink-0"
-              >
+            <div key={t.id} className="flex items-center gap-3 px-3 py-1.5">
+              <p className="flex-1 text-[11px] leading-snug text-text-dim">{t.detail}</p>
+              <BannerButton tone="warning" variant="outline" onClick={() => applyFix(t)} disabled={fixing !== null}>
                 {fixing === t.id ? '…' : t.fixLabel}
-              </button>
-              <button
-                onClick={onOpenSecurity}
-                className="text-[10px] font-mono text-[#BEDE91]/40 hover:text-[#BEDE91]/70 transition-colors shrink-0"
-              >
-                details
-              </button>
+              </BannerButton>
+              <BannerButton tone="warning" onClick={onOpenSecurity}>Security panel</BannerButton>
             </div>
           ))}
         </div>
-      )}
-    </div>
+      ) : undefined}
+    >
+      <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+        <span className="shrink-0 font-medium">{active.length === 1 ? '1 privacy gap' : `${active.length} privacy gaps`}</span>
+        {active.map(t => (
+          <span key={t.id} className="shrink-0 whitespace-nowrap rounded-full bg-warning/15 px-2 py-px text-[10px] font-medium">
+            {t.short}
+          </span>
+        ))}
+      </div>
+    </Banner>
   )
 }

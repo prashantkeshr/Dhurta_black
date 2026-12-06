@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { Banner, BannerButton, BannerProgress } from './ui/Banner'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
@@ -67,41 +68,14 @@ export default function GhostBootstrapBanner({ ghostMode, torActive }: Props) {
       : percent > 0 ? 'estimating time…' : 'just started…'
 
   return (
-    <div
-      className="flex items-center gap-3 px-4 py-[7px] text-xs border-b shrink-0"
-      style={{
-        background: 'linear-gradient(90deg, #1a0d05 0%, #120a04 100%)',
-        borderBottom: '1px solid #3a2410',
-      }}
-    >
-      <span className="text-base shrink-0" style={{ color: '#BEDE91' }}>🧅</span>
-
-      <span className="flex-1 min-w-0">
-        <span className="font-semibold" style={{ color: '#BEDE91' }}>
-          Connecting to Tor onion routing…
-        </span>
-        <span className="text-[#a08060]">
-          {' '}one-time setup for this session — your Ghost tab is already open and protected by a temporary proxy while this finishes.
-        </span>
-        <span
-          className="inline-block ml-2 rounded-full overflow-hidden align-middle"
-          style={{ width: 90, height: 4, background: '#3a2410' }}
-        >
-          <span
-            className="block h-full rounded-full"
-            style={{
-              width: `${Math.max(3, percent)}%`,
-              background: 'linear-gradient(90deg, #BEDE91, #ff8a50)',
-              transition: 'width 0.4s ease',
-            }}
-          />
-        </span>
-        <span className="ml-2 text-[#ff8a50] font-mono">{percent}%</span>
-        <span className="text-[#806050]"> · {etaText}</span>
-        {progress?.summary && (
-          <span className="text-[#705848] italic"> — {summary}</span>
-        )}
+    <Banner tone="purple" icon="🧅">
+      <span className="font-medium">Connecting to Tor onion routing…</span>
+      <span className="text-text-dim"> one-time setup for this session. Your Ghost tab is already protected by a temporary proxy while this finishes.</span>
+      <span className="ml-2 inline-flex items-center gap-2 align-middle">
+        <BannerProgress tone="purple" percent={Math.max(3, percent)} />
+        <span className="font-mono text-[11px]">{percent}%</span>
+        <span className="text-[11px] text-muted">· {etaText}{progress?.summary ? ` — ${summary}` : ''}</span>
       </span>
-    </div>
+    </Banner>
   )
 }

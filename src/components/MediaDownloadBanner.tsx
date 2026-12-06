@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { Banner, BannerButton } from './ui/Banner'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
@@ -112,131 +113,70 @@ export default function MediaDownloadBanner() {
   const primary = items[0]
   const isYtLike = primary && /youtu|instagram|tiktok|twitter|x\.com|facebook|vimeo|dailymotion/i.test(primary.pageUrl)
 
-  return (
-    <div className="flex flex-col shrink-0">
+  const toastFailed = !!toast && /^(failed|yt-dlp error)/i.test(toast)
 
-      {/* Toast */}
+  return (
+    <>
       {toast && (
-        <div className="flex items-center gap-2 px-4 py-[6px] text-xs bg-[#1A2029] border-b border-[#303B49] text-[#BEDE91]">
-          <span className="text-[#BEDE91]">✓</span>
-          <span>{toast}</span>
-        </div>
+        <Banner tone={toastFailed ? 'danger' : 'success'} icon={toastFailed ? '!' : '✓'} onClose={() => setToast(null)}>
+          <span className="text-text">{toast}</span>
+        </Banner>
       )}
 
-      {/* Media bar */}
       {items.length > 0 && (
-        <div className="flex items-center gap-2 px-3 py-[6px] text-xs border-b border-[#303B49] bg-[#13171E] shrink-0">
-
-          {/* Type icon */}
-          <span className="text-[#9BA9BA] text-sm shrink-0 w-4 text-center leading-none">
-            {getIcon(primary)}
-          </span>
-
-          {/* Label */}
-          <span className="text-[#9BA9BA] truncate flex-1 max-w-[200px]" title={primary.url}>
-            {formatLabel(primary)}
-          </span>
-
-          {/* Count badge */}
-          {items.length > 1 && (
-            <button
-              onClick={() => setExpanded(e => !e)}
-              className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#232B36] text-[#9BA9BA] hover:text-[#BEDE91] transition-colors shrink-0"
-            >
-              +{items.length - 1}
-            </button>
-          )}
-
-          {/* Action buttons */}
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Direct download (always available for direct files) */}
+        <Banner
+          tone="secondary"
+          icon={getIcon(primary)}
+          onClose={() => dismiss(primary.url)}
+          actions={<>
             {!isYtLike && (
-              <button
-                onClick={() => handleDirectDownload(primary)}
-                className="px-2 py-0.5 rounded text-[11px] bg-[#BEDE91]/15 text-[#BEDE91] hover:bg-[#BEDE91]/25 transition-colors font-medium"
-                title="Download file directly"
-              >
+              <BannerButton tone="secondary" variant="solid" onClick={() => handleDirectDownload(primary)} title="Download file directly">
                 ↓ Download
-              </button>
+              </BannerButton>
             )}
-
-            {/* yt-dlp buttons — for recognized sites or when direct download won't work */}
             {ytdlpAvail && (
               <>
-                <button
-                  onClick={() => handleYtdlp(primary, 'video')}
-                  disabled={ytdlpBusy}
-                  className="px-2 py-0.5 rounded text-[11px] bg-[#BEDE91]/15 text-[#BEDE91] hover:bg-[#BEDE91]/25 disabled:opacity-40 transition-colors font-medium"
-                  title="Download video via yt-dlp"
-                >
-                  {ytdlpBusy ? '…' : '↓ Video'}
-                </button>
-                <button
-                  onClick={() => handleYtdlp(primary, 'audio')}
-                  disabled={ytdlpBusy}
-                  className="px-2 py-0.5 rounded text-[11px] bg-[#232B36] text-[#9BA9BA] hover:text-[#BEDE91] disabled:opacity-40 transition-colors"
-                  title="Download audio only via yt-dlp"
-                >
-                  ♪
-                </button>
+                <BannerButton tone="secondary" variant={isYtLike ? 'solid' : 'ghost'} onClick={() => handleYtdlp(primary, 'video')} disabled={ytdlpBusy} title="Download video via yt-dlp">
+                  {ytdlpBusy ? 'Working…' : '↓ Video'}
+                </BannerButton>
+                <BannerButton tone="secondary" onClick={() => handleYtdlp(primary, 'audio')} disabled={ytdlpBusy} title="Download audio only via yt-dlp">
+                  ♪ Audio
+                </BannerButton>
               </>
             )}
-
-            {/* yt-dlp not installed hint */}
             {ytdlpAvail === false && isYtLike && (
-              <span className="text-[10px] text-[#9BA9BA]/60 italic">
-                install yt-dlp to download
-              </span>
+              <span className="text-[11px] text-muted">Install media tools in the Media panel to download</span>
             )}
-          </div>
-
-          {/* Dismiss */}
-          <button
-            onClick={() => dismiss(primary.url)}
-            className="text-[#9BA9BA]/50 hover:text-[#F38E99] transition-colors text-[10px] ml-1 shrink-0 w-4 h-4 flex items-center justify-center"
-            title="Dismiss"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* Expanded list */}
-      {expanded && items.length > 1 && (
-        <div className="bg-[#0D1015] border-b border-[#303B49] py-1 px-3 flex flex-col gap-0.5">
-          {items.slice(1).map(item => (
-            <div key={item.url} className="flex items-center gap-2 py-0.5 text-[11px]">
-              <span className="text-[#9BA9BA]/60 w-4 text-center">{getIcon(item)}</span>
-              <span className="text-[#9BA9BA]/70 truncate flex-1 max-w-[220px]" title={item.url}>
-                {formatLabel(item)}
-              </span>
-              <button
-                onClick={() => handleDirectDownload(item)}
-                className="text-[#9BA9BA]/60 hover:text-[#BEDE91] transition-colors"
-                title="Download"
-              >↓</button>
-              {ytdlpAvail && (
-                <button
-                  onClick={() => handleYtdlp(item, 'video')}
-                  disabled={ytdlpBusy}
-                  className="text-[#9BA9BA]/60 hover:text-[#BEDE91] disabled:opacity-40 transition-colors"
-                  title="yt-dlp video"
-                >yt</button>
-              )}
-              <button
-                onClick={() => dismiss(item.url)}
-                className="text-[#9BA9BA]/40 hover:text-[#F38E99] transition-colors"
-              >×</button>
+          </>}
+          details={expanded && items.length > 1 ? (
+            <div className="flex flex-col px-3 py-1">
+              {items.slice(1).map(item => (
+                <div key={item.url} className="flex items-center gap-2 py-0.5 text-[11px]">
+                  <span className="w-4 text-center text-muted">{getIcon(item)}</span>
+                  <span className="min-w-0 flex-1 truncate text-text-dim" title={item.url}>{formatLabel(item)}</span>
+                  <BannerButton tone="secondary" onClick={() => handleDirectDownload(item)} title="Download">↓</BannerButton>
+                  {ytdlpAvail && (
+                    <BannerButton tone="secondary" onClick={() => handleYtdlp(item, 'video')} disabled={ytdlpBusy} title="Download video via yt-dlp">Video</BannerButton>
+                  )}
+                  <button onClick={() => dismiss(item.url)} aria-label="Dismiss" className="px-1 text-muted transition-colors hover:text-danger">✕</button>
+                </div>
+              ))}
+              <button onClick={dismissAll} className="self-end py-0.5 text-[10px] text-muted transition-colors hover:text-danger">Clear all</button>
             </div>
-          ))}
-          <button
-            onClick={dismissAll}
-            className="text-[10px] text-[#9BA9BA]/40 hover:text-[#F38E99] mt-0.5 self-end"
-          >
-            clear all
-          </button>
-        </div>
+          ) : undefined}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium" title={primary.url}>{formatLabel(primary)}</span>
+            {items.length > 1 && (
+              <button
+                onClick={() => setExpanded(e => !e)}
+                className="shrink-0 rounded-full bg-secondary/15 px-1.5 py-px text-[10px] font-medium transition-colors hover:bg-secondary/25"
+                title={expanded ? 'Hide other media' : 'Show other detected media'}
+              >+{items.length - 1}</button>
+            )}
+          </span>
+        </Banner>
       )}
-    </div>
+    </>
   )
 }
