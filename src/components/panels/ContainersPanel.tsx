@@ -33,10 +33,16 @@ function ago(ms: number) {
   return new Date(ms).toLocaleDateString()
 }
 
-interface Props { tabs: Tab[]; onSwitchTab: (id: number) => void }
+interface Props {
+  tabs: Tab[]
+  onSwitchTab: (id: number) => void
+  /** Open a new tab in a container's isolated session (null = shared Default session). */
+  onNewTab: (containerId: number | null) => void
+  onCloseTab: (id: number) => Promise<void> | void
+}
 
 /** Figma "Containers" (2:900): identity cards with tab counts, selected container's open tabs. */
-export default function ContainersPanel({ tabs, onSwitchTab }: Props) {
+export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTab }: Props) {
   const [containers, setContainers] = useState<Container[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
@@ -63,6 +69,8 @@ export default function ContainersPanel({ tabs, onSwitchTab }: Props) {
   }
   async function remove(id: number) {
     setConfirmDel(null)
+    // Close the container's tabs first so none keep running on a wiped partition.
+    for (const t of tabsIn(id)) await onCloseTab(t.id)
     await api().deleteContainer(id)
     if (selected === id) setSelected(null)
     load()
@@ -148,6 +156,7 @@ export default function ContainersPanel({ tabs, onSwitchTab }: Props) {
                   <span className="min-w-0 flex-1 truncate text-[13px] leading-[19px] text-text">{c.name}</span>
                 )}
                 <span className="hidden items-center group-hover:flex group-focus-within:flex">
+                  <IconBtn label={`Open new tab in ${c.name}`} onClick={() => { setSelected(c.id); onNewTab(c.id) }}>+</IconBtn>
                   <IconBtn label="Rename" onClick={() => { setEditId(c.id); setEditName(c.name) }}>✎</IconBtn>
                   <IconBtn label="Delete container" tone="danger" onClick={() => setConfirmDel(c.id)}>×</IconBtn>
                 </span>
@@ -155,7 +164,11 @@ export default function ContainersPanel({ tabs, onSwitchTab }: Props) {
               </div>
               {confirmDel === c.id ? (
                 <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                  <span className="min-w-0 flex-1 text-[11px] text-danger">Delete and wipe its cookies &amp; storage?</span>
+                  <span className="min-w-0 flex-1 text-[11px] text-danger">
+                    {tabsIn(c.id).length > 0
+                      ? `Close ${tabsIn(c.id).length} tab${tabsIn(c.id).length === 1 ? '' : 's'} and wipe its cookies & storage?`
+                      : 'Delete and wipe its cookies & storage?'}
+                  </span>
                   <button type="button" onClick={() => remove(c.id)} className="font-mono text-[11px] text-danger hover:underline">Delete</button>
                   <button type="button" onClick={() => setConfirmDel(null)} className="font-mono text-[11px] text-muted hover:text-text">Keep</button>
                 </div>
@@ -169,6 +182,13 @@ export default function ContainersPanel({ tabs, onSwitchTab }: Props) {
 
         <div className="flex h-9 items-center px-3">
           <span className="min-w-0 flex-1 truncate text-[12px] uppercase text-text">{sel ? sel.name : 'Default'} / Open tabs</span>
+          <button
+            type="button"
+            onClick={() => onNewTab(sel ? sel.id : null)}
+            className="shrink-0 font-mono text-[11px] text-secondary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          >
+            + Open new tab
+          </button>
         </div>
         {selTabs.length === 0 ? (
           <p className="px-3 pb-2 text-[11px] leading-[16px] text-muted">No open tabs in this container.</p>

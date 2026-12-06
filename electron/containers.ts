@@ -12,10 +12,11 @@ export function partitionForContainer(containerId: number | null): string {
 export function touchContainerSession(containerId: number) {
   const partition = partitionForContainer(containerId)
   const s = session.fromPartition(partition)
-  // Apply same privacy hardening as default session — disable Web Bluetooth, etc.
+  // Same permission baseline main.ts gives persist:default. Per-tab handlers set
+  // in ipc.ts (notification prompts, JS nuke) replace it once a tab is attached.
   s.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const allowed = ['clipboard-read', 'clipboard-write']
-    callback(allowed.includes(permission))
+    const blocked = ['geolocation', 'camera', 'microphone']
+    callback(!blocked.includes(permission))
   })
   return s
 }

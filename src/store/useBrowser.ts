@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { Tab, TabGroup, Panel } from '../types'
 
-export interface ClosedTab { url: string; title: string; favicon: string }
+export interface ClosedTab { url: string; title: string; favicon: string; containerId?: number | null }
 
 const api = () => window.dhurta
 
@@ -131,9 +131,9 @@ export function useBrowser() {
 
       if (restoreSetting === 'true' && savedJson) {
         try {
-          const saved: { url: string; title: string }[] = JSON.parse(savedJson)
+          const saved: { url: string; title: string; containerId?: number | null }[] = JSON.parse(savedJson)
           if (saved.length > 0) {
-            await Promise.all(saved.map(entry => api().createTab(entry.url)))
+            await Promise.all(saved.map(entry => api().createTab(entry.url, false, entry.containerId ?? null)))
             const allTabs = await api().getTabs()
             setTabs(allTabs)
             const last = allTabs[allTabs.length - 1]
@@ -187,8 +187,9 @@ export function useBrowser() {
     // tab — without honoring it, any target="_blank"-style link opened from
     // inside Ghost Mode would silently create a NORMAL tab with the real IP,
     // breaking anonymity for that new tab. See ipc.ts's setWindowOpenHandler.
-    const onOpenUrl = (payload: { url: string; ghost?: boolean }) => {
-      api().createTab(payload.url, payload.ghost).then(() => api().getTabs()).then(setTabs)
+    // containerId keeps window.open() targets in the opener's storage container.
+    const onOpenUrl = (payload: { url: string; ghost?: boolean; containerId?: number | null }) => {
+      api().createTab(payload.url, payload.ghost, payload.containerId).then(() => api().getTabs()).then(setTabs)
     }
 
     const onVideoFullscreen = (active: boolean) => {
@@ -204,7 +205,7 @@ export function useBrowser() {
       })
     }
 
-    const onMenuAction = (payload: { action: string; panel?: string; url?: string; tabId?: number; ghost?: boolean; pinned?: boolean; muted?: boolean }) => {
+    const onMenuAction = (payload: { action: string; panel?: string; url?: string; tabId?: number; ghost?: boolean; containerId?: number | null; pinned?: boolean; muted?: boolean }) => {
       if (payload.action === 'panel' && payload.panel) {
         setActivePanel(payload.panel as Panel)
       } else if (payload.action === 'newTab') {
@@ -223,7 +224,7 @@ export function useBrowser() {
         const closingIndex = tabsRef.current.findIndex(t => t.id === payload.tabId)
         const closingTab = tabsRef.current[closingIndex]
         if (closingTab?.url && !closingTab.url.startsWith('dhurta://') && closingTab.url !== '' && closingTab.url !== 'about:blank') {
-          setClosedTabs(prev => [{ url: closingTab.url, title: closingTab.title || 'Untitled', favicon: closingTab.favicon }, ...prev].slice(0, 25))
+          setClosedTabs(prev => [{ url: closingTab.url, title: closingTab.title || 'Untitled', favicon: closingTab.favicon, containerId: closingTab.containerId ?? null }, ...prev].slice(0, 25))
         }
         api().closeTab(payload.tabId).then(() => api().getTabs()).then(all => {
           setTabs(all)
@@ -251,7 +252,7 @@ export function useBrowser() {
       } else if (payload.action === 'openInNewTab' && payload.url) {
         // Same anonymity concern as onOpenUrl above — "Open Link in New Tab"
         // from a Ghost tab's context menu must stay a Ghost tab.
-        api().createTab(payload.url, payload.ghost).then(() => api().getTabs()).then(all => {
+        api().createTab(payload.url, payload.ghost, payload.containerId).then(() => api().getTabs()).then(all => {
           setTabs(all); const last = all[all.length - 1]; setActiveTabId(last.id); setUrlInput(last.url)
         })
       } else if (payload.action === 'navigate' && payload.url) {
@@ -361,10 +362,10 @@ export function useBrowser() {
   }, [activeTabId])
 
   const newTab = useCallback(
-    async (url?: string, ghost?: boolean) => {
+    async (url?: string, ghost?: boolean, containerId?: number | null) => {
       // Ghost tabs open on dhurta://newtab so the React NewTabPage is shown,
-      // not a real URL that would require Tor
-      const tab = await api().createTab(url, ghost ?? ghostMode)
+      // not a real URL that would require Tor. A container tab is never ghost.
+      const tab = await api().createTab(url, containerId ? false : (ghost ?? ghostMode), containerId ?? null)
       setTabs(await api().getTabs())
       // Set the real zoom factor BEFORE setActiveTabId so the zoom-sync effect
       // (which fires on activeTabId change) reads the correct value immediately.
@@ -383,7 +384,7 @@ export function useBrowser() {
     const closingIndex = tabs.findIndex(t => t.id === id)
     const tab = tabs[closingIndex]
     if (tab?.url && !tab.url.startsWith('dhurta://') && tab.url !== '' && tab.url !== 'about:blank') {
-      setClosedTabs(prev => [{ url: tab.url, title: tab.title || 'Untitled', favicon: tab.favicon }, ...prev].slice(0, 25))
+      setClosedTabs(prev => [{ url: tab.url, title: tab.title || 'Untitled', favicon: tab.favicon, containerId: tab.containerId ?? null }, ...prev].slice(0, 25))
     }
     await api().closeTab(id)
     const remaining = await api().getTabs()
@@ -589,9 +590,9 @@ export function useBrowser() {
 
   const reopenTab = useCallback(async () => {
     if (closedTabs.length === 0) return
-    const url = closedTabs[0].url
+    const { url, containerId } = closedTabs[0]
     setClosedTabs(prev => prev.slice(1))
-    await newTab(url)
+    await newTab(url, undefined, containerId ?? null)
   }, [closedTabs, newTab])
 
   const toggleReader = useCallback(async (tabId: number) => {
