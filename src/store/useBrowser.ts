@@ -5,11 +5,11 @@ export interface ClosedTab { url: string; title: string; favicon: string; contai
 
 const api = () => window.dhurta
 
-const INTERNAL_PAGES = ['dhurta://newtab', 'dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update']
+const INTERNAL_PAGES = ['dhurta://newtab', 'dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update', 'dhurta://settings']
 
 /** Full-page internal screens that behave like singleton web pages: opening one
  *  focuses its existing tab or gives it a tab of its own. */
-export const SINGLETON_PAGES = ['dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update']
+export const SINGLETON_PAGES = ['dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update', 'dhurta://settings']
 const isBlankTabUrl = (url?: string) => !url || url === 'about:blank' || url === 'dhurta://newtab'
 
 // Only the New Tab / home page and the Omni dashboard default to 200% zoom —

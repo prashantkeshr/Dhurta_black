@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { THEMES, GRADIENT_THEMES, WALLPAPER_THEMES } from '../NewTabPage'
 import { useTheme } from '../../store/useTheme'
 import { SEARCH_ENGINES } from '../../constants/searchEngines'
 import { Panel, PanelHeader, PanelSearch, Toggle as KitToggle, Btn, Segmented, TextInput, StatusPill } from './PanelKit'
+import { SHORTCUT_GROUPS } from './ShortcutsPanel'
 
 // Shared field styles for native controls the kit doesn't wrap
 const FIELD = 'rounded-lg border-[0.5px] border-border bg-obsidian px-2.5 text-[12px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent'
@@ -15,7 +16,24 @@ const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurt
 
 const MAX_WALLPAPERS = 5
 
-type Section = 'general' | 'appearance' | 'privacy' | 'developer' | 'lock' | 'about'
+type Section = 'general' | 'appearance' | 'privacy' | 'developer' | 'lock' | 'shortcuts' | 'about'
+
+/** true when rendered as the full dhurta://settings page (wider, card layout). */
+const PageCtx = createContext(false)
+
+/** Ask the shell to open another internal page / side panel (handled in App.tsx). */
+const openPage  = (url: string) => window.dispatchEvent(new CustomEvent('dhurta:navigate', { detail: url }))
+const openPanel = (panel: string) => window.dispatchEvent(new CustomEvent('dhurta:openPanel', { detail: panel }))
+
+const SECTION_ICONS: Record<Section, React.ReactNode> = {
+  appearance: <path d="M8 1.8a6.2 6.2 0 1 0 0 12.4c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.7.6-1.3 1.3-1.3h1.6A2.7 2.7 0 0 0 14.2 7 6.2 6.2 0 0 0 8 1.8zM4.6 7.4h.01M6.4 4.6h.01M9.8 4.6h.01" />,
+  privacy:    <path d="M8 1.5 2.5 3.8v3.9c0 3.2 2.3 5.9 5.5 6.8 3.2-.9 5.5-3.6 5.5-6.8V3.8z" />,
+  general:    <><circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.6 3.6" /></>,
+  developer:  <path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5" />,
+  lock:       <><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></>,
+  shortcuts:  <><rect x="1.5" y="4" width="13" height="8" rx="1.5" /><path d="M4.5 7h.01M7 7h.01M9.5 7h.01M12 7h.01M5 9.5h6" /></>,
+  about:      <><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v4M8 4.8h.01" /></>,
+}
 
 /** Notify the rest of the app that a setting changed so the home page can update in real time. */
 function notifyChange(key: string, value: string) {
@@ -27,10 +45,14 @@ function saveAndNotify(key: string, val: string) {
   notifyChange(key, val)
 }
 
-export default function SettingsPanel() {
+export default function SettingsPanel({ variant = 'panel', initialSection }: { variant?: 'panel' | 'page'; initialSection?: Section } = {}) {
+  const isPage = variant === 'page'
   const { theme: uiTheme, toggle: toggleUiTheme } = useTheme()
-  const [section,         setSection]         = useState<Section>('appearance')
+  const [section,         setSection]         = useState<Section>(initialSection ?? 'appearance')
   const [navSearch,       setNavSearch]       = useState('')
+  const [wipeArmed,       setWipeArmed]       = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [cookiesCleared,  setCookiesCleared]  = useState(false)
   const [uiDensity,       setUiDensity]       = useState<'compact' | 'normal' | 'comfortable'>('normal')
   const [uiFontSize,      setUiFontSize]      = useState<'small' | 'normal' | 'large' | 'xlarge'>('normal')
   const [cookieGuard,     setCookieGuard]     = useState(true)
@@ -140,6 +162,7 @@ export default function SettingsPanel() {
     { id: 'general',    label: 'Search',     keywords: 'search engine gestures pinch swipe startup session restore history auto-delete downloads save location' },
     { id: 'developer',  label: 'Developer',  keywords: 'mcp server port automation agent devtools' },
     { id: 'lock',       label: 'Lock',       keywords: 'pin lock password recovery phrase' },
+    { id: 'shortcuts',  label: 'Shortcuts',  keywords: 'keyboard keys hotkeys shortcut ctrl' },
     { id: 'about',      label: 'About',      keywords: 'version publisher contact feature guide legal' },
   ]
   const q = navSearch.trim().toLowerCase()
@@ -202,35 +225,39 @@ export default function SettingsPanel() {
     }
   }
 
-  return (
-    <Panel>
-      <PanelHeader title="Settings" />
-      <PanelSearch value={navSearch} onChange={setNavSearch} placeholder="Search settings…" />
-      <div className="flex min-h-0 flex-1">
-      {/* Sub-navigation (Figma 2:5615) */}
-      <nav aria-label="Settings sections" className="flex w-[132px] shrink-0 flex-col gap-1.5 overflow-y-auto bg-obsidian px-2 pt-3">
-        {(filteredNavItems ?? navItems).map(item => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setSection(item.id)}
-            aria-current={section === item.id ? 'page' : undefined}
-            className={[
-              'flex h-8 w-full shrink-0 items-center rounded-md pl-2.5 text-left text-[12px] transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
-              section === item.id ? 'bg-secondary-tint text-secondary' : 'text-muted hover:bg-surface-2 hover:text-text',
-            ].join(' ')}
-          >
-            {item.label}
-          </button>
-        ))}
-        {filteredNavItems && filteredNavItems.length === 0 && (
-          <p className="px-2.5 text-[11px] text-muted">No matching settings</p>
-        )}
-        <p className="mt-auto pb-3 pl-2.5 font-mono text-[10px] text-muted">v{__APP_VERSION__}</p>
-      </nav>
+  // Each section starts at the top, and a half-armed wipe never carries over
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); setWipeArmed(false) }, [section])
 
-      {/* Content area */}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden pb-6">
+  const navList = (
+    <>
+      {(filteredNavItems ?? navItems).map(item => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => setSection(item.id)}
+          aria-current={section === item.id ? 'page' : undefined}
+          className={[
+            'flex w-full shrink-0 items-center gap-2.5 rounded-md text-left transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+            isPage ? 'h-9 px-3 text-[13px]' : 'h-8 pl-2.5 text-[12px]',
+            section === item.id ? 'bg-secondary-tint text-secondary' : 'text-muted hover:bg-surface-2 hover:text-text',
+          ].join(' ')}
+        >
+          {isPage && (
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+              {SECTION_ICONS[item.id]}
+            </svg>
+          )}
+          {item.label}
+        </button>
+      ))}
+      {filteredNavItems && filteredNavItems.length === 0 && (
+        <p className="px-2.5 text-[11px] text-muted">No matching settings</p>
+      )}
+    </>
+  )
+
+  const content = (
+      <>
 
         {/* ── Developer ── */}
         {section === 'developer' && (
@@ -246,9 +273,6 @@ export default function SettingsPanel() {
                 value={mcpBusy ? 'Working…' : mcp.running ? '● Listening on localhost' : '○ Stopped'}
                 tone={mcp.running ? 'success' : 'muted'}
               />
-            </SettingGroup>
-            <SettingGroup title="About">
-              <ValueRow label="About Dhurta" value={`v${__APP_VERSION__}`} />
             </SettingGroup>
           </>
         )}
@@ -594,8 +618,33 @@ export default function SettingsPanel() {
             </SettingGroup>
 
             <SettingGroup title="Data Management">
-              <div className="flex gap-2">
-                <Btn variant="danger" onClick={() => api().clearCookies()} disabled={!isElectron}>Clear cookies</Btn>
+              <SettingRow label="Clear cookies" desc="Signs you out of sites in the default session. Containers keep their own cookies.">
+                <Btn variant="secondary" onClick={() => { api().clearCookies(); setCookiesCleared(true) }} disabled={!isElectron}>{cookiesCleared ? 'Cleared ✓' : 'Clear cookies'}</Btn>
+              </SettingRow>
+              <SettingRow label="Security Shield" desc="VPN, Tor, fingerprint and WebRTC protection for each tab.">
+                <Btn variant="ghost" onClick={() => openPanel('security')}>Open</Btn>
+              </SettingRow>
+              <SettingRow label="Privacy dashboard" desc="Live leak checks and what sites can currently see (Dhurta Omni).">
+                <Btn variant="ghost" onClick={() => openPage('dhurta://omni')}>Open</Btn>
+              </SettingRow>
+            </SettingGroup>
+
+            <SettingGroup title="Danger zone">
+              <div className="flex flex-col gap-2 rounded-[10px] bg-danger/10 p-3 ring-[0.5px] ring-danger/25">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[12px] font-medium text-danger">Nuclear wipe</p>
+                    <p className="text-[11px] leading-[16px] text-text-dim">Permanently deletes all history, bookmarks, cookies, downloads list and settings, then quits Dhurta. This cannot be undone.</p>
+                  </div>
+                  {!wipeArmed && <Btn variant="danger" onClick={() => setWipeArmed(true)} disabled={!isElectron}>Wipe…</Btn>}
+                </div>
+                {wipeArmed && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-danger/20 pt-2">
+                    <span className="min-w-0 flex-1 text-[11px] text-danger">Delete everything and quit now?</span>
+                    <Btn variant="danger" onClick={() => api().nuclearWipe()}>Yes, wipe and quit</Btn>
+                    <Btn variant="ghost" onClick={() => setWipeArmed(false)}>Cancel</Btn>
+                  </div>
+                )}
               </div>
             </SettingGroup>
           </>
@@ -683,10 +732,31 @@ export default function SettingsPanel() {
         )}
 
         {/* ── About ── */}
+        {section === 'shortcuts' && (
+          <>
+            <PageTitle>Keyboard shortcuts</PageTitle>
+            {SHORTCUT_GROUPS.map(g => (
+              <SettingGroup key={g.title} title={g.title}>
+                {g.items.map(item => (
+                  <div key={item.label} className="flex min-h-9 items-center gap-3">
+                    <span className="min-w-0 flex-1 text-[12px] text-text">{item.label}</span>
+                    <span className="flex shrink-0 gap-1">
+                      {item.keys.map(k => (
+                        <kbd key={k} className="rounded-md border-[0.5px] border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-text-dim">{k}</kbd>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </SettingGroup>
+            ))}
+            <p className={`${isPage ? "px-1" : "px-3"} ${NOTE}`}>Shortcuts work when focus is in the browser chrome, not inside a web page. Press <kbd className="font-mono">?</kbd> anywhere in the chrome for a quick list.</p>
+          </>
+        )}
+
         {section === 'about' && (
           <>
             <PageTitle>About Dhurta</PageTitle>
-            <div className="mx-3 rounded-[10px] bg-surface-2 p-4 space-y-3">
+            <div className={`${isPage ? "rounded-xl border-[0.5px] border-border bg-surface" : "mx-3 rounded-[10px] bg-surface-2"} p-4 space-y-3`}>
               <div className="flex items-center gap-3">
                 <img src="./dhurta-logo.png" alt="Dhurta" className="w-10 h-10 object-contain" />
                 <div>
@@ -708,6 +778,15 @@ export default function SettingsPanel() {
                 ))}
               </div>
             </div>
+
+            <SettingGroup title="Updates & policies">
+              <SettingRow label="Software updates" desc={`You're on v${__APP_VERSION__}. Release notes and update status.`}>
+                <Btn variant="ghost" onClick={() => openPage('dhurta://update')}>Check</Btn>
+              </SettingRow>
+              <SettingRow label="Privacy policy" desc="What Dhurta stores (locally) and what it never collects.">
+                <Btn variant="ghost" onClick={() => openPage('dhurta://privacy')}>Read</Btn>
+              </SettingRow>
+            </SettingGroup>
 
             <SettingGroup title="Feature Guide">
               <div className="flex flex-col gap-1.5">
@@ -843,7 +922,53 @@ export default function SettingsPanel() {
             </SettingGroup>
           </>
         )}
-      </div>
+      </>
+  )
+
+  if (isPage) {
+    return (
+      <PageCtx.Provider value>
+        <div className="flex h-full w-full bg-obsidian text-text">
+          <aside aria-label="Settings sections" className="flex w-[240px] shrink-0 flex-col gap-1 border-r-[0.5px] border-border bg-surface px-3 py-5">
+            <div className="mb-3 flex items-center gap-2.5 px-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary-tint text-secondary">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+                  <circle cx="8" cy="8" r="2.2" /><path d="M8 1.5v1.8M8 12.7v1.8M14.5 8h-1.8M3.3 8H1.5M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3M12.6 12.6l-1.3-1.3M4.7 4.7 3.4 3.4" />
+                </svg>
+              </span>
+              <h1 className="font-display text-[18px] font-semibold">Settings</h1>
+            </div>
+            <label className="mb-2 flex h-9 items-center gap-2 rounded-lg border-[0.5px] border-border bg-obsidian px-2.5 focus-within:border-accent">
+              <span aria-hidden className="text-[13px] text-muted">⌕</span>
+              <input
+                value={navSearch}
+                onChange={e => setNavSearch(e.target.value)}
+                placeholder="Search settings"
+                aria-label="Search settings"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-text outline-none placeholder:text-muted"
+              />
+            </label>
+            <nav className="flex flex-col gap-0.5">{navList}</nav>
+            <p className="mt-auto px-3 font-mono text-[11px] text-muted">Dhurta v{__APP_VERSION__}</p>
+          </aside>
+          <main ref={scrollRef as React.RefObject<HTMLElement>} className="min-w-0 flex-1 overflow-y-auto">
+            <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-8 py-8">{content}</div>
+          </main>
+        </div>
+      </PageCtx.Provider>
+    )
+  }
+
+  return (
+    <Panel>
+      <PanelHeader title="Settings" />
+      <PanelSearch value={navSearch} onChange={setNavSearch} placeholder="Search settings…" />
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label="Settings sections" className="flex w-[132px] shrink-0 flex-col gap-1.5 overflow-y-auto bg-obsidian px-2 pt-3">
+          {navList}
+          <p className="mt-auto pb-3 pl-2.5 font-mono text-[10px] text-muted">v{__APP_VERSION__}</p>
+        </nav>
+        <div ref={scrollRef} className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden pb-6">{content}</div>
       </div>
     </Panel>
   )
@@ -851,10 +976,22 @@ export default function SettingsPanel() {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 function PageTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="flex h-10 shrink-0 items-center px-3 text-[12px] text-text">{children}</h2>
+  const isPage = useContext(PageCtx)
+  return isPage
+    ? <h2 className="font-display text-[24px] font-semibold leading-8 text-text">{children}</h2>
+    : <h2 className="flex h-10 shrink-0 items-center px-3 text-[12px] text-text">{children}</h2>
 }
 
 function SettingGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  const isPage = useContext(PageCtx)
+  if (isPage) {
+    return (
+      <section className="flex flex-col gap-2">
+        <h3 className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{title}</h3>
+        <div className="flex flex-col gap-2 rounded-xl border-[0.5px] border-border bg-surface px-4 py-3">{children}</div>
+      </section>
+    )
+  }
   return (
     <section className="flex flex-col">
       <h3 className="flex h-10 items-center px-3 text-[12px] uppercase text-text">{title}</h3>

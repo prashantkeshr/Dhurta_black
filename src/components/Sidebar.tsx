@@ -15,13 +15,11 @@ interface Props {
   onToggleGhost: () => void
   onToggleChakra?: () => void
   onSetPanel: (p: Panel) => void
-  onNuclearWipe: () => void
   onNewTab: () => void
   onNavigate?: (url: string) => void
   onLock?: () => void
   hasLock?: boolean
   onSetupLock?: () => void
-  mcpRunning?: boolean
 }
 
 type Tone = 'secondary' | 'accent' | 'purple' | 'danger'
@@ -111,11 +109,10 @@ function Separator() {
 export default function Sidebar({
   ghostMode, torActive, torConnecting, chakraActive, chakraBusy, chakraWarning,
   onDismissChakraWarning, activePanel, onToggleGhost, onToggleChakra, onSetPanel,
-  onNuclearWipe, onNewTab, onNavigate, onLock, hasLock, onSetupLock, mcpRunning,
+  onNewTab, onNavigate, onLock, hasLock, onSetupLock,
 }: Props) {
   const toggle = (p: Panel) => onSetPanel(activePanel === p ? null : p)
   const appsRef  = useRef<HTMLButtonElement>(null)
-  const toolsRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!chakraWarning) return
@@ -130,12 +127,6 @@ export default function Sidebar({
     await window.dhurta.showAppsPopup({ x: Math.round(wx + rect.right + 4), y: Math.round(wy + rect.top) })
   }
 
-  const handleToolsClick = async () => {
-    if (!isElectron || !toolsRef.current) return
-    const rect = toolsRef.current.getBoundingClientRect()
-    const [wx, wy] = await window.dhurta.getWindowPos()
-    await (window as any).dhurta.showToolsPopup({ x: Math.round(wx + rect.right + 4), y: Math.round(wy + rect.top) })
-  }
 
   const ghostLabel = ghostMode
     ? (torActive ? 'Ghost ON · Tor active' : 'Ghost ON · upgrading to Tor…')
@@ -155,16 +146,12 @@ export default function Sidebar({
           <path d="M8.5 7.5v5l4-2.5z" fill="currentColor" stroke="none" />
         </Glyph>
       </RailBtn>
-      <RailBtn label="Extensions" active={activePanel === 'extensions'} onClick={() => toggle('extensions')}><FigmaIcon name="extension" /></RailBtn>
       <RailBtn ref={appsRef} label="Dhurta Apps" onClick={handleAppsClick}>
         <Glyph>
           <circle cx="5" cy="5" r="1.2" /><circle cx="10" cy="5" r="1.2" /><circle cx="15" cy="5" r="1.2" />
           <circle cx="5" cy="10" r="1.2" /><circle cx="10" cy="10" r="1.2" /><circle cx="15" cy="10" r="1.2" />
           <circle cx="5" cy="15" r="1.2" /><circle cx="10" cy="15" r="1.2" /><circle cx="15" cy="15" r="1.2" />
         </Glyph>
-      </RailBtn>
-      <RailBtn ref={toolsRef} label="Dhurta Tools — Setu, Connect, Developer, Omni, Bridge" onClick={handleToolsClick}>
-        <Glyph><path d="M12.5 3.5a3.5 3.5 0 0 0-3.9 5.6L3.5 14.2l2.3 2.3 5.1-5.1a3.5 3.5 0 0 0 5.6-3.9l-2.2 2.2-2.1-.5-.5-2.1z" /></Glyph>
       </RailBtn>
 
       <Separator />
@@ -177,13 +164,6 @@ export default function Sidebar({
       <RailBtn dev label="Proxy Matrix — per-domain routing" active={activePanel === 'proxy'} onClick={() => toggle('proxy')}><FigmaIcon name="proxy" /></RailBtn>
       <RailBtn dev label="Storage Containers — tab isolation" active={activePanel === 'containers'} onClick={() => toggle('containers')}><FigmaIcon name="container" /></RailBtn>
       <RailBtn dev label="Profiles — multiple isolated browser sessions" active={activePanel === 'profiles'} onClick={() => toggle('profiles')}><FigmaIcon name="profile" /></RailBtn>
-      <RailBtn dev label={`MCP Server${mcpRunning ? ' — running' : ' — stopped'}`} onClick={() => toggle('profiles')}>
-        <Glyph>
-          <rect x="3" y="5.5" width="14" height="9" rx="2" />
-          <path d="M7 10h.01M10.5 8v4M13 8v4" />
-        </Glyph>
-        {mcpRunning && <span aria-hidden className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-success" />}
-      </RailBtn>
       <RailBtn dev label="AI Assistant" active={activePanel === 'ai'} onClick={() => toggle('ai')}><FigmaIcon name="ai" /></RailBtn>
 
       <Separator />
@@ -217,21 +197,9 @@ export default function Sidebar({
       </RailBtn>
       <RailBtn label="My Data Hub" active={activePanel === 'data'} onClick={() => toggle('data')}><FigmaIcon name="data" /></RailBtn>
       <RailBtn label="Transparency Dashboard" active={activePanel === 'transparency'} onClick={() => toggle('transparency')}><FigmaIcon name="log" /></RailBtn>
-      <RailBtn label="Keyboard Shortcuts" active={activePanel === 'shortcuts'} onClick={() => toggle('shortcuts')}><FigmaIcon name="keyboard" /></RailBtn>
-      <RailBtn label="Security Shield" active={activePanel === 'security'} onClick={() => toggle('security')}><FigmaIcon name="lock" /></RailBtn>
-      <RailBtn label="Dhurta Connect" active={activePanel === 'connect'} onClick={() => toggle('connect')}><FigmaButtonArt name="connect" /></RailBtn>
+      <RailBtn label="Browser Connect — sync tabs between Dhurta instances" active={activePanel === 'connect'} onClick={() => toggle('connect')}><FigmaButtonArt name="connect" /></RailBtn>
       <RailBtn label={hasLock ? 'Lock Browser' : 'Set up Browser Lock'} onClick={hasLock ? onLock : onSetupLock}><FigmaIcon name="lock" /></RailBtn>
-      <RailBtn label="Privacy Policy" onClick={() => onNavigate?.('dhurta://privacy')}>
-        <Glyph><circle cx="10" cy="10" r="7" /><path d="M10 6.5v4M10 13.5h.01" /></Glyph>
-      </RailBtn>
-      <RailBtn label="Settings" active={activePanel === 'settings'} onClick={() => toggle('settings')}><FigmaIcon name="settings" /></RailBtn>
-      <RailBtn label="Nuclear Wipe — destroy all data and quit" hoverTone="danger" onClick={onNuclearWipe}>
-        <Glyph>
-          <circle cx="10" cy="10" r="7" />
-          <path d="M10 3v7l5.5 3.2M10 10l-5.5 3.2" />
-          <circle cx="10" cy="10" r="1.8" fill="currentColor" stroke="none" />
-        </Glyph>
-      </RailBtn>
+      <RailBtn label="Settings" onClick={() => onNavigate?.('dhurta://settings')}><FigmaIcon name="settings" /></RailBtn>
     </aside>
   )
 }

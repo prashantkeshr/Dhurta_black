@@ -68,6 +68,7 @@
   </div>
 
   <script>
+    var CONNECT_APP = { id: 'connect', name: 'Dhurta Connect', url: 'dhurta-tool://connect', icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="5" cy="8" r="2.5" fill="none" stroke="%2385C8BD" stroke-width="1.4"/><circle cx="11" cy="8" r="2.5" fill="none" stroke="%2385C8BD" stroke-width="1.4"/><line x1="7.5" y1="8" x2="8.5" y2="8" stroke="%2385C8BD" stroke-width="1.4" stroke-linecap="round"/></svg>' }
     var DEFAULT_APPS = [
       { id: 'setu',     name: 'Dhurta Setu',   url: 'dhurta-tool://setu',               icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M2 12 L8 4 L14 12" fill="none" stroke="%23BEDE91" stroke-width="1.5" stroke-linejoin="round"/><line x1="5" y1="8" x2="11" y2="8" stroke="%23BEDE91" stroke-width="1.2"/><circle cx="8" cy="8" r="1.5" fill="%23BEDE91"/></svg>' },
       { id: 'youtube',  name: 'YouTube',      url: 'https://www.youtube.com',         icon: 'https://www.youtube.com/favicon.ico' },
@@ -127,7 +128,13 @@
     }
 
     popup.invoke('popup:getApps').then(function(apps) {
-      renderApps(apps && apps.length ? apps : DEFAULT_APPS)
+      var list = (apps && apps.length ? apps : DEFAULT_APPS).slice()
+      // Dhurta Connect lived in the old Tools popup — keep it reachable even for saved app lists
+      if (!list.some(function(a) { return a.id === 'connect' })) {
+        var at = list.findIndex(function(a) { return a.id === 'setu' })
+        list.splice(at >= 0 ? at + 1 : 0, 0, CONNECT_APP)
+      }
+      renderApps(list)
     }).catch(function() {
       renderApps(DEFAULT_APPS)
     })

@@ -12,7 +12,7 @@ interface ShortcutGroup {
   items: ShortcutEntry[]
 }
 
-const GROUPS: ShortcutGroup[] = [
+export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'Navigation',
     items: [
@@ -82,7 +82,7 @@ const GROUPS: ShortcutGroup[] = [
 export default function ShortcutsPanel() {
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  const groups = GROUPS
+  const groups = SHORTCUT_GROUPS
     .map(g => ({ ...g, items: g.items.filter(i => !q || `${i.label} ${i.keys.join('+')} ${g.title}`.toLowerCase().includes(q)) }))
     .filter(g => g.items.length)
 

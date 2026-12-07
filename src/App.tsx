@@ -107,7 +107,6 @@ export default function App() {
     openInternalPage,
     toggleGhost,
     toggleJS,
-    nuclearWipe,
     zoomIn,
     zoomOut,
     zoomReset,
@@ -299,7 +298,7 @@ export default function App() {
   }, [loadWallpapers])
 
   // Internal dhurta:// pages rendered as React full-page components (no BrowserView)
-  const DHURTA_PAGES = ['dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://update', 'dhurta://privacy'] as const
+  const DHURTA_PAGES = ['dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://update', 'dhurta://privacy', 'dhurta://settings'] as const
   const activeDhurtaPage = activeTab?.url && (DHURTA_PAGES as readonly string[]).includes(activeTab.url)
     ? activeTab.url as typeof DHURTA_PAGES[number]
     : null
@@ -481,6 +480,21 @@ export default function App() {
     return () => el?.removeEventListener('wheel', onWheel)
   }, [zoomStep])
 
+  // Settings is a full page now — anything that still asks for the old
+  // 'settings' side panel (native menu, older shortcuts) is routed to it.
+  useEffect(() => {
+    if (activePanel !== 'settings') return
+    setActivePanel(null)
+    openInternalPage('dhurta://settings')
+  }, [activePanel, setActivePanel, openInternalPage])
+
+  // Internal pages (e.g. Settings → "Security Shield") can ask for a side panel.
+  useEffect(() => {
+    const handler = (e: Event) => setActivePanel((e as CustomEvent<string>).detail as typeof activePanel)
+    window.addEventListener('dhurta:openPanel', handler)
+    return () => window.removeEventListener('dhurta:openPanel', handler)
+  }, [setActivePanel])
+
   // ── Side panel dismissal ────────────────────────────────────────────────────
   // An open panel closes when the user clicks anywhere outside it — in the
   // browser chrome (DOM mousedown) or in the page itself (the page is a native
@@ -599,7 +613,6 @@ export default function App() {
               onToggleGhost={toggleGhost}
               onToggleChakra={toggleChakra}
               onSetPanel={setActivePanel}
-              onNuclearWipe={nuclearWipe}
               onNewTab={() => newTab()}
               onNavigate={url => { if (!panelPinned) setActivePanel(null); openPage(url) }}
               onLock={isElectron ? async () => {
@@ -608,7 +621,6 @@ export default function App() {
               } : undefined}
               hasLock={lockStatus.hasPin}
               onSetupLock={() => setLockStatus({ locked: true, hasPin: false })}
-              mcpRunning={mcpStatus.running}
             />
             </div>
             {activePanel && activePanelWidth > 0 && (
@@ -629,7 +641,6 @@ export default function App() {
                 )}
                 {activePanel === 'interceptor' && <InterceptorPanel activeTabId={activeTabId} />}
                 {activePanel === 'network' && <NetworkPanel activeTabId={activeTabId} />}
-                {activePanel === 'settings' && <SettingsPanel />}
                 {activePanel === 'security' && <SecurityPanel activeTabUrl={activeTab?.url} />}
                 {activePanel === 'downloads' && <DownloadsPanel />}
                 {activePanel === 'extensions' && <ExtensionsPanel />}
@@ -848,6 +859,9 @@ export default function App() {
               )}
               {activeDhurtaPage === 'dhurta://privacy' && (
                 <PrivacyPage />
+              )}
+              {activeDhurtaPage === 'dhurta://settings' && (
+                <SettingsPanel variant="page" />
               )}
             </div>
             {/* BrowserView overlays this area for real pages */}

@@ -656,7 +656,7 @@ function getTabBounds(win: BrowserWindow) {
 
 // Internal dhurta:// pages that render as React components — BrowserView is hidden for these.
 const DHURTA_INTERNAL_PAGES = new Set([
-  'dhurta://newtab', 'dhurta://history', 'dhurta://downloads', 'dhurta://bookmarks', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update',
+  'dhurta://newtab', 'dhurta://history', 'dhurta://downloads', 'dhurta://bookmarks', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update', 'dhurta://settings',
 ])
 
 // Tab title + favicon for each internal page — shared by tab:create (opening a
@@ -671,6 +671,7 @@ const INTERNAL_PAGE_META: Record<string, { title: string; favicon: string }> = {
   'dhurta://bookmarks': { title: 'Bookmarks', favicon: _ico('<path d="M3 2h10v12l-5-3-5 3V2z"/>') },
   'dhurta://omni':      { title: 'Dhurta Omni — Privacy', favicon: _ico('<path d="M8 1.5L2 4v4c0 3 2.5 5.5 6 6.5 3.5-1 6-3.5 6-6.5V4L8 1.5z"/><circle cx="8" cy="7.5" r="1.6" fill="#BEDE91"/>') },
   'dhurta://privacy':   { title: 'Privacy Policy', favicon: _ico('<circle cx="8" cy="8" r="6.5"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11" r="0.6" fill="#EBC084"/>', '#EBC084') },
+  'dhurta://settings':  { title: 'Settings',  favicon: _ico('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M14.5 8h-1.8M3.3 8H1.5M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3M12.6 12.6l-1.3-1.3M4.7 4.7 3.4 3.4"/>', '#85C8BD') },
   'dhurta://update':    { title: 'Updates',   favicon: _ico('<path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/><polyline points="13.5,2 13.5,5 10.5,5"/>', '#85C8BD') },
 }
 
@@ -3688,7 +3689,7 @@ export function registerIpcHandlers() {
       { label: 'Downloads',        click: () => send('panel', { panel: 'downloads' }) },
       { label: 'Data Hub',         click: () => send('panel', { panel: 'data' }) },
       { label: 'Extensions',       click: () => send('panel', { panel: 'extensions' }) },
-      { label: 'Settings',         click: () => send('panel', { panel: 'settings' }) },
+      { label: 'Settings',         click: () => send('navigate', { url: 'dhurta://settings' }) },
       { label: 'Security',         click: () => send('panel', { panel: 'security' }) },
       { label: 'Transparency',     click: () => send('panel', { panel: 'transparency' }) },
       { type: 'separator' },
