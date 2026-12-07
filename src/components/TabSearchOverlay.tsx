@@ -70,8 +70,8 @@ export default function TabSearchOverlay({ tabs, activeTabId, closedTabs, onSwit
     >
       {/* Palette card — fixed to top of chrome, safe from BrowserView */}
       <div
-        className="absolute left-1/2 -translate-x-1/2 top-[74px] w-[480px] max-w-[90vw] bg-[#111] border border-border shadow-2xl"
-        style={{ boxShadow: '0 0 0 1px #BEDE9120, 0 16px 48px rgba(0,0,0,0.8)' }}
+        className="absolute left-1/2 -translate-x-1/2 top-[74px] w-[480px] max-w-[90vw] bg-surface border border-border rounded-xl overflow-hidden shadow-2xl"
+        style={{ boxShadow: '0 16px 48px rgb(0 0 0 / 0.45)' }}
         onClick={e => e.stopPropagation()}
       >
         {/* Search input */}
@@ -85,22 +85,22 @@ export default function TabSearchOverlay({ tabs, activeTabId, closedTabs, onSwit
             onChange={e => { setQuery(e.target.value); setSelected(0) }}
             onKeyDown={handleKey}
             placeholder="Search tabs…"
-            className="flex-1 bg-transparent text-[12px] font-mono text-text outline-none placeholder:text-muted"
+            className="flex-1 bg-transparent text-[13px] text-text outline-none placeholder:text-muted"
           />
-          <span className="text-[10px] font-mono text-muted/50 shrink-0">ESC to close</span>
+          <span className="text-[10px] font-mono text-muted shrink-0">ESC to close</span>
         </div>
 
         {/* Results */}
         <div className="max-h-[320px] overflow-y-auto">
           {results.length === 0 && (
-            <p className="px-4 py-4 text-[11px] font-mono text-muted text-center">No matching tabs</p>
+            <p className="px-4 py-4 text-[12px] text-muted text-center">No matching tabs</p>
           )}
 
           {/* Open tabs section */}
           {matchedTabs.length > 0 && (
             <>
               {(matchedClosed.length > 0 || !query) && (
-                <p className="px-3 pt-2 pb-0.5 text-[10px] font-mono text-muted/50 uppercase tracking-widest">Open Tabs</p>
+                <p className="px-3 pt-2 pb-0.5 text-[10px] font-semibold text-muted uppercase tracking-wider">Open Tabs</p>
               )}
               {matchedTabs.map((tab, i) => {
                 const isSelected = results[selected]?.kind === 'tab' && results[selected].tab.id === tab.id
@@ -111,7 +111,7 @@ export default function TabSearchOverlay({ tabs, activeTabId, closedTabs, onSwit
                     onClick={() => activate({ kind: 'tab', tab })}
                     className={[
                       'flex items-center gap-2.5 px-3 py-2 cursor-pointer transition-colors',
-                      isSelected ? 'bg-saffron/10' : 'hover:bg-white/5',
+                      isSelected ? 'bg-secondary-tint' : 'hover:bg-hover',
                     ].join(' ')}
                   >
                     {tab.favicon ? (
@@ -120,7 +120,7 @@ export default function TabSearchOverlay({ tabs, activeTabId, closedTabs, onSwit
                       <div className="w-3.5 h-3.5 shrink-0 border border-border/50" />
                     )}
                     <div className="flex-1 min-w-0">
-                      <p className={['text-[11px] truncate', isActive ? 'text-saffron' : 'text-text'].join(' ')}>
+                      <p className={['text-[12px] truncate', isActive ? 'text-saffron' : 'text-text'].join(' ')}>
                         {tab.ghost && <span className="mr-1 text-[10px]">👻</span>}
                         {tab.title || 'New Tab'}
                       </p>
@@ -153,7 +153,7 @@ export default function TabSearchOverlay({ tabs, activeTabId, closedTabs, onSwit
           {/* Recently closed section */}
           {matchedClosed.length > 0 && (
             <>
-              <p className="px-3 pt-2 pb-0.5 text-[10px] font-mono text-muted/50 uppercase tracking-widest">
+              <p className="px-3 pt-2 pb-0.5 text-[10px] font-semibold text-muted uppercase tracking-wider">
                 {query ? 'Closed Tabs' : 'Recently Closed'}
               </p>
               {matchedClosed.map((ct, i) => {
@@ -165,7 +165,7 @@ export default function TabSearchOverlay({ tabs, activeTabId, closedTabs, onSwit
                     onClick={() => activate({ kind: 'closed', ct, idx: i })}
                     className={[
                       'flex items-center gap-2.5 px-3 py-2 cursor-pointer transition-colors opacity-70',
-                      isSelected ? 'bg-saffron/10 opacity-100' : 'hover:bg-white/5 hover:opacity-90',
+                      isSelected ? 'bg-secondary-tint opacity-100' : 'hover:bg-hover hover:opacity-90',
                     ].join(' ')}
                   >
                     {ct.favicon ? (
@@ -187,10 +187,10 @@ export default function TabSearchOverlay({ tabs, activeTabId, closedTabs, onSwit
 
         {/* Footer hint */}
         <div className="px-3 py-1.5 border-t border-border/50 flex items-center gap-3">
-          <span className="text-[10px] font-mono text-muted/40">↑↓ navigate</span>
-          <span className="text-[10px] font-mono text-muted/40">Enter to switch</span>
+          <span className="text-[10px] font-mono text-muted">↑↓ navigate</span>
+          <span className="text-[10px] font-mono text-muted">Enter to switch</span>
           <div className="flex-1" />
-          <span className="text-[10px] font-mono text-muted/30">{tabs.length} open · {closedTabs.length} closed</span>
+          <span className="text-[10px] font-mono text-muted/70">{tabs.length} open · {closedTabs.length} closed</span>
         </div>
       </div>
     </div>

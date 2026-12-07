@@ -6,29 +6,32 @@
 <title>No Connection — Dhurta Black</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-html,body{height:100%;background:#080808;color:#888;font-family:'Courier New',monospace;user-select:none;-webkit-user-select:none}
-body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0}
-.logo{font-size:10px;letter-spacing:7px;color:#FF4500;margin-bottom:24px;opacity:.5}
-.err-code{font-size:10px;letter-spacing:2px;color:#1E1E1E;margin-bottom:4px}
-.err-title{font-size:20px;font-weight:bold;color:#aaa;margin-bottom:4px}
-.err-url{font-size:10px;color:#282828;max-width:600px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:20px}
-.retry{background:transparent;border:1px solid #FF4500;color:#FF4500;padding:7px 26px;font-family:monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;cursor:pointer;transition:all .12s;margin-bottom:6px;min-width:140px}
-.retry:hover{background:#FF4500;color:#000}
+html,body{height:100%;background:#0D1015;color:#9BA9BA;font-family:Inter,'Segoe UI',system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:24px}
+.logo{display:flex;align-items:center;gap:8px;font-family:'Space Grotesk',Inter,sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;color:#9BA9BA;margin-bottom:20px}
+.logo::before{content:'';width:8px;height:8px;border-radius:50%;background:#F38E99;box-shadow:0 0 0 3px rgba(243,142,153,.18)}
+.err-code{font-family:'JetBrains Mono',Consolas,monospace;font-size:11px;letter-spacing:.04em;color:#F38E99;background:rgba(243,142,153,.10);border:1px solid rgba(243,142,153,.25);border-radius:999px;padding:3px 10px;margin-bottom:12px}
+.err-title{font-family:'Space Grotesk',Inter,sans-serif;font-size:24px;font-weight:600;color:#E8EDF4;margin-bottom:6px;letter-spacing:-.01em}
+.err-url{font-family:'JetBrains Mono',Consolas,monospace;font-size:11px;color:#9BA9BA;max-width:600px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:20px}
+.retry{background:#BEDE91;border:0;border-radius:8px;color:#0D1015;padding:0 20px;height:34px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:filter .12s;margin-bottom:8px;min-width:140px}
+.retry:hover{filter:brightness(1.08)}
+.retry:focus-visible{outline:2px solid #85C8BD;outline-offset:2px}
 .retry:disabled{opacity:.5;cursor:not-allowed}
-.reconnect-note{font-size:9px;color:#232323;letter-spacing:1px;margin-bottom:22px;height:14px}
-canvas{display:block;cursor:pointer;border:1px solid #111}
-.game-ui{display:flex;align-items:center;justify-content:space-between;margin-top:6px;width:640px}
-.hint{font-size:9px;letter-spacing:1px;color:#222}
+.reconnect-note{font-size:11px;color:#9BA9BA;margin-bottom:20px;height:16px}
+canvas{display:block;cursor:pointer;background:#13171E;border:1px solid #303B49;border-radius:12px;max-width:100%}
+.game-ui{display:flex;align-items:center;justify-content:space-between;margin-top:8px;width:640px;max-width:100%;gap:12px}
+.hint{font-size:11px;color:#9BA9BA}
 .controls{display:flex;align-items:center;gap:8px}
-.diff-btns{display:flex;gap:4px}
-.diff-btn{background:transparent;border:1px solid #1A1A1A;color:#282828;padding:2px 8px;font-family:monospace;font-size:9px;letter-spacing:1px;cursor:pointer;transition:all .1s;text-transform:uppercase}
-.diff-btn:hover,.diff-btn.active{border-color:#8833ff;color:#8833ff}
-.pause-btn{background:transparent;border:1px solid #1A1A1A;color:#282828;padding:2px 8px;font-family:monospace;font-size:9px;letter-spacing:1px;cursor:pointer;transition:all .1s}
-.pause-btn:hover{border-color:#444;color:#555}
+.diff-btns{display:flex;gap:2px;background:#1A2029;border:1px solid #303B49;border-radius:8px;padding:2px}
+.diff-btn{background:transparent;border:0;border-radius:6px;color:#9BA9BA;padding:3px 10px;font-family:inherit;font-size:11px;cursor:pointer;transition:all .1s}
+.diff-btn:hover{color:#E8EDF4}
+.diff-btn.active{background:#243236;color:#85C8BD}
+.pause-btn{background:#1A2029;border:1px solid #303B49;border-radius:8px;color:#9BA9BA;padding:3px 10px;font-family:inherit;font-size:11px;cursor:pointer;transition:all .1s}
+.pause-btn:hover{border-color:#2E3845;color:#E8EDF4;background:#232B36}
 </style>
 </head>
 <body>
-<div class="logo">D H U R T A</div>
+<div class="logo">DHURTA</div>
 <div class="err-code" id="eCode">ERR_INTERNET_DISCONNECTED</div>
 <div class="err-title" id="eTitle">No internet connection</div>
 <div class="err-url" id="eUrl"></div>
@@ -391,31 +394,31 @@ function drawParticles() {
 
 function drawHUD() {
   ctx.save()
-  ctx.font = '10px "Courier New"'; ctx.letterSpacing = '1px'
+  ctx.font = '10px "JetBrains Mono", Consolas, monospace'; ctx.letterSpacing = '1px'
 
   // Level
   const lvl = Math.floor(score/500)+1
-  ctx.fillStyle = '#331155'
+  ctx.fillStyle = '#9BA9BA'
   ctx.fillText('LVL ' + lvl, 10, 18)
 
   // Score
-  ctx.shadowBlur = 6; ctx.shadowColor = '#8833ff'
-  ctx.fillStyle = '#6622aa'
+  ctx.shadowBlur = 6; ctx.shadowColor = '#C0AAF0'
+  ctx.fillStyle = '#C0AAF0'
   ctx.textAlign = 'right'
   ctx.fillText(String(score).padStart(5,'0'), W-10, 18)
 
   // Best
-  ctx.shadowBlur = 0; ctx.fillStyle = '#222'
+  ctx.shadowBlur = 0; ctx.fillStyle = '#9BA9BA'
   ctx.fillText('BEST ' + String(best).padStart(5,'0'), W-10, 32)
   ctx.textAlign = 'left'
 
   // Speed bar
   const barW = 80, barH = 3
   const prog = Math.min((speed - diff.startSpd)/(diff.maxSpd - diff.startSpd), 1)
-  ctx.fillStyle = '#111'; ctx.fillRect(10, H-14, barW, barH)
-  ctx.shadowBlur = 4; ctx.shadowColor = '#8833ff'
-  ctx.fillStyle = '#6622aa'; ctx.fillRect(10, H-14, barW*prog, barH)
-  ctx.shadowBlur = 0; ctx.fillStyle = '#221133'
+  ctx.fillStyle = '#232B36'; ctx.fillRect(10, H-14, barW, barH)
+  ctx.shadowBlur = 4; ctx.shadowColor = '#C0AAF0'
+  ctx.fillStyle = '#C0AAF0'; ctx.fillRect(10, H-14, barW*prog, barH)
+  ctx.shadowBlur = 0; ctx.fillStyle = '#9BA9BA'
   ctx.fillText('SPD', 96, H-11)
 
   ctx.restore()
@@ -423,15 +426,15 @@ function drawHUD() {
 
 function drawPaused() {
   ctx.save()
-  ctx.fillStyle = 'rgba(0,0,0,0.7)'
+  ctx.fillStyle = 'rgba(13,16,21,0.78)'
   ctx.fillRect(0, 0, W, H)
-  ctx.shadowBlur = 20; ctx.shadowColor = '#8833ff'
-  ctx.fillStyle = '#8833ff'
-  ctx.font = 'bold 18px "Courier New"'
+  ctx.shadowBlur = 20; ctx.shadowColor = '#C0AAF0'
+  ctx.fillStyle = '#C0AAF0'
+  ctx.font = 'bold 18px "JetBrains Mono", Consolas, monospace'
   ctx.textAlign = 'center'
   ctx.fillText('PAUSED', W/2, H/2-6)
-  ctx.shadowBlur = 0; ctx.fillStyle = '#444'
-  ctx.font = '9px "Courier New"'
+  ctx.shadowBlur = 0; ctx.fillStyle = '#9BA9BA'
+  ctx.font = '9px "JetBrains Mono", Consolas, monospace'
   ctx.fillText('ESC · P · PAUSE button to resume', W/2, H/2+14)
   ctx.restore()
 }
@@ -439,8 +442,8 @@ function drawPaused() {
 function drawStart() {
   ctx.save()
   ctx.shadowBlur = 16; ctx.shadowColor = '#88ccff'
-  ctx.fillStyle = '#3a7a99'
-  ctx.font = 'bold 14px "Courier New"'
+  ctx.fillStyle = '#85C8BD'
+  ctx.font = 'bold 14px "JetBrains Mono", Consolas, monospace'
   ctx.textAlign = 'center'
   ctx.fillText('PRESS SPACE or CLICK to start', W/2, H/2+4)
   ctx.restore()
@@ -448,15 +451,15 @@ function drawStart() {
 
 function drawDead() {
   ctx.save()
-  ctx.fillStyle = 'rgba(0,0,0,0.6)'
+  ctx.fillStyle = 'rgba(13,16,21,0.7)'
   ctx.fillRect(0, 0, W, H)
-  ctx.shadowBlur = 20; ctx.shadowColor = '#ff44aa'
-  ctx.fillStyle = '#ff44aa'
-  ctx.font = 'bold 16px "Courier New"'
+  ctx.shadowBlur = 20; ctx.shadowColor = '#F38E99'
+  ctx.fillStyle = '#F38E99'
+  ctx.font = 'bold 16px "JetBrains Mono", Consolas, monospace'
   ctx.textAlign = 'center'
   ctx.fillText('SPOOKED!', W/2, H/2-10)
-  ctx.shadowBlur = 0; ctx.fillStyle = '#553333'
-  ctx.font = '9px "Courier New"'
+  ctx.shadowBlur = 0; ctx.fillStyle = '#9BA9BA'
+  ctx.font = '9px "JetBrains Mono", Consolas, monospace'
   ctx.fillText('SPACE · CLICK to haunt again', W/2, H/2+10)
   if (score === best && score > 0) {
     ctx.shadowBlur = 8; ctx.shadowColor = '#ffcc44'

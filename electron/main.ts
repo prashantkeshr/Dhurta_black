@@ -116,7 +116,7 @@ function createWindow() {
     icon: iconPath,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 16 },
-    backgroundColor: '#0A0A0A',
+    backgroundColor: '#0D1015',
     show: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

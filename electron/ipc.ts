@@ -298,7 +298,7 @@ function _createPopup(
     resizable: false,
     skipTaskbar: true,
     alwaysOnTop: true,  // must be above BrowserView native layer on Windows
-    backgroundColor: '#141414',
+    backgroundColor: '#0D1015',
     webPreferences: {
       preload: path.join(__dirname, 'popupPreload.js'),
       contextIsolation: true,
@@ -410,17 +410,17 @@ let popoutView: BrowserView | null = null
 const POPOUT_CHROME_HTML = `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>
 *{margin:0;padding:0;box-sizing:border-box}
-:root{--accent:#FF4500;--bg:#141414;--surface:#1c1c1c;--border:#2a2a2a;--muted:#707070;--text:#d4d4d4}
-html,body{background:var(--bg);font-family:'Segoe UI',system-ui,sans-serif;overflow:hidden;height:36px;color:var(--text);border-radius:12px 12px 0 0}
+:root{--accent:#BEDE91;--bg:#0D1015;--surface:#13171E;--border:#303B49;--muted:#9BA9BA;--text:#E8EDF4}
+html,body{background:var(--bg);font-family:Inter,'Segoe UI',system-ui,sans-serif;overflow:hidden;height:36px;color:var(--text);border-radius:12px 12px 0 0}
 .bar{display:flex;align-items:center;height:36px;background:var(--surface);border-bottom:1px solid var(--border);gap:2px;padding:0 6px;-webkit-app-region:drag;user-select:none;border-radius:12px 12px 0 0}
 .no-drag{-webkit-app-region:no-drag}
 button{-webkit-app-region:no-drag;background:transparent;border:none;color:var(--muted);cursor:pointer;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:7px;font-size:12px;transition:background .12s,color .12s;flex-shrink:0}
 button:hover{color:var(--text);background:rgba(255,255,255,.08)}
 button:disabled{opacity:.3;cursor:default}
 button:disabled:hover{background:none;color:var(--muted)}
-#close:hover{color:#fff;background:#e5342e}
+#close:hover{color:#0D1015;background:#F38E99}
 .badge{font-size:8px;color:var(--accent);border:1px solid var(--accent);padding:1px 5px;border-radius:5px;letter-spacing:.06em;flex-shrink:0;line-height:14px;margin-right:2px}
-.url{flex:1;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;font-family:Consolas,monospace}
+.url{flex:1;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px;font-family:'JetBrains Mono',Consolas,monospace}
 .sep{width:1px;height:16px;background:var(--border);flex-shrink:0;margin:0 2px}
 .active{color:var(--accent)!important}
 </style></head>
@@ -831,18 +831,18 @@ function attachViewEvents(tab: Tab) {
           btn.textContent = '⚡ Install in Dhurta Black'
           btn.style.cssText = [
             'position:fixed','bottom:24px','right:24px','z-index:2147483647',
-            'background:#FF4500','color:#fff','border:none',
+            'background:#BEDE91','color:#0D1015','border:none',
             'padding:11px 20px','font:700 13px/1 system-ui',
             'border-radius:6px','cursor:pointer',
             'box-shadow:0 4px 16px rgba(0,0,0,.45)',
             'transition:background .15s',
           ].join(';')
-          btn.onmouseenter = function() { btn.style.background='#e03d00' }
-          btn.onmouseleave = function() { btn.style.background='#FF4500' }
+          btn.onmouseenter = function() { btn.style.background='#CBE6A6' }
+          btn.onmouseleave = function() { btn.style.background='#BEDE91' }
           btn.onclick = function() {
             if (!window.__dhurta || !window.__dhurta.installExt) {
               btn.textContent = '✕ Bridge not ready — reload page'
-              btn.style.background = '#cc0000'
+              btn.style.background = '#F38E99'
               return
             }
             btn.textContent = 'Installing…'
@@ -851,16 +851,16 @@ function attachViewEvents(tab: Tab) {
             window.__dhurta.installExt('${extId}').then(function(r) {
               if (r && r.error) {
                 btn.textContent = '✕ ' + r.error
-                btn.style.background = '#cc0000'
+                btn.style.background = '#F38E99'
               } else {
                 btn.textContent = '✓ Installed: ' + ((r && r.name) || '${extId}')
-                btn.style.background = '#1a8a3a'
+                btn.style.background = '#80D5AC'
               }
               btn.style.opacity = '1'
               setTimeout(function() { if (btn.parentNode) btn.remove() }, 6000)
             }).catch(function(e) {
               btn.textContent = '✕ ' + String(e)
-              btn.style.background = '#cc0000'
+              btn.style.background = '#F38E99'
               btn.style.opacity = '1'
             })
           }
@@ -927,7 +927,7 @@ function attachViewEvents(tab: Tab) {
                 btn.style.color = '#fff'
               } else {
                 btn.textContent = '✓ Installed in Dhurta Black'
-                btn.style.background = '#1a8a3a'
+                btn.style.background = '#80D5AC'
                 btn.style.color = '#fff'
               }
             }).catch(function(e) {
@@ -971,14 +971,14 @@ function attachViewEvents(tab: Tab) {
           dhBtn.textContent = '⚡ Add to Dhurta Black'
           dhBtn.style.cssText = [
             'display:inline-flex','align-items:center','gap:6px',
-            'background:#FF4500','color:#fff','border:none',
+            'background:#BEDE91','color:#0D1015','border:none',
             'padding:10px 18px','font:700 13px/1 system-ui',
             'border-radius:4px','cursor:pointer','margin-left:8px',
             'box-shadow:0 2px 8px rgba(0,0,0,.3)',
             'transition:background .15s',
           ].join(';')
-          dhBtn.onmouseenter = function() { dhBtn.style.background='#e03d00' }
-          dhBtn.onmouseleave = function() { dhBtn.style.background='#FF4500' }
+          dhBtn.onmouseenter = function() { dhBtn.style.background='#CBE6A6' }
+          dhBtn.onmouseleave = function() { dhBtn.style.background='#BEDE91' }
           dhBtn.onclick = function(e) {
             e.preventDefault()
             e.stopImmediatePropagation()
@@ -1006,7 +1006,7 @@ function attachViewEvents(tab: Tab) {
                 dhBtn.disabled = false
               } else {
                 dhBtn.textContent = '✓ Installed: ' + ((r && r.name) || slug)
-                dhBtn.style.background = '#1a8a3a'
+                dhBtn.style.background = '#80D5AC'
                 dhBtn.style.opacity = '1'
                 setTimeout(function() { if (dhBtn.parentNode) dhBtn.remove() }, 6000)
               }
@@ -1055,10 +1055,10 @@ function attachViewEvents(tab: Tab) {
     wc.loadFile(crashPage, { query: { code: 'CRASH', url: wc.getURL() || '' } }).catch(() => {
       if (wc.isDestroyed()) return
       wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
-        `<html style="background:#0A0A0A;color:#C0C0C0;font-family:monospace;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%">` +
-        `<div style="font-size:13px;letter-spacing:3px;color:#FF4500;margin-bottom:12px">DHURTA</div>` +
+        `<html style="background:#0D1015;color:#E8EDF4;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%">` +
+        `<div style="font-size:12px;font-weight:600;letter-spacing:.18em;color:#9BA9BA;margin-bottom:12px">DHURTA</div>` +
         `<div style="font-size:18px;margin-bottom:8px">Tab crashed — ${details.reason}</div>` +
-        `<button onclick="location.reload()" style="background:transparent;border:1px solid #FF4500;color:#FF4500;padding:8px 24px;font-family:monospace;cursor:pointer">↺ Reload</button>` +
+        `<button onclick="location.reload()" style="background:#BEDE91;border:0;border-radius:8px;color:#0D1015;padding:9px 22px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer">↺ Reload</button>` +
         `</html>`
       )).catch(() => {})
     })
@@ -1086,11 +1086,11 @@ function attachViewEvents(tab: Tab) {
       if (wc.isDestroyed()) return
       const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
       wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
-        `<html style="background:#0A0A0A;color:#C0C0C0;font-family:monospace;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%">` +
-        `<div style="font-size:13px;letter-spacing:3px;color:#FF4500;margin-bottom:12px">DHURTA</div>` +
+        `<html style="background:#0D1015;color:#E8EDF4;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%">` +
+        `<div style="font-size:12px;font-weight:600;letter-spacing:.18em;color:#9BA9BA;margin-bottom:12px">DHURTA</div>` +
         `<div style="font-size:18px;margin-bottom:8px">No internet connection</div>` +
-        `<div style="font-size:10px;color:#444;margin-bottom:20px">${esc(url || '')}</div>` +
-        `<button onclick="history.back()" style="background:transparent;border:1px solid #FF4500;color:#FF4500;padding:8px 24px;font-family:monospace;cursor:pointer">↺ Try Again</button>` +
+        `<div style="font-size:11px;color:#9BA9BA;margin-bottom:20px;font-family:'JetBrains Mono',Consolas,monospace">${esc(url || '')}</div>` +
+        `<button onclick="history.back()" style="background:#BEDE91;border:0;border-radius:8px;color:#0D1015;padding:9px 22px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer">↺ Try Again</button>` +
         `</html>`
       )).catch(() => {})
     })
@@ -1510,7 +1510,7 @@ function openPopoutWindow(url: string) {
     movable: true,
     hasShadow: true,
     roundedCorners: true,
-    backgroundColor: '#141414',
+    backgroundColor: '#0D1015',
     webPreferences: {
       preload: path.join(__dirname, 'popoutPreload.js'),
       contextIsolation: true,
@@ -2458,13 +2458,13 @@ export function registerIpcHandlers() {
       const svgFavicon = (svg: string) =>
         `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
       tab.favicon = isHistory
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#FF4500" stroke-width="1.5"/><path d="M8 4.5v3.5l2.5 1.5" stroke="#FF4500" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>')
+        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#BEDE91" stroke-width="1.5"/><path d="M8 4.5v3.5l2.5 1.5" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>')
         : isDownloads
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><line x1="8" y1="2" x2="8" y2="11" stroke="#FF4500" stroke-width="1.5" stroke-linecap="round"/><polyline points="4.5,7.5 8,11.5 11.5,7.5" stroke="#FF4500" stroke-width="1.5" stroke-linecap="round" fill="none"/><line x1="2" y1="14" x2="14" y2="14" stroke="#FF4500" stroke-width="1.5" stroke-linecap="round"/></svg>')
+        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><line x1="8" y1="2" x2="8" y2="11" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round"/><polyline points="4.5,7.5 8,11.5 11.5,7.5" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round" fill="none"/><line x1="2" y1="14" x2="14" y2="14" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round"/></svg>')
         : isBookmarks
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2h10v12l-5-3-5 3V2z" fill="none" stroke="#FF4500" stroke-width="1.5" stroke-linejoin="round"/></svg>')
+        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2h10v12l-5-3-5 3V2z" fill="none" stroke="#BEDE91" stroke-width="1.5" stroke-linejoin="round"/></svg>')
         : isOmni
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1.5L2 4v4c0 3 2.5 5.5 6 6.5 3.5-1 6-3.5 6-6.5V4L8 1.5z" fill="none" stroke="#FF4500" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="7.5" r="1.6" fill="#FF4500"/></svg>')
+        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1.5L2 4v4c0 3 2.5 5.5 6 6.5 3.5-1 6-3.5 6-6.5V4L8 1.5z" fill="none" stroke="#BEDE91" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="7.5" r="1.6" fill="#BEDE91"/></svg>')
         : isPrivacy
         ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#c9a227" stroke-width="1.5"/><line x1="8" y1="5" x2="8" y2="9" stroke="#c9a227" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11" r="0.8" fill="#c9a227"/></svg>')
         : ''
