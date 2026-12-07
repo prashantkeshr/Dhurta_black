@@ -18,7 +18,7 @@ export function PanelHeader({ title, icon, actions, subtitle }: {
   subtitle?: React.ReactNode
 }) {
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 bg-surface-2 pl-3 pr-11">
+    <div className="flex h-10 shrink-0 items-center gap-2 bg-surface-2 pl-3 pr-[76px]">
       {icon && <span className="flex shrink-0 items-center text-secondary">{icon}</span>}
       <h2 className="min-w-0 flex-1 truncate text-[15px] leading-[21px] text-text">{title}</h2>
       {subtitle && <span className="shrink-0 font-mono text-[11px] text-muted">{subtitle}</span>}

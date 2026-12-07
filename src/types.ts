@@ -314,6 +314,8 @@ export interface DhurtaAPI {
   getAppIconDataUrl(url: string): Promise<string | null>
   closePip(): Promise<void>
   focusMain(): Promise<void>
+  /** Move keyboard focus from the page (BrowserView) back to the browser chrome. */
+  focusChrome(): Promise<void>
   appLockStatus(): Promise<LockStatus>
   appLockSetup(pin: string): Promise<{ recovery: string }>
   appLockUnlock(pin: string): Promise<{ ok: boolean }>
@@ -338,6 +340,8 @@ export interface DhurtaAPI {
   updateContainer(id: number, updates: { name?: string; color?: string; icon?: string }): Promise<boolean>
   deleteContainer(id: number): Promise<boolean>
   assignTabContainer(tabId: number, containerId: number | null): Promise<boolean>
+  /** Wipe a container's cookies, storage and cache (keeps the container). */
+  clearContainerData(id: number): Promise<boolean>
 
   // ── Per-site fingerprint (Phase 5) ──
   getFpOverrides(): Promise<FpOverride[]>

@@ -249,7 +249,7 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
     <div className="flex flex-col h-full w-full bg-surface text-text select-none">
 
       {/* Panel header — 40px, surface, 18px icon, 15px title (close button is drawn by App) */}
-      <div className="h-10 shrink-0 flex items-center gap-2 px-3 pr-11 bg-surface-2">
+      <div className="h-10 shrink-0 flex items-center gap-2 px-3 pr-[76px] bg-surface-2">
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-secondary shrink-0" aria-hidden>
           <rect x="2.5" y="4" width="15" height="12" rx="2" />
           <path d="M8.5 7.5v5l4-2.5z" fill="currentColor" stroke="none" />

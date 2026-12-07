@@ -5,7 +5,12 @@ export interface ClosedTab { url: string; title: string; favicon: string; contai
 
 const api = () => window.dhurta
 
-const INTERNAL_PAGES = ['dhurta://newtab', 'dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy']
+const INTERNAL_PAGES = ['dhurta://newtab', 'dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update']
+
+/** Full-page internal screens that behave like singleton web pages: opening one
+ *  focuses its existing tab or gives it a tab of its own. */
+export const SINGLETON_PAGES = ['dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update']
+const isBlankTabUrl = (url?: string) => !url || url === 'about:blank' || url === 'dhurta://newtab'
 
 // Only the New Tab / home page and the Omni dashboard default to 200% zoom —
 // History/Bookmarks/Downloads stay at the normal 100% default. These pages
@@ -421,6 +426,23 @@ export function useBrowser() {
     await api().loadURL(url)
   }, [activeTabId])
 
+  // Open History / Bookmarks / Downloads / Omni / Privacy / Updates as their own
+  // page: switch to the tab already showing it, reuse a blank New Tab, or open
+  // a fresh tab — never replace the site the user is currently on.
+  const openInternalPage = useCallback(async (url: string) => {
+    const existing = tabsRef.current.find(t => t.url === url)
+    if (existing) {
+      if (existing.id !== activeTabId) await switchTab(existing.id)
+      return
+    }
+    const current = tabsRef.current.find(t => t.id === activeTabId)
+    if (current && isBlankTabUrl(current.url) && !current.ghost) {
+      await navigate(url)
+      return
+    }
+    await newTab(url, false)
+  }, [activeTabId, switchTab, navigate, newTab])
+
   const notifySetting = (key: string, value: string) => {
     api().setSetting(key, value)
     window.dispatchEvent(new CustomEvent('dhurta:settingChanged', { detail: { key, value } }))
@@ -640,6 +662,7 @@ export function useBrowser() {
     closeTab,
     switchTab,
     navigate,
+    openInternalPage,
     toggleGhost,
     toggleJS,
     nuclearWipe,

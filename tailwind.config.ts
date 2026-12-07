@@ -57,6 +57,10 @@ export default {
           from: { opacity: '0', transform: 'translateY(4px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+        'panel-in': {
+          from: { opacity: '0', transform: 'translateX(-8px)' },
+          to: { opacity: '1', transform: 'translateX(0)' },
+        },
         'dl-slide': {
           '0%':   { transform: 'translateX(-100%)' },
           '100%': { transform: 'translateX(400%)' },
@@ -68,6 +72,7 @@ export default {
         'cyan-pulse': 'cyan-pulse 2s ease-in-out infinite',
         'fade-in': 'fade-in 0.15s ease-out',
         'dl-slide': 'dl-slide 1.2s ease-in-out infinite',
+        'panel-in': 'panel-in 0.16s ease-out',
       },
     },
   },

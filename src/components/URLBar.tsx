@@ -223,6 +223,7 @@ export default function URLBar({
       {/* Dhurta Shield — protection state for this tab */}
       <button
         type="button"
+        data-panel-toggle
         onClick={() => onOpenSecurity?.()}
         title={ghost
           ? 'Ghost tab — routed through Tor onion routing'

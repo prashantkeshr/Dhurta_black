@@ -83,7 +83,7 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
       <PanelBody>
         {creating && (
           <form className="flex gap-2 bg-surface-2 p-4" onSubmit={e => { e.preventDefault(); create() }}>
-            <TextInput autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Profile name" aria-label="Profile name" className="flex-1" onKeyDown={e => { if (e.key === 'Escape') setCreating(false) }} />
+            <TextInput autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Profile name" aria-label="Profile name" className="flex-1" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setCreating(false) } }} />
             <Btn type="submit" variant="secondary" disabled={!name.trim()}>Create</Btn>
           </form>
         )}

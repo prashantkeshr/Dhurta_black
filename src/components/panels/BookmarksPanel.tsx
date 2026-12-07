@@ -149,7 +149,7 @@ export default function BookmarksPanel({ onNavigate, currentUrl, currentTitle }:
                       onBlur={() => commitRename(g.id!)}
                       onKeyDown={e => {
                         if (e.key === 'Enter') commitRename(g.id!)
-                        if (e.key === 'Escape') setEditingFolder(null)
+                        if (e.key === 'Escape') { e.preventDefault(); setEditingFolder(null) }
                       }}
                     />
                   </div>

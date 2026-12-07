@@ -9,7 +9,7 @@ const _wrappers = new Map<string, Map<Function, (...args: unknown[]) => void>>()
 
 const VALID_CHANNELS = new Set([
   'tab:updated', 'tab:titleChanged', 'tab:faviconChanged',
-  'tab:loadStart', 'tab:loadStop', 'tab:loadError',
+  'tab:loadStart', 'tab:loadStop', 'tab:loadError', 'view:focused',
   'interceptor:request', 'bridge:incoming', 'tab:openUrl',
   'zoom:level', 'browser:fullscreen',
   'download:start', 'download:update', 'download:done',
@@ -263,6 +263,7 @@ contextBridge.exposeInMainWorld('dhurta', {
   // PiP controls from the main window (tab-bar chip)
   closePip: () => ipcRenderer.invoke('pip:close'),
   focusMain: () => ipcRenderer.invoke('window:focusMain'),
+  focusChrome: () => ipcRenderer.invoke('window:focusChrome'),
 
   // Auto-updater
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
@@ -295,6 +296,7 @@ contextBridge.exposeInMainWorld('dhurta', {
   updateContainer: (id: number, updates: { name?: string; color?: string; icon?: string }) => ipcRenderer.invoke('containers:update', id, updates),
   deleteContainer: (id: number) => ipcRenderer.invoke('containers:delete', id),
   assignTabContainer: (tabId: number, containerId: number | null) => ipcRenderer.invoke('containers:assignTab', tabId, containerId),
+  clearContainerData: (id: number) => ipcRenderer.invoke('containers:clearData', id),
 
   // ── Dhurta Black: Per-site fingerprint overrides ───────────────────────────
   getFpOverrides: () => ipcRenderer.invoke('fp:getOverrides'),

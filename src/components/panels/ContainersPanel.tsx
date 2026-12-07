@@ -51,16 +51,45 @@ export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTa
   const [editId, setEditId] = useState<number | null>(null)
   const [editName, setEditName] = useState('')
   const [confirmDel, setConfirmDel] = useState<number | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
 
   const load = async () => { if (isElectron) try { setContainers(await api().getContainers()) } catch { /* ignore */ } }
   useEffect(() => { load() }, [])
+  // Transient confirmations fade on their own
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 3200)
+    return () => clearTimeout(t)
+  }, [notice])
+  useEffect(() => { setConfirmClear(false) }, [selected])
 
   async function create() {
     const n = name.trim()
-    if (!n) return
-    const c = await api().createContainer(n, color, '●')
-    setCreating(false); setName(''); setColor(TONES[(containers.length + 1) % TONES.length].hex)
-    await load(); if (c?.id) setSelected(c.id)
+    if (!n || busy) return
+    if (containers.some(c => c.name.toLowerCase() === n.toLowerCase())) {
+      setNotice({ tone: 'danger', text: `A container named “${n}” already exists.` })
+      return
+    }
+    setBusy(true)
+    try {
+      const c = await api().createContainer(n, color, '●')
+      setCreating(false); setName(''); setColor(TONES[(containers.length + 1) % TONES.length].hex)
+      await load(); if (c?.id) setSelected(c.id)
+      setNotice({ tone: 'success', text: `“${n}” created — open a tab in it to start an isolated session.` })
+    } catch {
+      setNotice({ tone: 'danger', text: 'Could not create the container.' })
+    } finally { setBusy(false) }
+  }
+  async function clearData(id: number) {
+    setConfirmClear(false); setBusy(true)
+    try {
+      await api().clearContainerData(id)
+      setNotice({ tone: 'success', text: 'Cookies, storage and cache cleared — open tabs reloaded.' })
+    } catch {
+      setNotice({ tone: 'danger', text: 'Could not clear this container’s data.' })
+    } finally { setBusy(false) }
   }
   async function rename(id: number) {
     const n = editName.trim()
@@ -68,12 +97,14 @@ export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTa
     if (n) { await api().updateContainer(id, { name: n }); load() }
   }
   async function remove(id: number) {
-    setConfirmDel(null)
-    // Close the container's tabs first so none keep running on a wiped partition.
-    for (const t of tabsIn(id)) await onCloseTab(t.id)
-    await api().deleteContainer(id)
-    if (selected === id) setSelected(null)
-    load()
+    setConfirmDel(null); setBusy(true)
+    try {
+      // Close the container's tabs first so none keep running on a wiped partition.
+      for (const t of tabsIn(id)) await onCloseTab(t.id)
+      await api().deleteContainer(id)
+      if (selected === id) setSelected(null)
+      await load()
+    } finally { setBusy(false) }
   }
 
   const normalTabs = tabs.filter(t => !t.ghost)
@@ -86,17 +117,23 @@ export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTa
       <PanelHeader
         title="Containers"
         icon={<Icon src="sidebar/container" size={18} />}
-        actions={<IconBtn label="New container" onClick={() => setCreating(true)} active={creating}>⌖</IconBtn>}
+        subtitle={containers.length ? `${containers.length}` : undefined}
       />
 
-      <div className="flex h-9 shrink-0 items-center px-3">
-        <Btn variant="primary" className="h-8 flex-1" onClick={() => setCreating(v => !v)}>{creating ? 'Cancel' : '+ New container'}</Btn>
+      <div className="flex shrink-0 items-center px-3 py-2">
+        <Btn variant={creating ? 'secondary' : 'primary'} className="flex-1" onClick={() => setCreating(v => !v)}>{creating ? 'Cancel' : '+ New container'}</Btn>
       </div>
+
+      {notice && (
+        <p role="status" className={`mx-3 mb-2 rounded-lg px-2.5 py-1.5 text-[11px] leading-4 ${notice.tone === 'success' ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
+          {notice.text}
+        </p>
+      )}
 
       <PanelBody>
         {creating && (
           <form className="flex flex-col gap-3 bg-surface-2 p-4" onSubmit={e => { e.preventDefault(); create() }}>
-            <TextInput autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Container name, e.g. Work" aria-label="Container name" onKeyDown={e => { if (e.key === 'Escape') setCreating(false) }} />
+            <TextInput autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="Container name, e.g. Work" aria-label="Container name" maxLength={40} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setCreating(false) } }} />
             <div className="flex items-center gap-2">
               <span className="flex-1 text-[12px] text-text">Colour</span>
               {TONES.map(t => (
@@ -111,7 +148,7 @@ export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTa
                 />
               ))}
             </div>
-            <Btn type="submit" variant="secondary" disabled={!name.trim()}>Create container</Btn>
+            <Btn type="submit" variant="secondary" disabled={!name.trim() || busy}>{busy ? 'Creating…' : 'Create container'}</Btn>
           </form>
         )}
 
@@ -148,14 +185,15 @@ export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTa
                     onClick={e => e.stopPropagation()}
                     onChange={e => setEditName(e.target.value)}
                     onBlur={() => rename(c.id)}
-                    onKeyDown={e => { if (e.key === 'Enter') rename(c.id); if (e.key === 'Escape') setEditId(null) }}
+                    onKeyDown={e => { if (e.key === 'Enter') rename(c.id); if (e.key === 'Escape') { e.preventDefault(); setEditId(null) } }}
+                    maxLength={40}
                     aria-label="Container name"
                     className="h-6 min-w-0 flex-1 rounded border-[0.5px] border-accent bg-obsidian px-1.5 text-[13px] text-text outline-none"
                   />
                 ) : (
                   <span className="min-w-0 flex-1 truncate text-[13px] leading-[19px] text-text">{c.name}</span>
                 )}
-                <span className="hidden items-center group-hover:flex group-focus-within:flex">
+                <span className={`items-center ${selected === c.id ? 'flex' : 'hidden group-hover:flex group-focus-within:flex'}`}>
                   <IconBtn label={`Open new tab in ${c.name}`} onClick={() => { setSelected(c.id); onNewTab(c.id) }}>+</IconBtn>
                   <IconBtn label="Rename" onClick={() => { setEditId(c.id); setEditName(c.name) }}>✎</IconBtn>
                   <IconBtn label="Delete container" tone="danger" onClick={() => setConfirmDel(c.id)}>×</IconBtn>
@@ -169,11 +207,11 @@ export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTa
                       ? `Close ${tabsIn(c.id).length} tab${tabsIn(c.id).length === 1 ? '' : 's'} and wipe its cookies & storage?`
                       : 'Delete and wipe its cookies & storage?'}
                   </span>
-                  <button type="button" onClick={() => remove(c.id)} className="font-mono text-[11px] text-danger hover:underline">Delete</button>
-                  <button type="button" onClick={() => setConfirmDel(null)} className="font-mono text-[11px] text-muted hover:text-text">Keep</button>
+                  <Btn variant="danger" className="!h-7 !px-2.5" onClick={() => remove(c.id)} disabled={busy}>Delete</Btn>
+                  <Btn variant="ghost" className="!h-7 !px-2.5" onClick={() => setConfirmDel(null)}>Keep</Btn>
                 </div>
               ) : (
-                <span className="text-[11px] leading-[17px] text-muted">Created {ago(c.createdAt).toLowerCase()}</span>
+                <span className="text-[11px] leading-[17px] text-muted">Created {ago(c.createdAt).toLowerCase()} · isolated cookies &amp; storage</span>
               )}
             </div>
             <div className="h-px bg-border" />
@@ -193,20 +231,38 @@ export default function ContainersPanel({ tabs, onSwitchTab, onNewTab, onCloseTa
         {selTabs.length === 0 ? (
           <p className="px-3 pb-2 text-[11px] leading-[16px] text-muted">No open tabs in this container.</p>
         ) : selTabs.map(t => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => onSwitchTab(t.id)}
-            title={t.url}
-            className="flex h-9 w-full items-center gap-2 px-3 text-left hover:bg-surface-2"
-          >
-            <span className={`min-w-0 flex-1 truncate text-[12px] ${t.active ? 'text-accent' : 'text-text'}`}>{t.title || t.url || 'New tab'}</span>
-            <span className="font-mono text-[11px] text-muted">↗</span>
-          </button>
+          <div key={t.id} className="group/tab flex h-9 w-full items-center gap-2 px-3 hover:bg-surface-2">
+            <button
+              type="button"
+              onClick={() => onSwitchTab(t.id)}
+              title={t.url}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent rounded"
+            >
+              {t.favicon
+                ? <img src={t.favicon} alt="" className="h-3.5 w-3.5 shrink-0 rounded-sm" draggable={false} />
+                : <span aria-hidden className="h-3.5 w-3.5 shrink-0 rounded-sm bg-surface-3" />}
+              <span className={`min-w-0 flex-1 truncate text-[12px] ${t.active ? 'text-accent' : 'text-text'}`}>{t.title || t.url || 'New tab'}</span>
+              {t.active && <span className="shrink-0 rounded bg-accent/15 px-1.5 font-mono text-[10px] leading-4 text-accent">active</span>}
+            </button>
+            <IconBtn label="Close tab" tone="danger" className="opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100" onClick={() => onCloseTab(t.id)}>×</IconBtn>
+          </div>
         ))}
-        <div className="flex h-9 items-center gap-2 px-3">
+        <div className="flex min-h-9 flex-wrap items-center gap-2 px-3 py-1.5">
           <span className="min-w-0 flex-1 text-[12px] text-text">Cookies &amp; storage</span>
-          <span className="font-mono text-[11px] text-muted">{sel ? 'isolated' : 'shared'}</span>
+          {!sel ? (
+            <span className="font-mono text-[11px] text-muted">shared</span>
+          ) : confirmClear ? (
+            <>
+              <span className="w-full text-[11px] leading-4 text-danger">Sign out of every site in “{sel.name}” and wipe its storage & cache?</span>
+              <Btn variant="danger" className="!h-7 !px-2.5" onClick={() => clearData(sel.id)} disabled={busy}>Clear data</Btn>
+              <Btn variant="ghost" className="!h-7 !px-2.5" onClick={() => setConfirmClear(false)}>Keep</Btn>
+            </>
+          ) : (
+            <>
+              <span className="font-mono text-[11px] text-muted">isolated</span>
+              <Btn variant="ghost" className="!h-7 !px-2.5" onClick={() => setConfirmClear(true)} disabled={busy}>Clear…</Btn>
+            </>
+          )}
         </div>
       </PanelBody>
     </Panel>

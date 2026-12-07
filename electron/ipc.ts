@@ -656,8 +656,23 @@ function getTabBounds(win: BrowserWindow) {
 
 // Internal dhurta:// pages that render as React components — BrowserView is hidden for these.
 const DHURTA_INTERNAL_PAGES = new Set([
-  'dhurta://newtab', 'dhurta://history', 'dhurta://downloads', 'dhurta://bookmarks', 'dhurta://omni', 'dhurta://privacy',
+  'dhurta://newtab', 'dhurta://history', 'dhurta://downloads', 'dhurta://bookmarks', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update',
 ])
+
+// Tab title + favicon for each internal page — shared by tab:create (opening a
+// page straight into a new tab) and nav:loadURL (navigating an existing tab).
+const _svgFavicon = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+const _ico = (inner: string, color = '#BEDE91') =>
+  _svgFavicon(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`)
+const INTERNAL_PAGE_META: Record<string, { title: string; favicon: string }> = {
+  'dhurta://newtab':    { title: 'New Tab',   favicon: '' },
+  'dhurta://history':   { title: 'History',   favicon: _ico('<circle cx="8" cy="8" r="6.5"/><path d="M8 4.5v3.5l2.5 1.5"/>') },
+  'dhurta://downloads': { title: 'Downloads', favicon: _ico('<line x1="8" y1="2" x2="8" y2="11"/><polyline points="4.5,7.5 8,11.5 11.5,7.5"/><line x1="2" y1="14" x2="14" y2="14"/>') },
+  'dhurta://bookmarks': { title: 'Bookmarks', favicon: _ico('<path d="M3 2h10v12l-5-3-5 3V2z"/>') },
+  'dhurta://omni':      { title: 'Dhurta Omni — Privacy', favicon: _ico('<path d="M8 1.5L2 4v4c0 3 2.5 5.5 6 6.5 3.5-1 6-3.5 6-6.5V4L8 1.5z"/><circle cx="8" cy="7.5" r="1.6" fill="#BEDE91"/>') },
+  'dhurta://privacy':   { title: 'Privacy Policy', favicon: _ico('<circle cx="8" cy="8" r="6.5"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11" r="0.6" fill="#EBC084"/>', '#EBC084') },
+  'dhurta://update':    { title: 'Updates',   favicon: _ico('<path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/><polyline points="13.5,2 13.5,5 10.5,5"/>', '#85C8BD') },
+}
 
 function isNewTabUrl(url: string) {
   return !url || url === 'about:blank' || url === '' || DHURTA_INTERNAL_PAGES.has(url)
@@ -781,6 +796,11 @@ function attachViewEvents(tab: Tab) {
   if (!win) return
 
   const wc = tab.view.webContents
+
+  // Fires when the user clicks into the page. The renderer uses it to close an
+  // unpinned side panel ("click anywhere else to dismiss") — the page lives in
+  // a native BrowserView, so DOM mousedown listeners in the chrome never see it.
+  wc.on('focus', () => { const w = getMainWindow(); if (w) safeSend(w, 'view:focused', tab.id) })
 
   consoleLogs.set(tab.id, [])
   wc.on('console-message', (_e, level, message, line, sourceId) => {
@@ -2093,6 +2113,11 @@ export function registerIpcHandlers() {
   })
 
   // Focus the main browser window — called by PiP "back to browser" button via preload IPC relay
+  ipcMain.handle('window:focusChrome', () => {
+    const win = getMainWindow()
+    if (win && !win.webContents.isFocused()) win.webContents.focus()
+  })
+
   ipcMain.handle('window:focusMain', () => {
     const win = getMainWindow()
     if (!win) return
@@ -2119,12 +2144,13 @@ export function registerIpcHandlers() {
     // Await so the session's proxy (Tor/fast-rail for ghost, VPN/direct otherwise)
     // is fully applied before anything below can navigate — see createBrowserView.
     const { view, ghostRail } = await createBrowserView(ghost, containerId)
+    const internalMeta = url ? INTERNAL_PAGE_META[url] : undefined
     const tab: Tab = {
       id,
       view,
       url: url || 'dhurta://newtab',
-      title: ghost ? 'Ghost Tab' : 'New Tab',
-      favicon: '',
+      title: internalMeta && url !== 'dhurta://newtab' ? internalMeta.title : ghost ? 'Ghost Tab' : 'New Tab',
+      favicon: internalMeta?.favicon ?? '',
       loading: false,
       ghost,
       jsDisabled: false,
@@ -2162,7 +2188,7 @@ export function registerIpcHandlers() {
         path.join(__dirname, 'torConnecting.html'),
         { query: { logPath } }
       ).catch(() => {})
-    } else if (url) {
+    } else if (url && !DHURTA_INTERNAL_PAGES.has(url)) {
       view.webContents.loadURL(url)
     }
     return { id, url: tab.url, title: tab.title, ghost, containerId }
@@ -2502,26 +2528,9 @@ export function registerIpcHandlers() {
     // dhurta:// internal pages render in React — hide BrowserView, don't loadURL.
     if (DHURTA_INTERNAL_PAGES.has(resolved)) {
       tab.url = resolved
-      const isHistory   = resolved === 'dhurta://history'
-      const isDownloads = resolved === 'dhurta://downloads'
-      const isBookmarks = resolved === 'dhurta://bookmarks'
-      const isOmni      = resolved === 'dhurta://omni'
-      const isPrivacy   = resolved === 'dhurta://privacy'
-      tab.title = isHistory ? 'History' : isDownloads ? 'Downloads' : isBookmarks ? 'Bookmarks' : isOmni ? 'Dhurta Omni — Privacy' : isPrivacy ? 'Privacy Policy' : 'New Tab'
-      // SVG favicons for internal pages so tabs show a recognizable icon
-      const svgFavicon = (svg: string) =>
-        `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
-      tab.favicon = isHistory
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#BEDE91" stroke-width="1.5"/><path d="M8 4.5v3.5l2.5 1.5" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>')
-        : isDownloads
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><line x1="8" y1="2" x2="8" y2="11" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round"/><polyline points="4.5,7.5 8,11.5 11.5,7.5" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round" fill="none"/><line x1="2" y1="14" x2="14" y2="14" stroke="#BEDE91" stroke-width="1.5" stroke-linecap="round"/></svg>')
-        : isBookmarks
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2h10v12l-5-3-5 3V2z" fill="none" stroke="#BEDE91" stroke-width="1.5" stroke-linejoin="round"/></svg>')
-        : isOmni
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1.5L2 4v4c0 3 2.5 5.5 6 6.5 3.5-1 6-3.5 6-6.5V4L8 1.5z" fill="none" stroke="#BEDE91" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="7.5" r="1.6" fill="#BEDE91"/></svg>')
-        : isPrivacy
-        ? svgFavicon('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#c9a227" stroke-width="1.5"/><line x1="8" y1="5" x2="8" y2="9" stroke="#c9a227" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11" r="0.8" fill="#c9a227"/></svg>')
-        : ''
+      const meta = INTERNAL_PAGE_META[resolved] ?? INTERNAL_PAGE_META['dhurta://newtab']
+      tab.title = meta.title
+      tab.favicon = meta.favicon
       tab.loading = false
       const win = getMainWindow()
       if (win) for (const [, t] of tabs) win.removeBrowserView(t.view)
@@ -4395,6 +4404,16 @@ export function setupWindowListeners() {
     return dbDeleteContainer(id)
   })
   ipcMain.handle('containers:assignTab', (_e, _tabId: number, _containerId: number | null) => true)
+  // Wipe one container's cookies / storage / cache without deleting it, then
+  // reload its open tabs so they pick up the signed-out state immediately.
+  ipcMain.handle('containers:clearData', async (_e, id: number) => {
+    if (!id) return false
+    await clearContainerData(id)
+    for (const [, t] of tabs) {
+      if (t.containerId === id && !t.view.webContents.isDestroyed() && !isNewTabUrl(t.url)) t.view.webContents.reload()
+    }
+    return true
+  })
 
   // ── Dhurta Black: Per-site fingerprint overrides ─────────────────────────
   ipcMain.handle('fp:getOverrides', () => {

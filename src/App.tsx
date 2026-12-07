@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useBrowser } from './store/useBrowser'
+import { useBrowser, SINGLETON_PAGES } from './store/useBrowser'
 import { useTheme } from './store/useTheme'
 import TitleBar from './components/TitleBar'
 import DevStatusBar from './components/DevStatusBar'
@@ -104,6 +104,7 @@ export default function App() {
     closeTab,
     switchTab,
     navigate,
+    openInternalPage,
     toggleGhost,
     toggleJS,
     nuclearWipe,
@@ -339,12 +340,22 @@ export default function App() {
     [navigate, setUrlInput]
   )
 
+  // History / Bookmarks / Downloads / Omni / Privacy / Updates open as a page of
+  // their own (focus the existing tab, reuse a blank one, or open a new tab).
+  // Everything else navigates the current tab as before. Typing a dhurta:// URL
+  // in the address bar still navigates in place, like any other address.
+  const openPage = useCallback((url: string) => {
+    if (SINGLETON_PAGES.includes(url)) { openInternalPage(url); return }
+    handleNavigate(url)
+  }, [openInternalPage, handleNavigate])
+
   // Custom navigate event fired from panels (e.g. "Open Chrome Web Store" in ExtensionsPanel)
+  // and from native popups / menus (download popup → Downloads, menu → Omni)
   useEffect(() => {
-    const handler = (e: Event) => handleNavigate((e as CustomEvent).detail)
+    const handler = (e: Event) => openPage((e as CustomEvent).detail)
     window.addEventListener('dhurta:navigate', handler)
     return () => window.removeEventListener('dhurta:navigate', handler)
-  }, [handleNavigate])
+  }, [openPage])
 
   const handleOpenFile = useCallback(async () => {
     if (!isElectron) return
@@ -387,11 +398,13 @@ export default function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A field inside a panel that already handled Esc (cancel rename / create) wins.
+      if (e.key === 'Escape' && e.defaultPrevented) return
+      if (e.key === 'Escape' && tabSearchOpen) { e.preventDefault(); setTabSearchOpen(false); return }
+      if (e.key === 'Escape' && activePanel) { e.preventDefault(); setActivePanel(null); return }
       if (!isElectron) return
       if (e.key === 'F11') { e.preventDefault(); window.dhurta.toggleFullscreen() }
       if (e.key === 'F12') { e.preventDefault(); window.dhurta.devToolsToggle('detach') }
-      if (e.key === 'Escape' && tabSearchOpen) { e.preventDefault(); setTabSearchOpen(false) }
-      else if (e.key === 'Escape' && activePanel) { e.preventDefault(); setActivePanel(null) }
       if (e.key === '?' && !e.ctrlKey && !e.altKey) {
         const tag = (e.target as HTMLElement).tagName
         if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
@@ -468,6 +481,44 @@ export default function App() {
     return () => el?.removeEventListener('wheel', onWheel)
   }, [zoomStep])
 
+  // ── Side panel dismissal ────────────────────────────────────────────────────
+  // An open panel closes when the user clicks anywhere outside it — in the
+  // browser chrome (DOM mousedown) or in the page itself (the page is a native
+  // BrowserView, so main reports it via 'view:focused'). Pinning keeps a panel
+  // docked for side-by-side work (Network, Interceptor, AI…).
+  const [panelPinned, setPanelPinned] = useState(() => {
+    try { return localStorage.getItem('dhurta_panel_pinned') === '1' } catch { return false }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('dhurta_panel_pinned', panelPinned ? '1' : '0') } catch { /* storage unavailable */ }
+  }, [panelPinned])
+
+  // Hand keyboard focus to the chrome when a panel opens, so Esc closes it and
+  // the next click into the page re-fires the BrowserView's focus event.
+  useEffect(() => {
+    if (activePanel && isElectron) window.dhurta.focusChrome?.().catch(() => {})
+  }, [activePanel])
+
+  useEffect(() => {
+    if (!activePanel || panelPinned) return
+    const onDown = (e: MouseEvent) => {
+      const el = e.target as Element | null
+      if (!el?.closest) return
+      // The drawer itself, the sidebar rail (its buttons switch/toggle panels),
+      // and anything a panel portals out (menus, dialogs) don't count as "outside".
+      if (el.closest('[data-panel-drawer], [data-sidebar-rail], [data-panel-toggle], [data-panel-portal]')) return
+      setActivePanel(null)
+    }
+    document.addEventListener('mousedown', onDown, true)
+    if (!isElectron) return () => document.removeEventListener('mousedown', onDown, true)
+    const onPageFocus = () => setActivePanel(null)
+    window.dhurta.on('view:focused', onPageFocus as never)
+    return () => {
+      document.removeEventListener('mousedown', onDown, true)
+      window.dhurta.off('view:focused', onPageFocus as never)
+    }
+  }, [activePanel, panelPinned, setActivePanel])
+
   // Tell main process the actual clamped panel width so it repositions BrowserView correctly
   useEffect(() => {
     if (!isElectron) return
@@ -535,6 +586,7 @@ export default function App() {
         {/* Sidebar + panel drawer — hidden during video fullscreen */}
         {!isVideoFullscreen && (
           <>
+            <div data-sidebar-rail className="contents">
             <Sidebar
               ghostMode={ghostMode}
               torActive={torActive}
@@ -549,7 +601,7 @@ export default function App() {
               onSetPanel={setActivePanel}
               onNuclearWipe={nuclearWipe}
               onNewTab={() => newTab()}
-              onNavigate={handleNavigate}
+              onNavigate={url => { if (!panelPinned) setActivePanel(null); openPage(url) }}
               onLock={isElectron ? async () => {
                 await window.dhurta.appLockLock()
                 setLockStatus({ locked: true, hasPin: true })
@@ -558,9 +610,13 @@ export default function App() {
               onSetupLock={() => setLockStatus({ locked: true, hasPin: false })}
               mcpRunning={mcpStatus.running}
             />
+            </div>
             {activePanel && activePanelWidth > 0 && (
               <div
-                className="relative flex shrink-0 h-full bg-surface border-r border-border z-40 overflow-hidden transition-[width] duration-200 ease-out"
+                data-panel-drawer
+                role="complementary"
+                aria-label="Side panel"
+                className="relative flex shrink-0 h-full bg-surface border-r border-border z-40 overflow-hidden transition-[width] duration-200 ease-out motion-safe:animate-panel-in"
                 style={{ width: activePanelWidth }}
               >
                 {activePanel === 'history' && <HistoryPanel onNavigate={handleNavigate} closedTabs={closedTabs} onReopenTab={reopenTab} />}
@@ -607,13 +663,31 @@ export default function App() {
                     onNavigate={handleNavigate}
                   />
                 )}
-                {/* Close button — visible on hover, always clickable */}
-                <button
-                  onClick={() => setActivePanel(null)}
-                  title="Close panel (Esc)"
-                  aria-label="Close panel"
-                  className="absolute top-1.5 right-2 z-50 w-7 h-7 flex items-center justify-center rounded-md text-muted text-[20px] leading-none hover:text-text hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors duration-[120ms]"
-                >×</button>
+                {/* Pin + close — top-right of the panel header (PanelHeader reserves the space) */}
+                <div className="absolute top-1.5 right-2 z-50 flex items-center gap-0.5">
+                  <button
+                    onClick={() => setPanelPinned(p => !p)}
+                    title={panelPinned ? 'Unpin — close when clicking outside' : 'Pin — keep open while using the page'}
+                    aria-label={panelPinned ? 'Unpin panel' : 'Pin panel'}
+                    aria-pressed={panelPinned}
+                    className={[
+                      'w-7 h-7 flex items-center justify-center rounded-md transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+                      panelPinned ? 'text-secondary bg-secondary-tint' : 'text-muted hover:text-text hover:bg-surface-3',
+                    ].join(' ')}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill={panelPinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+                      <path d="M10.5 1.8 14.2 5.5l-2.1.7-2.6 2.6.3 3.1-1.3 1.3-2.4-2.4L3 14l-1-1 3.2-3.1-2.4-2.4 1.3-1.3 3.1.3 2.6-2.6z" />
+                    </svg>
+                  </button>
+                  <button
+                    onClick={() => setActivePanel(null)}
+                    title="Close panel (Esc)"
+                    aria-label="Close panel"
+                    className="w-7 h-7 flex items-center justify-center rounded-md text-muted hover:text-text hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors duration-[120ms]"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" /></svg>
+                  </button>
+                </div>
               </div>
             )}
           </>
@@ -664,7 +738,7 @@ export default function App() {
                 onOpenFile={handleOpenFile}
                 onOpenExtensions={() => setActivePanel(activePanel === 'extensions' ? null : 'extensions')}
                 downloads={downloads}
-                onOpenDownloads={() => handleNavigate('dhurta://downloads')}
+                onOpenDownloads={() => openInternalPage('dhurta://downloads')}
                 theme={theme}
                 onThemeToggle={toggleTheme}
                 warmthLevel={warmthLevel}
@@ -717,7 +791,7 @@ export default function App() {
 
           {/* Auto-update notification — shown when a new version is downloading or ready */}
           {!isVideoFullscreen && (
-            <UpdateBanner onOpenUpdatePage={() => handleNavigate('dhurta://update')} />
+            <UpdateBanner onOpenUpdatePage={() => openInternalPage('dhurta://update')} />
           )}
 
           {/* Ghost Mode Tor bootstrap progress — stays up until Tor is fully ready */}
@@ -751,7 +825,7 @@ export default function App() {
             <div style={{ zoom: zoomLevel, height: '100%' }}>
               {isNewTab && !isVideoFullscreen && (
                 <NewTabPage
-                  onNavigate={handleNavigate}
+                  onNavigate={openPage}
                   ghost={activeTab?.ghost ?? ghostMode}
                   wallpapers={wallpapers}
                   browserTheme={theme}
