@@ -14,16 +14,16 @@ interface Props {
   label?: string
   // Two-marker form: your real, unmasked location vs. what a site currently
   // sees (VPN exit / Tor exit). Colors are fixed so the legend stays accurate
-  // regardless of which mode is active: real is always magenta, masked/seen
-  // is always cyan-green.
+  // regardless of which mode is active: real is always red (danger), masked/seen
+  // is always green (success).
   real?: Marker
   masked?: Marker
   width?: number
   height?: number
 }
 
-const REAL_COLOR = '#ff2bd6'
-const MASKED_COLOR = '#39ff14'
+const REAL_COLOR = '#F38E99'
+const MASKED_COLOR = '#80D5AC'
 
 // Approximate country/region silhouettes as OVERLAPPING ellipses in lon/lat
 // space — no bundled map tiles/GeoJSON (stays fully offline). Regions overlap
@@ -144,12 +144,12 @@ export default function OmniWorldMap({ lat, lon, label, real, masked, width = 46
       ctx!.lineWidth = 1
       for (let x = 0; x <= width; x += width / 12) {
         const isPrimeMeridian = Math.abs(x - width / 2) < 1
-        ctx!.strokeStyle = isPrimeMeridian ? 'rgba(0,255,242,0.16)' : 'rgba(0,255,242,0.06)'
+        ctx!.strokeStyle = isPrimeMeridian ? 'rgba(133,200,189,0.16)' : 'rgba(133,200,189,0.06)'
         ctx!.beginPath(); ctx!.moveTo(x, 0); ctx!.lineTo(x, height); ctx!.stroke()
       }
       for (let y = 0; y <= height; y += height / 6) {
         const isEquator = Math.abs(y - height / 2) < 1
-        ctx!.strokeStyle = isEquator ? 'rgba(0,255,242,0.18)' : 'rgba(0,255,242,0.06)'
+        ctx!.strokeStyle = isEquator ? 'rgba(133,200,189,0.18)' : 'rgba(133,200,189,0.06)'
         ctx!.beginPath(); ctx!.moveTo(0, y); ctx!.lineTo(width, y); ctx!.stroke()
       }
 
@@ -161,13 +161,13 @@ export default function OmniWorldMap({ lat, lon, label, real, masked, width = 46
         const p = project(m.cx, m.cy)
         ctx!.beginPath()
         ctx!.ellipse(p.x, p.y, m.rx * lonScale, m.ry * latScale, 0, 0, Math.PI * 2)
-        ctx!.fillStyle = 'rgba(0,255,242,0.09)'
+        ctx!.fillStyle = 'rgba(133,200,189,0.09)'
         ctx!.fill()
       }
 
       // Landmass dots (texture on top of the silhouette fill) — dense/large
       // enough to merge into a solid-looking coastline rather than scattered points.
-      ctx!.fillStyle = 'rgba(0,255,242,0.65)'
+      ctx!.fillStyle = 'rgba(133,200,189,0.65)'
       for (const d of dots) {
         ctx!.beginPath()
         ctx!.arc(d.x, d.y, 1.6, 0, Math.PI * 2)
@@ -178,7 +178,7 @@ export default function OmniWorldMap({ lat, lon, label, real, masked, width = 46
       // hold readable text, so the map doesn't turn into label soup at small sizes.
       ctx!.font = '9px Consolas, monospace'
       ctx!.textAlign = 'center'
-      ctx!.fillStyle = 'rgba(210,255,252,0.75)'
+      ctx!.fillStyle = 'rgba(232,237,244,0.75)'
       for (const m of LANDMASSES) {
         if (!m.name) continue
         const rxPx = m.rx * lonScale

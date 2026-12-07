@@ -60,19 +60,19 @@ export default function OmniGlobe({ lat, lon, label, size = 300 }: Props) {
 
       // Outer glow ring (atmosphere)
       const grad = ctx!.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.35)
-      grad.addColorStop(0, 'rgba(0,255,242,0.28)')
-      grad.addColorStop(1, 'rgba(0,255,242,0)')
+      grad.addColorStop(0, 'rgba(133,200,189,0.28)')
+      grad.addColorStop(1, 'rgba(133,200,189,0)')
       ctx!.fillStyle = grad
       ctx!.beginPath()
       ctx!.arc(cx, cy, R * 1.35, 0, Math.PI * 2)
       ctx!.fill()
 
       // Sphere base fill (very dark, subtle)
-      ctx!.fillStyle = 'rgba(10,16,20,0.65)'
+      ctx!.fillStyle = 'rgba(19,23,30,0.65)'
       ctx!.beginPath()
       ctx!.arc(cx, cy, R, 0, Math.PI * 2)
       ctx!.fill()
-      ctx!.strokeStyle = 'rgba(0,255,242,0.35)'
+      ctx!.strokeStyle = 'rgba(133,200,189,0.35)'
       ctx!.lineWidth = 1
       ctx!.stroke()
 
@@ -87,7 +87,7 @@ export default function OmniGlobe({ lat, lon, label, size = 300 }: Props) {
           const sy = cy - r.y
           const alpha = r.z > 0 ? 0.55 : 0.08
           if (!started) { ctx!.moveTo(sx, sy); started = true } else { ctx!.lineTo(sx, sy) }
-          ctx!.strokeStyle = `rgba(0,255,242,${alpha})`
+          ctx!.strokeStyle = `rgba(133,200,189,${alpha})`
         }
         ctx!.stroke()
       }
@@ -103,7 +103,7 @@ export default function OmniGlobe({ lat, lon, label, size = 300 }: Props) {
           const sy = cy - r.y
           const alpha = r.z > 0 ? 0.4 : 0.06
           if (!started) { ctx!.moveTo(sx, sy); started = true } else { ctx!.lineTo(sx, sy) }
-          ctx!.strokeStyle = `rgba(157,0,255,${alpha})`
+          ctx!.strokeStyle = `rgba(192,170,240,${alpha})`
         }
         ctx!.stroke()
       }
@@ -123,15 +123,15 @@ export default function OmniGlobe({ lat, lon, label, size = 300 }: Props) {
           // Outer pulse ring
           ctx!.beginPath()
           ctx!.arc(sx, sy, pulseR + 6, 0, Math.PI * 2)
-          ctx!.strokeStyle = `rgba(255,43,214,${0.5 * opacity})`
+          ctx!.strokeStyle = `rgba(243,142,153,${0.5 * opacity})`
           ctx!.lineWidth = 1.5
           ctx!.stroke()
 
           // Core dot
           ctx!.beginPath()
           ctx!.arc(sx, sy, pulseR, 0, Math.PI * 2)
-          ctx!.fillStyle = `rgba(255,43,214,${opacity})`
-          ctx!.shadowColor = 'rgba(255,43,214,0.9)'
+          ctx!.fillStyle = `rgba(243,142,153,${opacity})`
+          ctx!.shadowColor = 'rgba(243,142,153,0.9)'
           ctx!.shadowBlur = 12
           ctx!.fill()
           ctx!.shadowBlur = 0
