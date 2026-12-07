@@ -595,7 +595,7 @@ export default function App() {
                   />
                 )}
                 {/* ── Dhurta Black developer panels ── */}
-                {activePanel === 'containers' && <ContainersPanel tabs={tabs} onSwitchTab={switchTab} />}
+                {activePanel === 'containers' && <ContainersPanel tabs={tabs} onSwitchTab={switchTab} onNewTab={id => newTab(undefined, false, id)} onCloseTab={closeTab} />}
                 {activePanel === 'proxy' && <ProxyMatrixPanel />}
                 {activePanel === 'sandbox' && <CodeSandboxPanel activeTabId={activeTabId} />}
                 {activePanel === 'animation' && <AnimationPanel activeTabId={activeTabId} />}

@@ -30,7 +30,7 @@ import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
 import {
   dbGetContainers, dbCreateContainer, dbUpdateContainer, dbDeleteContainer,
-  clearContainerData,
+  clearContainerData, partitionForContainer, touchContainerSession,
 } from './containers'
 import { startMcpServer, stopMcpServer, getMcpStatus } from './mcp-server'
 import { getProfiles, createProfile, deleteProfile, switchProfile } from './profiles'
@@ -82,11 +82,56 @@ async function _loadExtIntoSessions(extPath: string): Promise<Electron.Extension
   try {
     const ext = await session.defaultSession.loadExtension(extPath, { allowFileAccess: true })
     try { await session.fromPartition('persist:default').loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
+    for (const sess of _containerSessions.values()) {
+      try { await sess.loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
+    }
     return ext
   } catch (e) {
     console.warn('[Extensions] load failed:', extPath, String(e))
     return null
   }
+}
+
+// Unload an extension from every browsing session it was loaded into.
+async function _removeExtFromSessions(id: string): Promise<void> {
+  try { await session.defaultSession.removeExtension(id) } catch (_) {}
+  try { await session.fromPartition('persist:default').removeExtension(id) } catch (_) {}
+  for (const sess of _containerSessions.values()) {
+    try { await sess.removeExtension(id) } catch (_) {}
+  }
+}
+
+// ── Container sessions ───────────────────────────────────────────────────────
+// Each storage container is its own persist:container_<id> partition. Electron
+// creates partitions lazily, so the one-time wiring persist:default gets at
+// startup (permission baseline, download tracking, media sniffing, extensions)
+// has to be applied the first time a tab opens in a container. Per-tab wiring
+// (hardenNormalSession, interceptor, WebRTC policy) runs in createBrowserView /
+// attachViewEvents for every tab regardless of partition.
+const _containerSessions = new Map<number, Electron.Session>()
+
+async function wireContainerSession(containerId: number): Promise<Electron.Session> {
+  const existing = _containerSessions.get(containerId)
+  if (existing) return existing
+  const sess = touchContainerSession(containerId)
+  _containerSessions.set(containerId, sess)
+  attachDownloadSession(sess)
+  _attachMediaSniffSession(sess)
+  // Mirror whatever extensions are live in the shared session.
+  for (const ext of session.fromPartition('persist:default').getAllExtensions()) {
+    try { await sess.loadExtension(ext.path, { allowFileAccess: true }) } catch (_) {}
+  }
+  return sess
+}
+
+// A containerId from the renderer (or a restored session) only counts if the
+// container still exists — otherwise the tab falls back to the shared session.
+function resolveContainerId(containerId: unknown): number | null {
+  if (typeof containerId !== 'number' || !Number.isInteger(containerId) || containerId <= 0) return null
+  try {
+    const row = getDb().prepare('SELECT id FROM containers WHERE id = ?').get(containerId)
+    return row ? containerId : null
+  } catch { return null }
 }
 
 // Called once at startup — reloads all previously installed extensions.
@@ -526,6 +571,9 @@ interface Tab {
   groupId: number | null
   readerMode: boolean
   requests: RequestEntry[]
+  // Storage container this tab lives in (null = shared persist:default session).
+  // Fixed for the tab's lifetime: a BrowserView's session can't be swapped.
+  containerId: number | null
 }
 
 interface TabGroup {
@@ -655,12 +703,15 @@ interface CreatedView {
   ghostRail?: 'tor' | 'proxy' | 'pending'
 }
 
-async function createBrowserView(ghost: boolean): Promise<CreatedView> {
+async function createBrowserView(ghost: boolean, containerId: number | null = null): Promise<CreatedView> {
   // Ghost = isolated in-memory session (nothing persists to disk), routed through
   // the bundled Tor binary so traffic — including DNS, via SOCKS5 remote resolution —
   // exits via the Tor network instead of the real ISP connection.
-  const partition = ghost ? `memory:ghost-${Date.now()}` : 'persist:default'
+  // Otherwise the tab lives in its storage container's partition (persist:default
+  // when containerId is null). Ghost always wins over a container.
+  const partition = ghost ? `memory:ghost-${Date.now()}` : partitionForContainer(containerId)
   const sess = session.fromPartition(partition)
+  if (!ghost && containerId) await wireContainerSession(containerId)
 
   const antiFP = ghost || getSecurityFlag('security_antiFingerprint')
   const blockWebRTC = ghost || getSecurityFlag('security_blockWebRTC')
@@ -1133,7 +1184,7 @@ function attachViewEvents(tab: Tab) {
     // target="_blank" link (anything not matching the small-popup-size check
     // above) silently created a NORMAL tab with the real IP/connection, which
     // is a real anonymity leak, not just a UX quirk.
-    safeSend(win, 'tab:openUrl', { url, ghost: tab.ghost })
+    safeSend(win, 'tab:openUrl', { url, ghost: tab.ghost, containerId: tab.containerId })
     return { action: 'deny' }
   })
 
@@ -1153,7 +1204,7 @@ function attachViewEvents(tab: Tab) {
         items.push({ type: 'separator' })
       }
       if (params.linkURL) {
-        items.push({ label: 'Open Link in New Tab', click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: params.linkURL, ghost: tab.ghost }) })
+        items.push({ label: 'Open Link in New Tab', click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: params.linkURL, ghost: tab.ghost, containerId: tab.containerId }) })
         items.push({ label: 'Copy Link Address',    click: () => clipboard.writeText(params.linkURL) })
         items.push({ type: 'separator' })
       }
@@ -1358,14 +1409,14 @@ function attachViewEvents(tab: Tab) {
 
     // Link actions
     if (params.linkURL) {
-      items.push({ label: 'Open Link in New Tab', click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: params.linkURL, ghost: tab.ghost }) })
+      items.push({ label: 'Open Link in New Tab', click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: params.linkURL, ghost: tab.ghost, containerId: tab.containerId }) })
       items.push({ label: 'Copy Link Address',    click: () => clipboard.writeText(params.linkURL) })
       items.push({ type: 'separator' })
     }
 
     // Image actions
     if (params.mediaType === 'image' && params.srcURL) {
-      items.push({ label: 'Open Image in New Tab', click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: params.srcURL, ghost: tab.ghost }) })
+      items.push({ label: 'Open Image in New Tab', click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: params.srcURL, ghost: tab.ghost, containerId: tab.containerId }) })
       items.push({ label: 'Copy Image Address',    click: () => clipboard.writeText(params.srcURL) })
       items.push({ label: 'Save Image As…',        click: () => wc.downloadURL(params.srcURL) })
       items.push({ type: 'separator' })
@@ -1378,7 +1429,7 @@ function attachViewEvents(tab: Tab) {
         label: `Search for "${params.selectionText.slice(0, 30)}${params.selectionText.length > 30 ? '…' : ''}"`,
         click: () => {
           const url = getSearchUrl(params.selectionText)
-          safeSend(win, 'context-menu:action', { action: 'openInNewTab', url, ghost: tab.ghost })
+          safeSend(win, 'context-menu:action', { action: 'openInNewTab', url, ghost: tab.ghost, containerId: tab.containerId })
         },
       })
       items.push({ type: 'separator' })
@@ -1402,7 +1453,7 @@ function attachViewEvents(tab: Tab) {
       ).catch(() => {}),
     })
     items.push({ label: 'Print…',           click: () => wc.print() })
-    items.push({ label: 'View Page Source',  click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: 'view-source:' + wc.getURL(), ghost: tab.ghost }) })
+    items.push({ label: 'View Page Source',  click: () => safeSend(win, 'context-menu:action', { action: 'openInNewTab', url: 'view-source:' + wc.getURL(), ghost: tab.ghost, containerId: tab.containerId }) })
     items.push({ type: 'separator' })
     items.push({ label: 'Inspect Element',   click: () => wc.inspectElement(params.x, params.y) })
     items.push({ type: 'separator' })
@@ -1792,7 +1843,7 @@ export function saveSession() {
   try {
     const tabsToSave = [...tabs.values()]
       .filter((t) => !t.ghost && !isNewTabUrl(t.url))
-      .map((t) => ({ url: t.url, title: t.title }))
+      .map((t) => ({ url: t.url, title: t.title, containerId: t.containerId }))
     getDb()
       .prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
       .run('sessionTabs', JSON.stringify(tabsToSave))
@@ -2062,11 +2113,12 @@ export function registerIpcHandlers() {
   })
 
   // Tab management
-  ipcMain.handle('tab:create', async (_e, url?: string, ghost = false) => {
+  ipcMain.handle('tab:create', async (_e, url?: string, ghost = false, rawContainerId?: number | null) => {
     const id = tabIdCounter++
+    const containerId = ghost ? null : resolveContainerId(rawContainerId)
     // Await so the session's proxy (Tor/fast-rail for ghost, VPN/direct otherwise)
     // is fully applied before anything below can navigate — see createBrowserView.
-    const { view, ghostRail } = await createBrowserView(ghost)
+    const { view, ghostRail } = await createBrowserView(ghost, containerId)
     const tab: Tab = {
       id,
       view,
@@ -2082,6 +2134,7 @@ export function registerIpcHandlers() {
       groupId: null,
       readerMode: false,
       requests: [],
+      containerId,
     }
     tabs.set(id, tab)
     attachViewEvents(tab)
@@ -2112,7 +2165,7 @@ export function registerIpcHandlers() {
     } else if (url) {
       view.webContents.loadURL(url)
     }
-    return { id, url: tab.url, title: tab.title, ghost }
+    return { id, url: tab.url, title: tab.title, ghost, containerId }
   })
 
   ipcMain.handle('tab:close', async (_e, id: number) => {
@@ -2168,6 +2221,7 @@ export function registerIpcHandlers() {
       playing: t.playing,
       groupId: t.groupId,
       readerMode: t.readerMode,
+      containerId: t.containerId,
       active: t.id === activeTabId,
     }))
   })
@@ -2886,7 +2940,7 @@ export function registerIpcHandlers() {
     // would fire that first request through an unconfigured (direct) session,
     // leaking the real IP/DNS for exactly the site the user was trying to
     // browse anonymously.
-    const { view } = await createBrowserView(tab.ghost)
+    const { view } = await createBrowserView(tab.ghost, tab.containerId)
     const newTab: Tab = {
       id, view,
       url: tab.url,
@@ -2901,12 +2955,17 @@ export function registerIpcHandlers() {
       groupId: null,
       readerMode: false,
       requests: [],
+      containerId: tab.containerId,
     }
     tabs.set(id, newTab)
+    if (tab.ghost) {
+      attachDownloadSession(view.webContents.session)
+      _attachMediaSniffSession(view.webContents.session)
+    }
     attachViewEvents(newTab)
     showTab(id)
     if (tab.url && !isNewTabUrl(tab.url)) view.webContents.loadURL(tab.url)
-    return { id, url: newTab.url, title: newTab.title, ghost: newTab.ghost }
+    return { id, url: newTab.url, title: newTab.title, ghost: newTab.ghost, containerId: newTab.containerId }
   })
 
   // Print / Save as PDF
@@ -3087,8 +3146,7 @@ export function registerIpcHandlers() {
   ipcMain.handle('extensions:remove', async (_e, id: string) => {
     try {
       // Remove from both sessions
-      try { await session.defaultSession.removeExtension(id) } catch (_) {}
-      try { await session.fromPartition('persist:default').removeExtension(id) } catch (_) {}
+      await _removeExtFromSessions(id)
 
       // Remove from registry and delete extracted files (not unpacked user dirs)
       const dirToDelete = removeFromExtRegistry(id)
@@ -3118,8 +3176,7 @@ export function registerIpcHandlers() {
     const wasEnabled = entry.enabled !== false
     if (wasEnabled) {
       // Disable: unload from sessions but keep registry entry
-      try { await session.defaultSession.removeExtension(id) } catch (_) {}
-      try { await session.fromPartition('persist:default').removeExtension(id) } catch (_) {}
+      await _removeExtFromSessions(id)
       writeExtRegistry(reg.map(e => e.id === id ? { ...e, enabled: false } : e))
       return { enabled: false }
     } else {
@@ -3662,7 +3719,7 @@ export function registerIpcHandlers() {
         } catch (_) {}
       }},
       { label: 'Copy URL',          click: () => { const tab = tabs.get(activeTabId); if (tab) clipboard.writeText(tab.url) }},
-      { label: 'View Source',        click: () => { const tab = tabs.get(activeTabId); if (tab) send('openInNewTab', { url: 'view-source:' + tab.url, ghost: tab.ghost }) }},
+      { label: 'View Source',        click: () => { const tab = tabs.get(activeTabId); if (tab) send('openInNewTab', { url: 'view-source:' + tab.url, ghost: tab.ghost, containerId: tab.containerId }) }},
       { label: 'Print…',            accelerator: 'CmdOrCtrl+P', click: () => { tabs.get(activeTabId)?.view.webContents.print() }},
       { label: 'Save as PDF…',      click: async () => {
         const tab = tabs.get(activeTabId)
@@ -4334,6 +4391,7 @@ export function setupWindowListeners() {
   ipcMain.handle('containers:update', (_e, id: number, updates: { name?: string; color?: string; icon?: string }) => dbUpdateContainer(id, updates))
   ipcMain.handle('containers:delete', (_e, id: number) => {
     clearContainerData(id).catch(() => {})
+    _containerSessions.delete(id)
     return dbDeleteContainer(id)
   })
   ipcMain.handle('containers:assignTab', (_e, _tabId: number, _containerId: number | null) => true)

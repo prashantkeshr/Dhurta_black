@@ -45,7 +45,7 @@ contextBridge.exposeInMainWorld('dhurta', {
   stop: (id: number) => ipcRenderer.invoke('nav:stop', id),
 
   // Tabs
-  createTab: (url?: string, ghost?: boolean) => ipcRenderer.invoke('tab:create', url, ghost),
+  createTab: (url?: string, ghost?: boolean, containerId?: number | null) => ipcRenderer.invoke('tab:create', url, ghost, containerId),
   closeTab: (id: number) => ipcRenderer.invoke('tab:close', id),
   switchTab: (id: number) => ipcRenderer.invoke('tab:switch', id),
   getTabs: () => ipcRenderer.invoke('tab:getAll'),

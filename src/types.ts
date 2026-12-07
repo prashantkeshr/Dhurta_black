@@ -175,7 +175,7 @@ export interface DhurtaAPI {
   goForward(id: number): Promise<void>
   reload(id: number): Promise<void>
   stop(id: number): Promise<void>
-  createTab(url?: string, ghost?: boolean): Promise<Tab>
+  createTab(url?: string, ghost?: boolean, containerId?: number | null): Promise<Tab>
   closeTab(id: number): Promise<void>
   switchTab(id: number): Promise<void>
   getTabs(): Promise<Tab[]>
