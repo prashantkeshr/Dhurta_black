@@ -387,6 +387,25 @@ export interface DhurtaAPI {
   switchProfile(id: string): Promise<void>
   deleteProfile(id: string): Promise<boolean>
   burnSession(): Promise<void>
+
+  // ── New Tab backgrounds (senses.dhurta.org) ──
+  sensesList(q: { kind: SensesKind; tag?: string; page?: number }): Promise<{ items: SensesItem[]; page: number; stale?: boolean; error?: string }>
+  sensesClearCache(): Promise<boolean>
+}
+
+export type SensesKind = 'image' | 'video'
+export interface SensesItem {
+  id: string
+  kind: SensesKind
+  title: string
+  thumb: string
+  src: string
+  hiSrc: string
+  width: number
+  height: number
+  duration?: number
+  author?: string
+  creditUrl: string
 }
 
 declare global {

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import type { Bookmark } from '../types'
+import type { Bookmark, SensesItem } from '../types'
 import SmartFavicon from './SmartFavicon'
+import SensesBackdrop from './SensesBackdrop'
+import { useNtpSettings } from '../hooks/useNtpSettings'
 import { SEARCH_ENGINES } from '../constants/searchEngines'
 
 const isElectron = typeof window !== 'undefined' && typeof window.dhurta !== 'undefined'
@@ -48,9 +50,13 @@ export const WALLPAPER_THEMES = THEMES.filter(t => !!t.src)
 export type WidgetId = 'logo' | 'clock' | 'search' | 'favourites' | 'status'
 export type WidgetAlign = 'left' | 'center' | 'right'
 
-interface WidgetConfig { id: WidgetId; visible: boolean; align?: WidgetAlign }
+export interface WidgetConfig { id: WidgetId; visible: boolean; align?: WidgetAlign }
 
-const DEFAULT_LAYOUT: WidgetConfig[] = [
+export const WIDGET_LABELS: Record<WidgetId, string> = {
+  logo: 'Logo', clock: 'Clock & greeting', search: 'Search box', favourites: 'Shortcuts', status: 'Privacy stats',
+}
+
+export const DEFAULT_LAYOUT: WidgetConfig[] = [
   { id: 'logo',       visible: true, align: 'center' },
   { id: 'clock',      visible: true, align: 'center' },
   { id: 'search',     visible: true, align: 'center' },
@@ -58,12 +64,23 @@ const DEFAULT_LAYOUT: WidgetConfig[] = [
   { id: 'status',     visible: true, align: 'center' },
 ]
 
-function parseLayout(raw: string | null | undefined): WidgetConfig[] {
+export function parseLayout(raw: string | null | undefined): WidgetConfig[] {
   try {
     const arr = JSON.parse(raw || '')
-    if (Array.isArray(arr) && arr.length > 0) return arr as WidgetConfig[]
+    if (Array.isArray(arr) && arr.length > 0) {
+      const known = (arr as WidgetConfig[]).filter(w => w && w.id in WIDGET_LABELS)
+      // Append any widget added in a newer version so it can't go missing.
+      for (const d of DEFAULT_LAYOUT) if (!known.some(w => w.id === d.id)) known.push({ ...d })
+      return known
+    }
   } catch { /* ignore */ }
   return DEFAULT_LAYOUT
+}
+
+function persistLayout(json: string) {
+  if (isElectron) window.dhurta.setSetting('homeLayout', json)
+  // Deferred so it runs outside React's state updater.
+  setTimeout(() => window.dispatchEvent(new CustomEvent('dhurta:settingChanged', { detail: { key: 'homeLayout', value: json } })), 0)
 }
 
 function useTime() {
@@ -77,8 +94,34 @@ function useTime() {
 
 function pad(n: number) { return String(n).padStart(2, '0') }
 
-const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DATE_FMT = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
+
+/** Opens dhurta://settings on a given section (read once by SettingsPanel). */
+export function openSettingsSection(section: string) {
+  try { sessionStorage.setItem('dhurta.settingsSection', section) } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent('dhurta:settingsSection', { detail: section }))
+  window.dispatchEvent(new CustomEvent('dhurta:navigate', { detail: 'dhurta://settings' }))
+}
+
+/** Most-visited sites from history, one entry per host. */
+async function loadFrequentSites(limit: number): Promise<Bookmark[]> {
+  if (!isElectron) return []
+  const hist = await window.dhurta.getHistory(undefined, 1500).catch(() => [])
+  const byHost = new Map<string, { url: string; title: string; count: number; last: number }>()
+  for (const h of hist) {
+    let u: URL
+    try { u = new URL(h.url) } catch { continue }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') continue
+    const host = u.hostname.replace(/^www\./, '')
+    const cur = byHost.get(host)
+    if (cur) { cur.count++; cur.last = Math.max(cur.last, h.visited_at) }
+    else byHost.set(host, { url: `${u.protocol}//${u.host}/`, title: (h.title || host).split(/ [-|·–—] /)[0].slice(0, 40), count: 1, last: h.visited_at })
+  }
+  return [...byHost.values()]
+    .sort((a, b) => b.count - a.count || b.last - a.last)
+    .slice(0, limit)
+    .map((s, i) => ({ id: -1000 - i, url: s.url, title: s.title, favicon: '', created_at: s.last }))
+}
 
 // ── Props ────────────────────────────────────────────────────────────────────
 interface Props {
@@ -105,7 +148,12 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   const [customizing, setCustomizing] = useState(false)
   const [wpIdx,       setWpIdx]       = useState(0)
   const [wpVisible,   setWpVisible]   = useState(true)
-  const [wpDim,       setWpDim]       = useState(45)
+  const [ntp, , ntpReady]             = useNtpSettings()
+  const [bgNonce,     setBgNonce]     = useState(0)
+  const [bgPaused,    setBgPaused]    = useState(false)
+  const [bgItem,      setBgItem]      = useState<SensesItem | null>(null)
+  const [bgError,     setBgError]     = useState<string | null>(null)
+  const [frequent,    setFrequent]    = useState<Bookmark[]>([])
   const wpTimer = useRef<ReturnType<typeof setInterval> | null>(null)
   const now = useTime()
 
@@ -204,6 +252,14 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     setWpIdx(i => Math.min(i, Math.max(0, wallpapers.length - 1)))
   }, [wallpapers.length])
 
+  // Frequently-visited shortcuts come from history.
+  useEffect(() => {
+    if (ghost || ntp.shortcuts !== 'frequent') return
+    let alive = true
+    loadFrequentSites(12).then(list => { if (alive) setFrequent(list) })
+    return () => { alive = false }
+  }, [ghost, ntp.shortcuts])
+
   const cycleEngine = useCallback(() => {
     const cur = CYCLE_ENGINES.indexOf(searchEngine)
     const next = CYCLE_ENGINES[(cur + 1) % CYCLE_ENGINES.length]
@@ -294,7 +350,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       const arr = [...prev]
       ;[arr[idx], arr[next]] = [arr[next], arr[idx]]
       const json = JSON.stringify(arr)
-      if (isElectron) window.dhurta.setSetting('homeLayout', json)
+      persistLayout(json)
       return arr
     })
   }
@@ -303,7 +359,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     setLayout(prev => {
       const arr = prev.map(w => w.id === id ? { ...w, visible: !w.visible } : w)
       const json = JSON.stringify(arr)
-      if (isElectron) window.dhurta.setSetting('homeLayout', json)
+      persistLayout(json)
       return arr
     })
   }
@@ -318,23 +374,38 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         return { ...w, align: next }
       })
       const json = JSON.stringify(arr)
-      if (isElectron) window.dhurta.setSetting('homeLayout', json)
+      persistLayout(json)
       return arr
     })
   }
 
-  const timeStr = `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}`
-  const secStr  = pad(now.getUTCSeconds())
-  const dateStr = `${DAY[now.getUTCDay()]}, ${MON[now.getUTCMonth()]} ${now.getUTCDate()}`
-  const utcHour = now.getUTCHours()
-  const greeting = utcHour < 5 ? 'Good night' : utcHour < 12 ? 'Good morning' : utcHour < 17 ? 'Good afternoon' : utcHour < 21 ? 'Good evening' : 'Good night'
-  const pinned  = bookmarks.slice(0, 8)
+  // Local time (the clock used to show UTC).
+  const hour24  = now.getHours()
+  const hourStr = ntp.clock24 ? pad(hour24) : String(hour24 % 12 || 12)
+  const timeStr = `${hourStr}:${pad(now.getMinutes())}`
+  const secStr  = pad(now.getSeconds())
+  const ampm    = ntp.clock24 ? '' : hour24 < 12 ? 'AM' : 'PM'
+  const dateStr = DATE_FMT.format(now)
+  const greeting = hour24 < 5 ? 'Good night' : hour24 < 12 ? 'Good morning' : hour24 < 17 ? 'Good afternoon' : hour24 < 21 ? 'Good evening' : 'Good night'
+
+  const shortcutMax = ntp.shortcutCount
+  const usingFrequent = ntp.shortcuts === 'frequent'
+  const pinned  = usingFrequent ? frequent.slice(0, shortcutMax) : bookmarks.slice(0, shortcutMax)
+  // Brave-style grid: up to 6 per row; 8 shortcuts sit as two rows of 4.
+  const perRow   = shortcutMax > 8 ? 6 : shortcutMax > 6 ? 4 : shortcutMax
+  const tileCount = pinned.length + (!usingFrequent && pinned.length < shortcutMax ? 1 : 0)
+  const gridCols = Math.max(1, Math.min(perRow, tileCount))
+
+  // Background source. Ghost mode never reaches out to Senses (it would bypass Tor).
+  const bgMode = ghost
+    ? 'theme'
+    : ntp.background === 'custom' && wallpapers.length === 0 ? 'theme' : ntp.background
+  const sensesKind = !ntpReady ? null : bgMode === 'senses-video' ? 'video' : bgMode === 'senses-image' ? 'image' : null
   const activeThemeObj   = THEMES.find(t => t.id === themeId)
-  const activeWallpaper  = wallpapers[wpIdx] ?? ''           // user-uploaded
-  const themeWallpaper   = activeThemeObj?.src ?? ''         // built-in wallpaper theme
-  // User-uploaded wallpapers take priority over built-in theme wallpapers
+  const activeWallpaper  = bgMode === 'custom' ? (wallpapers[wpIdx] ?? '') : ''   // user-uploaded
+  const themeWallpaper   = bgMode === 'theme' ? (activeThemeObj?.src ?? '') : ''  // built-in wallpaper theme
   const displayWallpaper = activeWallpaper || themeWallpaper
-  const hasWallpaper     = !!displayWallpaper
+  const hasWallpaper     = !!displayWallpaper || !!sensesKind
   // Light-mode: only for gradient light themes, not for wallpaper-based themes
   const isLight = !hasWallpaper && (activeThemeObj?.light ?? false)
 
@@ -348,7 +419,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     ctrlBg: 'bg-white/70', ctrlBorder: 'border-gray-300/70', ctrlText: 'text-gray-500',
     modal: 'bg-white border-gray-200', field: 'bg-gray-50 border-gray-200 text-gray-800',
   } : hasWallpaper ? {
-    text: 'text-white', textDim: 'text-white/70', textMuted: 'text-white/50', textFaint: 'text-white/35',
+    text: 'text-white', textDim: 'text-white/85', textMuted: 'text-white/75', textFaint: 'text-white/50',
     textPlaceholder: 'placeholder:text-white/45',
     bgGlass: 'bg-black/40 backdrop-blur-md', borderGlass: 'border-white/20',
     bgTile: 'bg-black/30 backdrop-blur-sm hover:bg-black/45', borderTile: 'border-white/15',
@@ -408,10 +479,11 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     clock: (
       <div className="flex flex-col items-center gap-1">
         <div className="flex items-start gap-2">
-          <p className={`font-display text-5xl font-light leading-none tabular-nums tracking-tight ${tt.text}`}>
-            {timeStr}<span className={`ml-1 text-2xl ${tt.textMuted}`}>{secStr}</span>
+          <p className={`font-display text-6xl font-light leading-none tabular-nums tracking-tight ${tt.text} ${hasWallpaper ? 'drop-shadow-[0_2px_12px_rgba(0,0,0,0.45)]' : ''}`}>
+            {timeStr}
+            {ntp.seconds && <span className={`ml-1 text-2xl ${tt.textMuted}`}>{secStr}</span>}
           </p>
-          <span className={`mt-1 rounded-full border px-1.5 py-px font-mono text-[9px] tracking-widest ${tt.borderGlass} ${tt.textMuted}`}>UTC</span>
+          {ampm && <span className={`mt-1 font-mono text-[11px] tracking-widest ${tt.textMuted}`}>{ampm}</span>}
         </div>
         <p className={`font-mono text-[10px] uppercase tracking-[0.14em] ${tt.textMuted}`}>{dateStr}</p>
         <p className={`mt-3 font-display text-lg font-medium ${tt.text}`}>
@@ -513,26 +585,32 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     ),
 
     favourites: !ghost ? (
-      <div className="flex w-full max-w-[560px] flex-col items-center gap-2">
-        <div className="flex flex-wrap justify-center gap-3">
+      <div className="flex w-full max-w-[720px] flex-col items-center gap-2">
+        <div className={ntp.shortcutStyle === 'icon'
+          ? 'grid justify-center gap-x-2 gap-y-3'
+          : 'flex flex-wrap justify-center gap-3'}
+          style={ntp.shortcutStyle === 'icon'
+            ? { gridTemplateColumns: `repeat(${gridCols}, 84px)` }
+            : undefined}>
           {pinned.map((b, i) => (
             <SpeedDialTile
               key={b.id}
               bookmark={b}
+              variant={ntp.shortcutStyle}
               onNavigate={onNavigate}
-              onEdit={openEdit}
-              onDelete={handleDelete}
+              onEdit={usingFrequent ? undefined : openEdit}
+              onDelete={usingFrequent ? undefined : handleDelete}
               tileClass={`${tt.bgTile} ${tt.borderTile}`}
-              labelClass={tt.textMuted}
-              draggable
+              labelClass={hasWallpaper ? 'text-white/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]' : tt.textMuted}
+              draggable={!usingFrequent}
               onDragStart={() => setDragIdx(i)}
               onDragOver={e => e.preventDefault()}
               onDrop={() => {
-                if (dragIdx === null || dragIdx === i) return
+                if (usingFrequent || dragIdx === null || dragIdx === i) return
                 const arr = [...pinned]
                 const [moved] = arr.splice(dragIdx, 1)
                 arr.splice(i, 0, moved)
-                const full = [...arr, ...bookmarks.slice(8)]
+                const full = [...arr, ...bookmarks.slice(shortcutMax)]
                 setBookmarks(full)
                 setDragIdx(null)
                 if (isElectron) window.dhurta.reorderBookmarks(full.map(x => x.id))
@@ -541,7 +619,12 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
               isDragging={dragIdx === i}
             />
           ))}
-          {pinned.length < 8 && (
+          {!usingFrequent && pinned.length < shortcutMax && (ntp.shortcutStyle === 'icon' ? (
+            <button onClick={openAdd} title="Add shortcut" className="group flex w-[84px] flex-col items-center gap-1.5">
+              <span className={`flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed text-2xl font-light transition-colors group-hover:border-accent/70 group-hover:text-accent ${tt.borderTile} ${hasWallpaper ? 'bg-black/20 text-white/70 backdrop-blur-sm' : tt.textMuted}`}>+</span>
+              <span className={`text-[11px] ${hasWallpaper ? 'text-white/70' : tt.textMuted}`}>Add</span>
+            </button>
+          ) : (
             <button
               onClick={openAdd}
               className={`flex h-20 w-[100px] flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed transition-colors hover:border-accent/60 ${tt.borderTile} ${tt.textMuted} hover:text-accent`}
@@ -549,6 +632,9 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
               <span className="text-2xl font-light leading-none">+</span>
               <span className="text-[11px]">Add shortcut</span>
             </button>
+          ))}
+          {usingFrequent && pinned.length === 0 && (
+            <p className={`col-span-full text-[12px] ${tt.textMuted}`}>Sites you visit often will appear here.</p>
           )}
         </div>
         <button onClick={() => setShowToolPicker(true)} title="Add a Dhurta tool as a shortcut"
@@ -653,10 +739,35 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
           aria-hidden
         />
       )}
-      {hasWallpaper && <div className="pointer-events-none absolute inset-0" style={{ background: `rgba(0,0,0,${wpDim / 100})` }} />}
+      {/* Senses photo / slow-motion clip */}
+      {sensesKind && (
+        <>
+          <div className="pointer-events-none absolute inset-0" style={{ background: themeBg }} />
+          <SensesBackdrop
+            kind={sensesKind}
+            tag={ntp.tag}
+            rotate={ntp.rotate}
+            speed={ntp.speed}
+            blur={ntp.blur}
+            nonce={bgNonce}
+            paused={bgPaused}
+            onItem={setBgItem}
+            onError={setBgError}
+          />
+        </>
+      )}
+      {hasWallpaper && (
+        <div className="pointer-events-none absolute inset-0" style={{
+          background: [
+            // soft pool of shade behind the centred widgets
+            `radial-gradient(ellipse 60% 55% at 50% 45%, rgba(0,0,0,${Math.min(0.5, 0.08 + ntp.dim / 400)}) 0%, rgba(0,0,0,0) 100%)`,
+            `linear-gradient(to bottom, rgba(0,0,0,${Math.min(0.9, ntp.dim / 100 + 0.12)}) 0%, rgba(0,0,0,${ntp.dim / 100}) 35%, rgba(0,0,0,${ntp.dim / 100}) 70%, rgba(0,0,0,${Math.min(0.9, ntp.dim / 100 + 0.2)}) 100%)`,
+          ].join(', '),
+        }} />
+      )}
 
       {/* Slideshow indicator dots — only for user-uploaded multi-wallpaper */}
-      {wallpapers.length > 1 && (
+      {bgMode === 'custom' && wallpapers.length > 1 && (
         <div className="absolute bottom-12 left-1/2 z-20 flex -translate-x-1/2 gap-1.5">
           {wallpapers.map((_, i) => (
             <button
@@ -673,7 +784,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       )}
 
       {/* Ordered widgets */}
-      <div className="relative z-10 flex w-full flex-col items-center gap-7 px-4">
+      <div className={`relative z-10 flex w-full flex-col items-center gap-7 px-4 ${hasWallpaper ? '[text-shadow:0_1px_10px_rgba(0,0,0,0.55)]' : ''}`}>
         {layout.map((w, idx) => {
           if (!w.visible && !customizing) return null
           const node = widgetMap[w.id]
@@ -718,17 +829,39 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         })}
       </div>
 
-      {/* Wallpaper dim slider — only when wallpaper active */}
-      {hasWallpaper && !ghost && (
-        <div className="absolute bottom-3 left-3 z-20 flex items-center gap-2 rounded-full bg-black/45 px-3 py-1.5 backdrop-blur-sm">
-          <span className="text-[11px] text-white/50" aria-hidden>☼</span>
-          <input
-            type="range" min={0} max={80} value={wpDim}
-            onChange={e => setWpDim(Number(e.target.value))}
-            className="h-1 w-20 cursor-pointer accent-accent"
-            title="Wallpaper dim level"
-          />
-          <span className="w-7 text-right font-mono text-[10px] text-white/50">{wpDim}%</span>
+      {/* Background credit + controls */}
+      {sensesKind && (
+        <div className="absolute bottom-3 left-3 z-20 flex max-w-[min(460px,60vw)] items-center gap-1 rounded-full bg-black/45 py-1 pl-3 pr-1 text-white/80 backdrop-blur-md">
+          {bgItem ? (
+            <button
+              onClick={() => onNavigate(bgItem.creditUrl)}
+              title={`${bgItem.title || 'Untitled'}${bgItem.author ? ` by ${bgItem.author}` : ''} — open on Senses`}
+              className="min-w-0 truncate text-left text-[11px] hover:text-white"
+            >
+              <span className="text-white/55">{bgItem.kind === 'video' ? 'Clip' : 'Photo'}</span>{' '}
+              {bgItem.title || 'Untitled'}
+              {bgItem.author && <span className="text-white/55"> · {bgItem.author}</span>}
+              <span className="text-white/40"> · Senses</span>
+            </button>
+          ) : (
+            <span className="truncate text-[11px] text-white/55">{bgError ?? 'Loading background…'}</span>
+          )}
+          <span className="mx-1 h-3.5 w-px shrink-0 bg-white/20" />
+          {sensesKind === 'video' && (
+            <button onClick={() => setBgPaused(p => !p)} aria-label={bgPaused ? 'Play background' : 'Pause background'}
+              title={bgPaused ? 'Play background' : 'Pause background'}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] hover:bg-white/15 hover:text-white">
+              {bgPaused ? '▶' : '❚❚'}
+            </button>
+          )}
+          <button onClick={() => setBgNonce(n => n + 1)} aria-label="Next background" title="Next background"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[13px] hover:bg-white/15 hover:text-white">↻</button>
+          <button onClick={() => openSettingsSection('newtab')} aria-label="Background settings" title="Background settings"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-white/15 hover:text-white">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+              <path d="M2 4h7M13 4h1M2 12h1M7 12h7M11 2.5v3M5 10.5v3" />
+            </svg>
+          </button>
         </div>
       )}
 
@@ -745,6 +878,12 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         >
           {customizing ? '✓ Done' : '⊞ Customize'}
         </button>
+      )}
+      {!ghost && customizing && (
+        <button
+          onClick={() => openSettingsSection('newtab')}
+          className={`absolute bottom-3 right-[104px] z-20 rounded-md border px-2.5 py-1 text-[11px] transition-colors hover:text-accent ${tt.ctrlBorder} ${tt.ctrlBg} ${tt.textMuted}`}
+        >More settings…</button>
       )}
 
       {/* Edit / Add favourite modal */}
@@ -798,13 +937,14 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 }
 
 // ── Speed Dial Tile ──────────────────────────────────────────────────────────
-function SpeedDialTile({ bookmark, onNavigate, onEdit, onDelete, tileClass, labelClass,
+function SpeedDialTile({ bookmark, variant = 'tile', onNavigate, onEdit, onDelete, tileClass, labelClass,
   draggable, onDragStart, onDragOver, onDrop, onDragEnd, isDragging,
 }: {
   bookmark: Bookmark
+  variant?: 'icon' | 'tile'
   onNavigate: (url: string) => void
-  onEdit: (bm: Bookmark) => void
-  onDelete: (id: number) => void
+  onEdit?: (bm: Bookmark) => void
+  onDelete?: (id: number) => void
   tileClass: string
   labelClass: string
   draggable?: boolean
@@ -818,6 +958,26 @@ function SpeedDialTile({ bookmark, onNavigate, onEdit, onDelete, tileClass, labe
     try { return new URL(bookmark.url).hostname.replace(/^www\./, '') }
     catch { return bookmark.title || bookmark.url }
   })()
+  const label = bookmark.title || domain
+
+  const actions = (onEdit || onDelete) && (
+    <div className={`pointer-events-none absolute z-10 flex gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${variant === 'icon' ? 'right-2 -top-1' : 'right-1 top-1'}`}>
+      {onEdit && (
+        <button
+          onClick={e => { e.stopPropagation(); onEdit(bookmark) }}
+          title="Edit"
+          className="flex h-[18px] w-[18px] items-center justify-center rounded bg-surface-3 text-[10px] text-muted transition-colors hover:bg-accent hover:text-on-accent"
+        >✎</button>
+      )}
+      {onDelete && (
+        <button
+          onClick={e => { e.stopPropagation(); onDelete(bookmark.id) }}
+          title="Remove"
+          className="flex h-[18px] w-[18px] items-center justify-center rounded bg-surface-3 text-[10px] text-muted transition-colors hover:bg-danger hover:text-white"
+        >✕</button>
+      )}
+    </div>
+  )
 
   return (
     <div className={`group relative ${isDragging ? 'opacity-40' : ''}`}
@@ -827,36 +987,43 @@ function SpeedDialTile({ bookmark, onNavigate, onEdit, onDelete, tileClass, labe
       onDrop={onDrop}
       onDragEnd={onDragEnd}
     >
-      <button
-        onClick={() => onNavigate(bookmark.url)}
-        title={bookmark.url}
-        className={`flex h-20 w-[100px] flex-col items-center justify-center gap-2 rounded-[10px] border px-2 transition-colors hover:border-accent/60 ${tileClass}`}
-      >
-        <SmartFavicon
-          url={bookmark.url}
-          name={bookmark.title || domain}
-          size={24}
-          className="h-6 w-6 shrink-0 object-contain"
-          letterClassName="flex h-6 w-6 shrink-0 items-center justify-center font-mono text-[18px] font-medium text-secondary"
-        />
-        <span className={`w-full truncate text-center text-[11px] leading-tight transition-colors group-hover:text-accent ${labelClass}`}>
-          {bookmark.title || domain}
-        </span>
-      </button>
-
-      {/* Edit + delete on hover */}
-      <div className="pointer-events-none absolute right-1 top-1 z-10 flex gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+      {variant === 'icon' ? (
         <button
-          onClick={e => { e.stopPropagation(); onEdit(bookmark) }}
-          title="Edit"
-          className="flex h-[18px] w-[18px] items-center justify-center rounded bg-surface-3 text-[10px] text-muted transition-colors hover:bg-accent hover:text-on-accent"
-        >✎</button>
+          onClick={() => onNavigate(bookmark.url)}
+          title={`${label}
+${bookmark.url}`}
+          className="flex w-[84px] flex-col items-center gap-1.5 rounded-xl px-1 py-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        >
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/90 shadow-[0_2px_10px_rgba(0,0,0,0.25)] ring-1 ring-black/5 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:shadow-[0_6px_18px_rgba(0,0,0,0.3)]">
+            <SmartFavicon
+              url={bookmark.url}
+              name={label}
+              size={30}
+              className="h-[30px] w-[30px] shrink-0 rounded-md object-contain"
+              letterClassName="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg bg-obsidian font-display text-[16px] font-semibold text-accent"
+            />
+          </span>
+          <span className={`w-full truncate text-center text-[11px] leading-tight ${labelClass}`}>{label}</span>
+        </button>
+      ) : (
         <button
-          onClick={e => { e.stopPropagation(); onDelete(bookmark.id) }}
-          title="Remove"
-          className="flex h-[18px] w-[18px] items-center justify-center rounded bg-surface-3 text-[10px] text-muted transition-colors hover:bg-danger hover:text-white"
-        >✕</button>
-      </div>
+          onClick={() => onNavigate(bookmark.url)}
+          title={bookmark.url}
+          className={`flex h-20 w-[100px] flex-col items-center justify-center gap-2 rounded-[10px] border px-2 transition-colors hover:border-accent/60 ${tileClass}`}
+        >
+          <SmartFavicon
+            url={bookmark.url}
+            name={label}
+            size={24}
+            className="h-6 w-6 shrink-0 object-contain"
+            letterClassName="flex h-6 w-6 shrink-0 items-center justify-center font-mono text-[18px] font-medium text-secondary"
+          />
+          <span className={`w-full truncate text-center text-[11px] leading-tight transition-colors group-hover:text-accent ${labelClass}`}>
+            {label}
+          </span>
+        </button>
+      )}
+      {actions}
     </div>
   )
 }

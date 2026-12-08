@@ -180,6 +180,7 @@ app.whenReady().then(async () => {
           'Content-Security-Policy': [
             "default-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
             "img-src 'self' data: blob: https:; " +
+            "media-src 'self' data: blob: https:; " +
             "connect-src 'self' https: wss:; " +
             "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
             "style-src 'self' 'unsafe-inline'; " +

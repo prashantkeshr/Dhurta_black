@@ -178,6 +178,9 @@ contextBridge.exposeInMainWorld('dhurta', {
   mediaShowFile:          (file: string) => ipcRenderer.invoke('media:showFile', file),
   mediaOpenDownloads:     () => ipcRenderer.invoke('media:openDownloads'),
   mediaScanPage:          (tabId: number) => ipcRenderer.invoke('media:scanPage', tabId),
+  // New Tab backgrounds (senses.dhurta.org)
+  sensesList:             (q: { kind: 'image' | 'video'; tag?: string; page?: number }) => ipcRenderer.invoke('senses:list', q),
+  sensesClearCache:       () => ipcRenderer.invoke('senses:clearCache'),
   mediaToolsStatus:       ()              => ipcRenderer.invoke('media:toolsStatus'),
   mediaInstallTools:      (opts?: { updateYtdlp?: boolean }) => ipcRenderer.invoke('media:installTools', opts),
 

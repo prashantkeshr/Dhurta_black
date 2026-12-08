@@ -460,3 +460,9 @@ input, textarea {
 
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* New Tab backdrop — slow drift for still photos (disabled for reduced motion in JS) */
+@keyframes ntp-drift {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to   { transform: scale(1.10) translate3d(-1.5%, -1%, 0); }
+}

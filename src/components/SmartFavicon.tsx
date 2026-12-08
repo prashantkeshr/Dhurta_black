@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 
 interface Props {
   url: string
@@ -18,6 +18,7 @@ const TOOL_ICONS: Record<string, string> = {
 
 export default function SmartFavicon({ url, name, size = 20, className = '', letterClassName = '' }: Props) {
   const [srcIdx, setSrcIdx] = useState(0)
+  useEffect(() => { setSrcIdx(0) }, [url])
 
   const toolIcon = useMemo(() => {
     if (!url.startsWith('dhurta-tool://')) return null
@@ -33,13 +34,17 @@ export default function SmartFavicon({ url, name, size = 20, className = '', let
     catch { return '' }
   }, [url])
 
+  // Large tiles try the site's own high-res touch icon first. Google's s2 service
+  // answers unknown sites with a 16px globe, which we treat as a miss.
   const sources = useMemo(() => {
     if (!domain) return []
-    return [
+    const list = [
       `https://www.google.com/s2/favicons?domain=${domain}&sz=64`,
       `https://${domain}/favicon.ico`,
     ]
-  }, [domain])
+    if (size >= 28) list.unshift(`https://${domain}/apple-touch-icon.png`)
+    return list
+  }, [domain, size])
 
   const letter = (name || domain || '?')[0]?.toUpperCase() ?? '?'
 
@@ -71,6 +76,11 @@ export default function SmartFavicon({ url, name, size = 20, className = '', let
       className={className || 'object-contain'}
       style={{ flexShrink: 0 }}
       onError={() => setSrcIdx(i => i + 1)}
+      onLoad={e => {
+        const img = e.currentTarget
+        const isS2 = sources[srcIdx].includes('/s2/favicons')
+        if (img.naturalWidth < 8 || (isS2 && img.naturalWidth <= 16 && srcIdx < sources.length - 1)) setSrcIdx(i => i + 1)
+      }}
     />
   )
 }

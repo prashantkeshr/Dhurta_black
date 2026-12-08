@@ -29,6 +29,7 @@ import { isLockEnabled, verifyPin, verifyRecovery, setupPin, changePin, clearPin
 import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
 import { registerMediaDownloaderIpc } from './mediaDownloader'
+import { registerSensesIpc } from './senses'
 import { unpackExtension, downloadWebStoreCrx, httpsGetFollow, stripReservedEntries, friendlyLoadError, ExtInstallError } from './extInstall'
 import {
   dbGetContainers, dbCreateContainer, dbUpdateContainer, dbDeleteContainer,
@@ -3920,6 +3921,9 @@ export function registerIpcHandlers() {
       if (win && !win.isDestroyed()) win.webContents.send('media:installProgress', p)
     })
   })
+
+  // New Tab backgrounds from senses.dhurta.org (electron/senses.ts)
+  registerSensesIpc()
 
   // Quality picker + yt-dlp jobs (electron/mediaDownloader.ts)
   registerMediaDownloaderIpc({

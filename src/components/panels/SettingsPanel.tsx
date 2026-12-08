@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { THEMES, GRADIENT_THEMES, WALLPAPER_THEMES } from '../NewTabPage'
+import { GRADIENT_THEMES, WALLPAPER_THEMES, WIDGET_LABELS, parseLayout, type WidgetConfig, type WidgetAlign } from '../NewTabPage'
+import { useNtpSettings, SENSES_TOPICS, type NtpBackground } from '../../hooks/useNtpSettings'
 import { useTheme } from '../../store/useTheme'
 import { SEARCH_ENGINES } from '../../constants/searchEngines'
 import { Panel, PanelHeader, PanelSearch, Toggle as KitToggle, Btn, Segmented, TextInput, StatusPill } from './PanelKit'
@@ -16,7 +17,7 @@ const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurt
 
 const MAX_WALLPAPERS = 5
 
-type Section = 'general' | 'appearance' | 'privacy' | 'developer' | 'lock' | 'shortcuts' | 'about'
+type Section = 'general' | 'appearance' | 'newtab' | 'privacy' | 'developer' | 'lock' | 'shortcuts' | 'about'
 
 /** true when rendered as the full dhurta://settings page (wider, card layout). */
 const PageCtx = createContext(false)
@@ -27,6 +28,7 @@ const openPanel = (panel: string) => window.dispatchEvent(new CustomEvent('dhurt
 
 const SECTION_ICONS: Record<Section, React.ReactNode> = {
   appearance: <path d="M8 1.8a6.2 6.2 0 1 0 0 12.4c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.7-.4-1-.2-.3-.4-.6-.4-1 0-.7.6-1.3 1.3-1.3h1.6A2.7 2.7 0 0 0 14.2 7 6.2 6.2 0 0 0 8 1.8zM4.6 7.4h.01M6.4 4.6h.01M9.8 4.6h.01" />,
+  newtab:     <><rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6" /><path d="M1.8 5.5h12.4M5 8.5h2M5 10.8h6" /></>,
   privacy:    <path d="M8 1.5 2.5 3.8v3.9c0 3.2 2.3 5.9 5.5 6.8 3.2-.9 5.5-3.6 5.5-6.8V3.8z" />,
   general:    <><circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.6 3.6" /></>,
   developer:  <path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5" />,
@@ -48,8 +50,18 @@ function saveAndNotify(key: string, val: string) {
 export default function SettingsPanel({ variant = 'panel', initialSection }: { variant?: 'panel' | 'page'; initialSection?: Section } = {}) {
   const isPage = variant === 'page'
   const { theme: uiTheme, toggle: toggleUiTheme } = useTheme()
-  const [section,         setSection]         = useState<Section>(initialSection ?? 'appearance')
+  const [section,         setSection]         = useState<Section>(() => {
+    // Other pages (e.g. the New Tab background chip) can deep-link a section.
+    try {
+      const want = sessionStorage.getItem('dhurta.settingsSection')
+      if (want) { sessionStorage.removeItem('dhurta.settingsSection'); return want as Section }
+    } catch { /* ignore */ }
+    return initialSection ?? 'appearance'
+  })
   const [navSearch,       setNavSearch]       = useState('')
+  const [ntp, setNtp, ntpReady]                       = useNtpSettings()
+  const [topicDraft,      setTopicDraft]      = useState('')
+  const [sensesCleared,   setSensesCleared]   = useState(false)
   const [wipeArmed,       setWipeArmed]       = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [cookiesCleared,  setCookiesCleared]  = useState(false)
@@ -142,22 +154,19 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
     const next = [...wallpapers, url]
     setWallpapers(next)
     saveWallpapers(next)
-    setActiveTheme('')
-    api().setSetting('newTabTheme', '')
+    setNtp('background', 'custom')
   }
 
   const removeWallpaper = (idx: number) => {
     const next = wallpapers.filter((_, i) => i !== idx)
     setWallpapers(next)
     saveWallpapers(next)
-    if (next.length === 0) {
-      setActiveTheme('dark')
-      saveAndNotify('newTabTheme', 'dark')
-    }
+    if (next.length === 0) setNtp('background', 'theme')
   }
 
   const navItems: { id: Section; label: string; keywords: string }[] = [
-    { id: 'appearance', label: 'Appearance', keywords: 'theme dark light night density text size font wallpaper gradient new tab' },
+    { id: 'appearance', label: 'Appearance', keywords: 'theme dark light night density text size font' },
+    { id: 'newtab',     label: 'New Tab',    keywords: 'home start page background wallpaper gradient theme senses photo video clip slow motion speed dim blur shortcuts favourites frequent clock 12 24 widgets layout align' },
     { id: 'privacy',    label: 'Privacy',    keywords: 'cookie ad tracker blocker https dns doh ghost tor clear data' },
     { id: 'general',    label: 'Search',     keywords: 'search engine gestures pinch swipe startup session restore history auto-delete downloads save location' },
     { id: 'developer',  label: 'Developer',  keywords: 'mcp server port automation agent devtools' },
@@ -224,6 +233,18 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
       setLockRemoveErr('An error occurred. Please try again.')
     }
   }
+
+  useEffect(() => {
+    const onSection = (e: Event) => {
+      const want = (e as CustomEvent<string>).detail
+      if (navItems.some(i => i.id === want)) {
+        setSection(want as Section)
+        try { sessionStorage.removeItem('dhurta.settingsSection') } catch { /* ignore */ }
+      }
+    }
+    window.addEventListener('dhurta:settingsSection', onSection)
+    return () => window.removeEventListener('dhurta:settingsSection', onSection)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each section starts at the top, and a half-armed wipe never carries over
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); setWipeArmed(false) }, [section])
@@ -483,6 +504,122 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
               </div>
             </SettingGroup>
 
+          </>
+        )}
+
+        {/* ── New Tab ── */}
+        {section === 'newtab' && ntpReady && (
+          <>
+            <PageTitle>New Tab</PageTitle>
+
+            <SettingGroup title="Background">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {([
+                  { id: 'senses-image', label: 'Photos',      hint: 'Senses library' },
+                  { id: 'senses-video', label: 'Slow motion', hint: 'Senses clips' },
+                  { id: 'theme',        label: 'Theme',       hint: 'Gradient or built-in' },
+                  { id: 'custom',       label: 'My images',   hint: wallpapers.length ? `${wallpapers.length} added` : 'Upload your own' },
+                ] as { id: NtpBackground; label: string; hint: string }[]).map(o => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => { setNtp('background', o.id); if (o.id === 'custom' && wallpapers.length === 0) addWallpaper() }}
+                    aria-pressed={ntp.background === o.id}
+                    className={[
+                      'flex flex-col items-start gap-0.5 rounded-lg px-3 py-2 text-left transition-colors',
+                      ntp.background === o.id ? 'bg-secondary-tint text-secondary ring-1 ring-accent/60' : 'bg-obsidian text-text hover:bg-surface-2',
+                    ].join(' ')}
+                  >
+                    <span className="text-[12px] font-medium">{o.label}</span>
+                    <span className="text-[10px] text-muted">{o.hint}</span>
+                  </button>
+                ))}
+              </div>
+              <p className={NOTE}>
+                Ghost tabs always use a plain theme so nothing is fetched outside Tor.
+              </p>
+            </SettingGroup>
+
+            {(ntp.background === 'senses-image' || ntp.background === 'senses-video') && (
+              <SettingGroup title={ntp.background === 'senses-video' ? 'Slow-motion clips' : 'Photos'}>
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-[12px] text-text">Topic</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SENSES_TOPICS.map(t => (
+                      <button
+                        key={t.slug || 'featured'}
+                        type="button"
+                        onClick={() => { setNtp('tag', t.slug); setTopicDraft('') }}
+                        className={[
+                          'h-7 rounded-full px-3 text-[11px] transition-colors',
+                          ntp.tag === t.slug ? 'bg-accent text-on-accent' : 'bg-obsidian text-muted ring-[0.5px] ring-border hover:text-text',
+                        ].join(' ')}
+                      >{t.label}</button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <TextInput
+                      placeholder="Or type a topic, e.g. autumn"
+                      value={topicDraft || (SENSES_TOPICS.some(t => t.slug === ntp.tag) ? '' : ntp.tag)}
+                      onChange={e => setTopicDraft(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') setNtp('tag', topicDraft.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').slice(0, 40)) }}
+                      className="flex-1"
+                    />
+                    <Btn variant="secondary" className="!h-7 !px-2.5"
+                      disabled={!topicDraft.trim()}
+                      onClick={() => setNtp('tag', topicDraft.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').slice(0, 40))}>Use</Btn>
+                  </div>
+                </div>
+
+                {ntp.background === 'senses-video' && (
+                  <RangeRow
+                    label="Playback speed"
+                    desc="Lower is slower. Clips are muted and pause when the tab is hidden."
+                    min={0.25} max={1} step={0.05} value={ntp.speed}
+                    format={v => `${v.toFixed(2)}×`}
+                    onChange={v => setNtp('speed', v)}
+                  />
+                )}
+                {ntp.background === 'senses-image' && (
+                  <RangeRow
+                    label="Drift speed"
+                    desc="Photos pan and zoom very slowly. Turned off when the system asks for reduced motion."
+                    min={0.25} max={1} step={0.05} value={ntp.speed}
+                    format={v => `${v.toFixed(2)}×`}
+                    onChange={v => setNtp('speed', v)}
+                  />
+                )}
+
+                <SettingRow label="Change background" desc="Pick a new one for every new tab, or keep one for a while.">
+                  <Segmented
+                    value={ntp.rotate}
+                    options={[{ value: 'tab', label: 'Every tab' }, { value: 'hour', label: 'Hourly' }, { value: 'day', label: 'Daily' }]}
+                    onChange={v => setNtp('rotate', v)}
+                    className="w-[220px]"
+                  />
+                </SettingRow>
+                <SettingRow label="Saved backgrounds" desc="Lists are cached for 6 hours so new tabs open instantly and work offline.">
+                  <Btn variant="ghost" className="!h-7 !px-2.5" disabled={!isElectron}
+                    onClick={() => { (api() as any).sensesClearCache?.(); setSensesCleared(true); setTimeout(() => setSensesCleared(false), 2000) }}>
+                    {sensesCleared ? 'Cleared' : 'Refresh now'}
+                  </Btn>
+                </SettingRow>
+                <p className={NOTE}>
+                  Photos and clips come from <span className="text-text">senses.dhurta.org</span> (Pixabay licence, free to use). The credit in the corner of the New Tab page links to the creator.
+                </p>
+              </SettingGroup>
+            )}
+
+              <SettingGroup title="Readability">
+                <RangeRow label="Dim" desc="Darkens the background so the clock and shortcuts stay readable."
+                  min={0} max={80} step={5} value={ntp.dim} format={v => `${v}%`} onChange={v => setNtp('dim', v)} />
+                <RangeRow label="Blur" desc="Softens busy images."
+                  min={0} max={16} step={1} value={ntp.blur} format={v => v ? `${v}px` : 'Off'} onChange={v => setNtp('blur', v)} />
+                <p className={NOTE}>Applies to photos, clips and wallpaper images.</p>
+              </SettingGroup>
+
+            {ntp.background === 'theme' && (
+              <>
             {/* ── Gradient themes ── */}
             <SettingGroup title="Gradient Themes">
               <div className="grid grid-cols-4 gap-2">
@@ -493,12 +630,11 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                     onClick={() => {
                       setActiveTheme(t.id)
                       saveAndNotify('newTabTheme', t.id)
-                      setWallpapers([])
-                      saveWallpapers([])
+                      setNtp('background', 'theme')
                     }}
                     className={[
                       'flex flex-col items-center gap-1.5 rounded-lg p-1.5 transition-colors',
-                      activeTheme === t.id && wallpapers.length === 0
+                      activeTheme === t.id
                         ? 'bg-secondary-tint ring-1 ring-accent'
                         : 'bg-obsidian hover:bg-surface-2',
                     ].join(' ')}
@@ -520,12 +656,11 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                     onClick={() => {
                       setActiveTheme(t.id)
                       saveAndNotify('newTabTheme', t.id)
-                      setWallpapers([])
-                      saveWallpapers([])
+                      setNtp('background', 'theme')
                     }}
                     className={[
                       'flex flex-col items-center gap-1.5 rounded-lg p-1.5 transition-colors',
-                      activeTheme === t.id && wallpapers.length === 0
+                      activeTheme === t.id
                         ? 'bg-secondary-tint ring-1 ring-accent'
                         : 'bg-obsidian hover:bg-surface-2',
                     ].join(' ')}
@@ -543,9 +678,14 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                   </button>
                 ))}
               </div>
-              <p className={NOTE}>Built-in wallpapers. Selecting any theme clears custom wallpapers.</p>
+              <p className={NOTE}>Built-in wallpapers. Your own images are kept under My images.</p>
             </SettingGroup>
 
+              </>
+            )}
+
+            {ntp.background === 'custom' && (
+              <>
             {/* ── Custom wallpapers ── */}
             <SettingGroup title={`Custom Wallpapers (${wallpapers.length} / ${MAX_WALLPAPERS})`}>
               <div className="grid grid-cols-5 gap-2">
@@ -575,7 +715,45 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                   </button>
                 )}
               </div>
-              <p className={NOTE}>Up to 5 images · multiple wallpapers cycle every 18 s · overrides theme wallpapers</p>
+              <p className={NOTE}>Up to 5 images · several images cycle every 18 s</p>
+            </SettingGroup>
+              </>
+            )}
+
+            <SettingGroup title="Shortcuts">
+              <SettingRow label="Show" desc="Your pinned shortcuts, or the sites you visit most.">
+                <Segmented
+                  value={ntp.shortcuts}
+                  options={[{ value: 'pinned', label: 'Pinned' }, { value: 'frequent', label: 'Most visited' }]}
+                  onChange={v => setNtp('shortcuts', v)}
+                  className="w-[200px]"
+                />
+              </SettingRow>
+              <SettingRow label="Style" desc="Round app-style icons, or compact tiles.">
+                <Segmented
+                  value={ntp.shortcutStyle}
+                  options={[{ value: 'icon', label: 'Icons' }, { value: 'tile', label: 'Tiles' }]}
+                  onChange={v => setNtp('shortcutStyle', v)}
+                  className="w-[200px]"
+                />
+              </SettingRow>
+              <RangeRow label="How many" desc="Up to 6 per row."
+                min={4} max={12} step={1} value={ntp.shortcutCount} format={v => String(v)} onChange={v => setNtp('shortcutCount', v)} />
+              <p className={NOTE}>Site icons are fetched automatically. Pinned shortcuts are your first bookmarks: drag to reorder on the New Tab page.</p>
+            </SettingGroup>
+
+            <SettingGroup title="Clock">
+              <SettingRow label="24-hour clock" desc="Shows local time. Off uses 12-hour time with AM/PM.">
+                <Toggle value={ntp.clock24} onChange={v => setNtp('clock24', v)} />
+              </SettingRow>
+              <SettingRow label="Show seconds" desc="">
+                <Toggle value={ntp.seconds} onChange={v => setNtp('seconds', v)} />
+              </SettingRow>
+            </SettingGroup>
+
+            <SettingGroup title="Layout">
+              <NtpLayoutEditor />
+              <p className={NOTE}>You can also press Customize on the New Tab page to arrange widgets in place.</p>
             </SettingGroup>
           </>
         )}
@@ -1008,6 +1186,75 @@ function SettingRow({ label, desc, children }: { label: string; desc: string; ch
         {desc && <p className="text-[11px] leading-[16px] text-muted">{desc}</p>}
       </div>
       <div className="shrink-0">{children}</div>
+    </div>
+  )
+}
+
+function RangeRow({ label, desc, min, max, step, value, format, onChange }: {
+  label: string; desc: string; min: number; max: number; step: number; value: number
+  format: (v: number) => string; onChange: (v: number) => void
+}) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  return (
+    <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-w-[160px] flex-1 flex-col gap-0.5">
+        <p className="text-[12px] leading-[18px] text-text">{label}</p>
+        {desc && <p className="text-[11px] leading-[16px] text-muted">{desc}</p>}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <input
+          type="range" min={min} max={max} step={step} value={draft}
+          aria-label={label}
+          onChange={e => setDraft(Number(e.target.value))}
+          onPointerUp={() => draft !== value && onChange(draft)}
+          onKeyUp={() => draft !== value && onChange(draft)}
+          onBlur={() => draft !== value && onChange(draft)}
+          className="h-1 w-36 cursor-pointer accent-accent"
+        />
+        <span className="w-12 text-right font-mono text-[11px] text-muted">{format(draft)}</span>
+      </div>
+    </div>
+  )
+}
+
+/** Order, visibility and alignment of the New Tab widgets (same data as the page's Customize mode). */
+function NtpLayoutEditor() {
+  const [layout, setLayout] = useState<WidgetConfig[]>(() => parseLayout(null))
+  useEffect(() => {
+    if (!isElectron) return
+    const load = () => api().getSetting('homeLayout').then(raw => setLayout(parseLayout(raw))).catch(() => {})
+    load()
+    const onChange = (e: Event) => { if ((e as CustomEvent<{ key: string }>).detail?.key === 'homeLayout') load() }
+    window.addEventListener('dhurta:settingChanged', onChange)
+    return () => window.removeEventListener('dhurta:settingChanged', onChange)
+  }, [])
+  const save = (next: WidgetConfig[]) => { setLayout(next); saveAndNotify('homeLayout', JSON.stringify(next)) }
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d
+    if (j < 0 || j >= layout.length) return
+    const next = [...layout]; [next[i], next[j]] = [next[j], next[i]]; save(next)
+  }
+  return (
+    <div className="flex flex-col divide-y-[0.5px] divide-border">
+      {layout.map((w, i) => (
+        <div key={w.id} className="flex min-h-10 items-center gap-2 py-1">
+          <div className="flex flex-col">
+            <button type="button" aria-label={`Move ${WIDGET_LABELS[w.id]} up`} disabled={i === 0} onClick={() => move(i, -1)}
+              className="h-4 w-5 text-[9px] text-muted hover:text-accent disabled:opacity-25">▲</button>
+            <button type="button" aria-label={`Move ${WIDGET_LABELS[w.id]} down`} disabled={i === layout.length - 1} onClick={() => move(i, 1)}
+              className="h-4 w-5 text-[9px] text-muted hover:text-accent disabled:opacity-25">▼</button>
+          </div>
+          <p className={`min-w-0 flex-1 text-[12px] ${w.visible ? 'text-text' : 'text-muted line-through'}`}>{WIDGET_LABELS[w.id]}</p>
+          <Segmented<WidgetAlign>
+            value={w.align ?? 'center'}
+            options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]}
+            onChange={a => save(layout.map(x => x.id === w.id ? { ...x, align: a } : x))}
+            className="w-[168px]"
+          />
+          <Toggle value={w.visible} onChange={v => save(layout.map(x => x.id === w.id ? { ...x, visible: v } : x))} />
+        </div>
+      ))}
     </div>
   )
 }
