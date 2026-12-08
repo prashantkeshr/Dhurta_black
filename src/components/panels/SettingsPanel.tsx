@@ -980,9 +980,9 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                     lines: [
                       'Click the ghost icon in the sidebar to enable.',
                       'Opens a new tab in a fully isolated, memory-only session.',
-                      'Traffic and DNS are routed through the bundled Tor network — no VPN account needed.',
+                      'Traffic and DNS go through the bundled Tor network — no VPN account needed. Tor takes about 15–25 s to start; until then Ghost tabs use a faster single-hop proxy and a banner says so.',
                       'Canvas, WebGL, Audio fingerprints are spoofed. WebRTC is blocked. UA rotates every 5 min.',
-                      'All data is wiped the moment you close the ghost tab. Nothing is ever written to disk.',
+                      'Cookies, history and cache live in memory only and are gone when the Ghost tab closes.',
                     ],
                   },
                   {

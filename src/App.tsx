@@ -464,9 +464,14 @@ export default function App() {
         }
         // ── Panels ───────────────────────────────────────────────────────────
         else if (e.key === 'p')                { e.preventDefault(); window.dhurta.printPage() }
-        else if (e.key === 'h')                { e.preventDefault(); setActivePanel(p => p === 'history' ? null : 'history') }
-        else if (e.key === 'b')                { e.preventDefault(); setActivePanel(p => p === 'bookmarks' ? null : 'bookmarks') }
-        else if (e.key === 'j')                { e.preventDefault(); setActivePanel(p => p === 'downloads' ? null : 'downloads') }
+        else if (e.key === 'u' && !e.shiftKey) {
+          e.preventDefault()
+          const u = activeTab?.url ?? ''
+          if (/^https?:\/\//.test(u)) newTab('view-source:' + u, activeTab?.ghost)
+        }
+        else if (e.key === 'h')                { e.preventDefault(); openPage('dhurta://history') }
+        else if (e.key === 'b')                { e.preventDefault(); openPage('dhurta://bookmarks') }
+        else if (e.key === 'j')                { e.preventDefault(); openPage('dhurta://downloads') }
         // ── Ctrl+Shift combos ────────────────────────────────────────────────
         else if (e.shiftKey && (e.key === 'A' || e.key === 'a')) { e.preventDefault(); setActivePanel(p => p === 'ai' ? null : 'ai') }
         else if (e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); reopenTab() }
@@ -477,7 +482,14 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [zoomIn, zoomOut, zoomReset, newTab, closeTab, switchTab, tabs, activeTabId, reopenTab, tabSearchOpen, paletteOpen, activePanel])
+  }, [zoomIn, zoomOut, zoomReset, newTab, closeTab, switchTab, tabs, activeTabId, reopenTab, tabSearchOpen, paletteOpen, activePanel, openPage, activeTab])
+
+  // ⋮ menu → Command Palette
+  useEffect(() => {
+    const open = () => { setTabSearchOpen(false); setPaletteOpen(true) }
+    window.addEventListener('dhurta:openPalette', open)
+    return () => window.removeEventListener('dhurta:openPalette', open)
+  }, [])
 
   // Shortcuts pressed while a web page has focus arrive from the main process.
   useEffect(() => {

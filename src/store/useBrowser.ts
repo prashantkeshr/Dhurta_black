@@ -283,6 +283,8 @@ export function useBrowser() {
         })
       } else if (payload.action === 'navigate' && payload.url) {
         window.dispatchEvent(new CustomEvent('dhurta:navigate', { detail: payload.url }))
+      } else if (payload.action === 'commandPalette') {
+        window.dispatchEvent(new CustomEvent('dhurta:openPalette'))
       } else if (payload.action === 'pinTab' && payload.tabId != null) {
         setTabs(prev => prev.map(t => t.id === payload.tabId ? { ...t, pinned: payload.pinned as boolean } : t))
       } else if (payload.action === 'muteTab' && payload.tabId != null) {
@@ -581,12 +583,6 @@ export function useBrowser() {
     setJsDisabled(result)
   }, [activeTabId])
 
-  const nuclearWipe = useCallback(async () => {
-    if (confirm('NUCLEAR WIPE: This will delete ALL data and quit Dhurta immediately. Proceed?')) {
-      await api().nuclearWipe()
-    }
-  }, [])
-
   const zoomIn = useCallback(async () => {
     if (activeTabId < 0) return
     const level = await api().zoomIn(activeTabId)
@@ -695,7 +691,6 @@ export function useBrowser() {
     openInternalPage,
     toggleGhost,
     toggleJS,
-    nuclearWipe,
     zoomIn,
     zoomOut,
     zoomReset,

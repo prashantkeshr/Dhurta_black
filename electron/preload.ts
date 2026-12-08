@@ -270,7 +270,6 @@ contextBridge.exposeInMainWorld('dhurta', {
 
   // Sidebar apps popup — native BrowserWindow like the download popup
   showAppsPopup: (pos: { x: number; y: number }) => ipcRenderer.invoke('popup:showApps', pos),
-  showToolsPopup: (pos: { x: number; y: number }) => ipcRenderer.invoke('popup:showTools', pos),
   getAppIconDataUrl: (url: string) => ipcRenderer.invoke('apps:getIconDataUrl', url),
 
   // PiP controls from the main window (tab-bar chip)

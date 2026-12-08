@@ -387,7 +387,6 @@ function findExtensionLaunchUrl(manifest: any, extId: string, extPath: string): 
 let _downloadPopupWin: BrowserWindow | null = null
 let _warmthPopupWin:   BrowserWindow | null = null
 let _appsPopupWin:     BrowserWindow | null = null
-let _toolsPopupWin:    BrowserWindow | null = null
 let _sitePopupWin:     BrowserWindow | null = null
 
 // ── Connection-trouble popup ─────────────────────────────────────────────────
@@ -805,7 +804,7 @@ function _isChromeShortcut(i: Electron.Input): boolean {
   if (i.alt && !i.control && !i.shift) return k === 'ArrowLeft' || k === 'ArrowRight'
   if (!i.control || i.alt) return false
   if (i.shift) return ['t', 'k', 'n', 'a', 'r', 'Tab', 'Delete'].includes(k)
-  return ['t', 'w', 'l', 'k', 'Tab', 'h', 'b', 'j', 'f', 'r', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(k)
+  return ['t', 'w', 'l', 'k', 'Tab', 'h', 'b', 'j', 'f', 'r', 'u', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(k)
 }
 
 /**
@@ -2322,19 +2321,6 @@ export function registerIpcHandlers() {
     _appsPopupWin.on('closed', () => { _appsPopupWin = null })
   })
 
-  // Tools popup — native BrowserWindow for Dhurta ecosystem tools
-  ipcMain.handle('popup:showTools', (_e, pos: { x: number; y: number }) => {
-    const win = getMainWindow()
-    if (!win) return
-    if (_toolsPopupWin && !_toolsPopupWin.isDestroyed()) {
-      _toolsPopupWin.close()
-      _toolsPopupWin = null
-      return
-    }
-    _toolsPopupWin = _createPopup(win, path.join(__dirname, 'toolsPopup.html'), 280, 380, pos.x, pos.y)
-    _toolsPopupWin.on('closed', () => { _toolsPopupWin = null })
-  })
-
   // Tools dispatcher — opens the selected tool in the appropriate context
   ipcMain.handle('tools:open', async (_e, toolId: string) => {
     const win = getMainWindow()
@@ -3792,15 +3778,24 @@ export function registerIpcHandlers() {
       win.webContents.send('menu:action', { action, ...payload })
 
     const menu = Menu.buildFromTemplate([
-      // ── Panels ────────────────────────────────────────────────────────────
-      { label: 'History',          click: () => send('panel', { panel: 'history' }) },
-      { label: 'Bookmarks',        click: () => send('panel', { panel: 'bookmarks' }) },
-      { label: 'Downloads',        click: () => send('panel', { panel: 'downloads' }) },
-      { label: 'Data Hub',         click: () => send('panel', { panel: 'data' }) },
+      // ── Tabs ──────────────────────────────────────────────────────────────
+      { label: 'New Tab',          accelerator: 'CmdOrCtrl+T', registerAccelerator: false, click: () => send('newTab') },
+      { label: 'New Ghost Tab',    accelerator: 'CmdOrCtrl+Shift+N', registerAccelerator: false, click: () => send('newGhostTab') },
+      { label: 'Duplicate Tab',    click: () => send('duplicateTab') },
+      { type: 'separator' },
+      // ── Pages (full pages, like the sidebar) ──────────────────────────────
+      { label: 'History',          accelerator: 'CmdOrCtrl+H', registerAccelerator: false, click: () => send('navigate', { url: 'dhurta://history' }) },
+      { label: 'Bookmarks',        accelerator: 'CmdOrCtrl+B', registerAccelerator: false, click: () => send('navigate', { url: 'dhurta://bookmarks' }) },
+      { label: 'Downloads',        accelerator: 'CmdOrCtrl+J', registerAccelerator: false, click: () => send('navigate', { url: 'dhurta://downloads' }) },
       { label: 'Extensions',       click: () => send('panel', { panel: 'extensions' }) },
-      { label: 'Settings',         click: () => send('navigate', { url: 'dhurta://settings' }) },
-      { label: 'Security',         click: () => send('panel', { panel: 'security' }) },
-      { label: 'Transparency',     click: () => send('panel', { panel: 'transparency' }) },
+      { label: 'Privacy & Data', submenu: [
+        { label: 'Dhurta Omni',        click: () => send('navigate', { url: 'dhurta://omni' }) },
+        { label: 'Security Shield',    click: () => send('panel', { panel: 'security' }) },
+        { label: 'My Data Hub',        click: () => send('panel', { panel: 'data' }) },
+        { label: 'Transparency Log',   click: () => send('panel', { panel: 'transparency' }) },
+        { label: 'Privacy Report',     click: () => send('navigate', { url: 'dhurta://privacy' }) },
+      ]},
+      { label: 'Command Palette…', accelerator: 'CmdOrCtrl+K', registerAccelerator: false, click: () => send('commandPalette') },
       { type: 'separator' },
       // ── Page tools ────────────────────────────────────────────────────────
       { label: 'Find in Page',     accelerator: 'CmdOrCtrl+F', click: () => send('findInPage') },
@@ -3811,11 +3806,6 @@ export function registerIpcHandlers() {
       { label: 'Open File…',       click: () => send('urlbarTool', { tool: 'openFile' }) },
       { label: 'Pop Out Page',     click: () => { popOutTab(activeTabId) } },
       { label: 'Video Picture-in-Picture', accelerator: 'Alt+P', registerAccelerator: false, click: () => { togglePipForActiveTab() } },
-      { type: 'separator' },
-      // ── Tab ───────────────────────────────────────────────────────────────
-      { label: 'New Tab',          accelerator: 'CmdOrCtrl+T', click: () => send('newTab') },
-      { label: 'New Ghost Tab',    click: () => send('newGhostTab') },
-      { label: 'Duplicate Tab',    click: () => send('duplicateTab') },
       { type: 'separator' },
       // ── Page ──────────────────────────────────────────────────────────────
       { label: 'Bookmark This Page', click: () => {
@@ -3859,7 +3849,8 @@ export function registerIpcHandlers() {
         wc.isDevToolsOpened() ? wc.closeDevTools() : wc.openDevTools({ mode: 'bottom' })
       }},
       { type: 'separator' },
-      { label: 'Keyboard Shortcuts',  accelerator: '?', click: () => send('panel', { panel: 'shortcuts' }) },
+      { label: 'Keyboard Shortcuts',  accelerator: '?', registerAccelerator: false, click: () => send('panel', { panel: 'shortcuts' }) },
+      { label: 'Settings',            click: () => send('navigate', { url: 'dhurta://settings' }) },
     ])
     menu.popup({ window: win })
   })
