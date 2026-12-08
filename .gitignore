@@ -7,7 +7,6 @@ node_modules/
 /dist/
 /dist-electron/
 /release/
-build/icon.ico
 
 # ── Build output (packages) ───────────────────────────────────
 packages/*/dist/
