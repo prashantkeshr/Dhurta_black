@@ -597,6 +597,9 @@ function openExtensionPopup(
 // ── Pop-out floating window ───────────────────────────────────────────────────
 let popoutWin: BrowserWindow | null = null
 let popoutView: BrowserView | null = null
+// The tab whose own BrowserView is living in the pop-out window right now.
+let popoutTab: Tab | null = null
+let popoutUnhook: (() => void) | null = null
 
 const POPOUT_CHROME_HTML = `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>
@@ -625,11 +628,11 @@ button:disabled:hover{background:none;color:var(--muted)}
   <button id="pin" class="no-drag active" title="Toggle always-on-top">&#128204;</button>
   <div class="sep no-drag"></div>
   <button id="focus" class="no-drag" title="Back to browser (focus)">&#10697;</button>
-  <button id="main" class="no-drag" title="Open in main tab">&#8599;</button>
+  <button id="main" class="no-drag" title="Put back as a tab">&#8599;</button>
   <div class="sep no-drag"></div>
   <button id="min" class="no-drag" title="Minimize">&#9472;</button>
   <button id="max" class="no-drag" title="Maximize">&#9723;</button>
-  <button id="close" class="no-drag" title="Close">&#10005;</button>
+  <button id="close" class="no-drag" title="Close pop-out (page returns to its tab)">&#10005;</button>
 </div>
 <script>
 const a=window.dhurtaPip;
@@ -1665,92 +1668,113 @@ function showTab(id: number) {
 
 const POPOUT_BAR_HEIGHT = 36
 
-function openPopoutWindow(url: string) {
-  // If window already open, just navigate it to the new URL
-  if (popoutWin && !popoutWin.isDestroyed()) {
-    popoutView?.webContents.loadURL(url)
-    popoutWin.focus()
-    return
+// Pop-out moves the tab's real BrowserView into a small always-on-top window —
+// same session (Ghost, container, profile), same page state, no reload, video
+// keeps playing. While popped out the tab leaves the tab strip; closing the
+// pop-out or "Put back" returns it as a tab.
+function popOutTab(tabId: number): { success?: boolean; error?: string } {
+  const tab = tabs.get(tabId)
+  if (!tab || tab.view.webContents.isDestroyed()) return { error: 'No page to pop out' }
+  if (isNewTabUrl(tab.url) || DHURTA_INTERNAL_PAGES.has(tab.url)) return { error: 'Internal pages cannot be popped out' }
+  const win = getMainWindow()
+  if (!win) return { error: 'No browser window' }
+
+  // One pop-out at a time: return the current one first.
+  if (popoutTab) returnPoppedTab()
+
+  // Detach from the main window and the tab strip.
+  win.removeBrowserView(tab.view)
+  tabs.delete(tab.id)
+  popoutTab = tab
+  popoutView = tab.view
+  let nextId = -1
+  if (activeTabId === tab.id) {
+    const remaining = [...tabs.keys()]
+    if (remaining.length) { nextId = remaining[remaining.length - 1]; showTab(nextId) }
+    else activeTabId = -1
   }
+  safeSend(win, 'tab:detached', { id: tab.id, nextId })
 
-  popoutWin = new BrowserWindow({
-    width: 480,
-    height: 340,
-    minWidth: 300,
-    minHeight: 180,
-    alwaysOnTop: true,
-    frame: false,
-    resizable: true,
-    movable: true,
-    hasShadow: true,
-    roundedCorners: true,
-    backgroundColor: '#0D1015',
-    webPreferences: {
-      preload: path.join(__dirname, 'popoutPreload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  })
-
-  popoutWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(POPOUT_CHROME_HTML)}`)
-
-  // Content BrowserView — shares the same session as normal tabs
-  popoutView = new BrowserView({
-    webPreferences: {
-      preload: path.join(__dirname, 'webviewPreload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      partition: 'persist:default',
-    },
-  })
-
-  popoutWin.addBrowserView(popoutView)
-
-  const resizeContent = () => {
-    if (!popoutWin || popoutWin.isDestroyed() || !popoutView) return
-    const [w, h] = popoutWin.getContentSize()
-    popoutView!.setBounds({ x: 0, y: POPOUT_BAR_HEIGHT, width: w, height: Math.max(0, h - POPOUT_BAR_HEIGHT) })
-  }
-
-  popoutView.setAutoResize({ width: true, height: true })
-  resizeContent()
-  popoutWin.on('resize', resizeContent)
-  popoutWin.on('maximize',   () => popoutWin?.webContents.send('pip:maximizeState', true))
-  popoutWin.on('unmaximize', () => popoutWin?.webContents.send('pip:maximizeState', false))
-
-  popoutView.webContents.loadURL(url)
-
-  const sendNavState = () => {
-    if (!popoutView || popoutWin?.isDestroyed()) return
-    popoutWin?.webContents.send('pip:navState', {
-      canGoBack: popoutView.webContents.canGoBack(),
-      canGoForward: popoutView.webContents.canGoForward(),
+  if (!popoutWin || popoutWin.isDestroyed()) {
+    popoutWin = new BrowserWindow({
+      width: 480, height: 340, minWidth: 300, minHeight: 180,
+      alwaysOnTop: true, frame: false, resizable: true, movable: true,
+      hasShadow: true, roundedCorners: true, backgroundColor: '#0D1015',
+      title: tab.title || 'Dhurta pop-out',
+      webPreferences: { preload: path.join(__dirname, 'popoutPreload.js'), contextIsolation: true, nodeIntegration: false },
     })
+    popoutWin.setAlwaysOnTop(true, 'screen-saver')
+    popoutWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(POPOUT_CHROME_HTML)}`)
+    const pw = popoutWin
+    pw.on('resize', () => layoutPopout())
+    pw.on('maximize',   () => pw.webContents.send('pip:maximizeState', true))
+    pw.on('unmaximize', () => pw.webContents.send('pip:maximizeState', false))
+    // Hand the page back BEFORE the window goes away, so its view survives.
+    pw.on('close', () => { if (popoutTab) returnPoppedTab() })
+    pw.on('closed', () => {
+      popoutWin = null
+      const mainWin = getMainWindow()
+      if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); mainWin.moveTop() }
+    })
+    pw.webContents.once('did-finish-load', () => sendPopoutState())
   }
 
-  // Forward URL / title / nav-state changes to the chrome bar
-  popoutView.webContents.on('did-navigate', (_e, navUrl) => {
-    popoutWin?.webContents.send('pip:urlChanged', navUrl)
-    sendNavState()
-  })
-  popoutView.webContents.on('did-navigate-in-page', () => sendNavState())
-  popoutView.webContents.on('page-title-updated', (_e, title) => {
-    popoutWin?.webContents.send('pip:titleChanged', title)
-  })
+  popoutWin.addBrowserView(tab.view)
+  tab.view.setAutoResize({ width: false, height: false })
+  layoutPopout()
 
-  popoutWin.on('closed', () => {
-    popoutWin = null
-    popoutView = null
-    // Closing the pop-out (✕ button, Alt+F4, etc.) should also bring the main
-    // browser window forward — matches the video PiP's "close also refocuses
-    // the browser" behavior for a consistent "back to browser" experience.
-    const mainWin = getMainWindow()
-    if (mainWin) {
-      if (mainWin.isMinimized()) mainWin.restore()
-      mainWin.focus()
-      mainWin.moveTop()
-    }
-  })
+  // Keep the pop-out's bar in sync with the page.
+  const wc = tab.view.webContents
+  const onNav = () => sendPopoutState()
+  const onTitle = (_e: Electron.Event, title: string) => { if (popoutWin && !popoutWin.isDestroyed()) { popoutWin.setTitle(title); popoutWin.webContents.send('pip:titleChanged', title) } }
+  wc.on('did-navigate', onNav)
+  wc.on('did-navigate-in-page', onNav)
+  wc.on('page-title-updated', onTitle)
+  popoutUnhook = () => {
+    wc.removeListener('did-navigate', onNav)
+    wc.removeListener('did-navigate-in-page', onNav)
+    wc.removeListener('page-title-updated', onTitle)
+  }
+  sendPopoutState()
+  popoutWin.show()
+  popoutWin.focus()
+  return { success: true }
+}
+
+function layoutPopout() {
+  if (!popoutWin || popoutWin.isDestroyed() || !popoutView) return
+  const [w, h] = popoutWin.getContentSize()
+  popoutView.setBounds({ x: 0, y: POPOUT_BAR_HEIGHT, width: w, height: Math.max(0, h - POPOUT_BAR_HEIGHT) })
+}
+
+function sendPopoutState() {
+  if (!popoutWin || popoutWin.isDestroyed() || !popoutView || popoutView.webContents.isDestroyed()) return
+  const wc = popoutView.webContents
+  popoutWin.webContents.send('pip:urlChanged', wc.getURL())
+  popoutWin.webContents.send('pip:titleChanged', wc.getTitle())
+  popoutWin.webContents.send('pip:navState', { canGoBack: wc.canGoBack(), canGoForward: wc.canGoForward() })
+}
+
+/** Move the popped-out page back into the main window as a tab. */
+function returnPoppedTab() {
+  const tab = popoutTab
+  if (!tab) return
+  popoutTab = null
+  popoutView = null
+  popoutUnhook?.(); popoutUnhook = null
+  if (popoutWin && !popoutWin.isDestroyed()) {
+    try { popoutWin.removeBrowserView(tab.view) } catch (_) {}
+  }
+  if (tab.view.webContents.isDestroyed()) return
+  tabs.set(tab.id, tab)
+  tab.url = tab.view.webContents.getURL() || tab.url
+  tab.title = tab.view.webContents.getTitle() || tab.title
+  showTab(tab.id)
+  const win = getMainWindow()
+  if (win) {
+    safeSend(win, 'tab:attached', { id: tab.id })
+    if (win.isMinimized()) win.restore()
+  }
 }
 
 // Every non-ghost session that VPN/kill-switch proxy changes must reach:
@@ -1760,7 +1784,7 @@ function getNonGhostSessions(): Electron.Session[] {
   return [
     session.defaultSession,
     session.fromPartition('persist:default'),
-    ...[...tabs.values()]
+    ...[...tabs.values(), ...(popoutTab ? [popoutTab] : [])]
       .filter(t => !t.ghost && !t.view.webContents.isDestroyed())
       .map(t => t.view.webContents.session),
   ]
@@ -2062,7 +2086,8 @@ function setupMediaDetection() {
 
 export function saveSession() {
   try {
-    const tabsToSave = [...tabs.values()]
+    // A popped-out tab is still a tab — restore it next launch too.
+    const tabsToSave = [...tabs.values(), ...(popoutTab ? [popoutTab] : [])]
       .filter((t) => !t.ghost && !isNewTabUrl(t.url))
       .map((t) => ({ url: t.url, title: t.title, containerId: t.containerId }))
     getDb()
@@ -3696,11 +3721,7 @@ export function registerIpcHandlers() {
       { label: opts?.theme === 'light' ? 'Dark Theme' : 'Light Theme', click: () => send('urlbarTool', { tool: 'theme' }) },
       { label: 'Show Bookmarks Bar', type: 'checkbox', checked: !!opts?.showBookmarksBar, click: () => send('urlbarTool', { tool: 'bookmarksBar' }) },
       { label: 'Open File…',       click: () => send('urlbarTool', { tool: 'openFile' }) },
-      { label: 'Pop Out Page',     click: () => {
-        const tab = tabs.get(activeTabId)
-        const url = tab?.url ?? ''
-        if (!isNewTabUrl(url)) openPopoutWindow(url)
-      }},
+      { label: 'Pop Out Page',     click: () => { popOutTab(activeTabId) } },
       { label: 'Video Picture-in-Picture', accelerator: 'Alt+P', registerAccelerator: false, click: () => { togglePipForActiveTab() } },
       { type: 'separator' },
       // ── Tab ───────────────────────────────────────────────────────────────
@@ -3759,16 +3780,8 @@ export function registerIpcHandlers() {
   // Video PiP — triggers HTML5 requestPictureInPicture() on the playing video
   ipcMain.handle('pip:videoMode', () => togglePipForActiveTab())
 
-  // Page pop-out — detach current URL into a floating always-on-top window
-  ipcMain.handle('pip:openPage', (_e, url?: string) => {
-    const tab = tabs.get(activeTabId)
-    const targetUrl = url || tab?.url || 'about:blank'
-    if (!targetUrl || targetUrl === 'dhurta://newtab' || targetUrl === 'about:blank') {
-      return { error: 'No page to pop out' }
-    }
-    openPopoutWindow(targetUrl)
-    return { success: true }
-  })
+  // Page pop-out — move the active tab into a floating always-on-top window
+  ipcMain.handle('pip:openPage', () => popOutTab(activeTabId))
 
   ipcMain.handle('pip:winClose', () => {
     if (popoutWin && !popoutWin.isDestroyed()) popoutWin.close()
@@ -3814,12 +3827,7 @@ export function registerIpcHandlers() {
   })
 
   ipcMain.handle('pip:openInMain', () => {
-    if (!popoutView) return
-    const url = popoutView.webContents.getURL()
-    if (url) {
-      const win = getMainWindow()
-      win?.webContents.send('pip:loadInMain', url)
-    }
+    returnPoppedTab()
     if (popoutWin && !popoutWin.isDestroyed()) popoutWin.close()
   })
 

@@ -26,7 +26,7 @@ const VALID_CHANNELS = new Set([
   'permission:notify',
   'captcha:detected',
   'media:detected', 'media:job', 'media:installProgress',
-  'tab:hasVideo', 'pip:error',
+  'tab:hasVideo', 'pip:error', 'tab:detached', 'tab:attached',
 ])
 
 contextBridge.exposeInMainWorld('dhurta', {

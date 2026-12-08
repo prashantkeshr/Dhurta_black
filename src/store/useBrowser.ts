@@ -210,6 +210,27 @@ export function useBrowser() {
       })
     }
 
+    // Pop-out moved a tab's page into its own window: drop it from the strip
+    // (it isn't closed) and focus whatever main activated instead.
+    const onTabDetached = async (data: { id: number; nextId: number }) => {
+      let all = await api().getTabs()
+      if (!all.length) { await api().createTab(); all = await api().getTabs() }
+      setTabs(all)
+      const next = all.find(t => t.id === data.nextId) ?? all[all.length - 1]
+      if (next) {
+        setActiveTabId(next.id)
+        setUrlInput(next.url)
+        if (data.nextId !== next.id) await api().switchTab(next.id)
+      }
+    }
+    // The pop-out closed or was put back: the page is a tab again, and active.
+    const onTabAttached = async (data: { id: number }) => {
+      const all = await api().getTabs()
+      setTabs(all)
+      const t = all.find(x => x.id === data.id)
+      if (t) { setActiveTabId(t.id); setUrlInput(t.url) }
+    }
+
     const onMenuAction = (payload: { action: string; panel?: string; url?: string; tabId?: number; ghost?: boolean; containerId?: number | null; pinned?: boolean; muted?: boolean }) => {
       if (payload.action === 'panel' && payload.panel) {
         setActivePanel(payload.panel as Panel)
@@ -311,6 +332,8 @@ export function useBrowser() {
     api().on('tab:openUrl', onOpenUrl as never)
     api().on('browser:fullscreen', onVideoFullscreen as never)
     api().on('pip:loadInMain', onPipLoadInMain as never)
+    api().on('tab:detached', onTabDetached as never)
+    api().on('tab:attached', onTabAttached as never)
     api().on('menu:action', onMenuAction as never)
     api().on('context-menu:action', onMenuAction as never)
     api().on('ghost:tor-crashed', onTorCrashed as never)
@@ -331,6 +354,8 @@ export function useBrowser() {
       api().off('tab:openUrl', onOpenUrl as never)
       api().off('browser:fullscreen', onVideoFullscreen as never)
       api().off('pip:loadInMain', onPipLoadInMain as never)
+      api().off('tab:detached', onTabDetached as never)
+      api().off('tab:attached', onTabAttached as never)
       api().off('menu:action', onMenuAction as never)
       api().off('context-menu:action', onMenuAction as never)
       api().off('ghost:tor-crashed', onTorCrashed as never)
