@@ -795,16 +795,33 @@ let dynamicContentLeft = -1
 // Space reserved below the page (the dev status bar); 0 while it is hidden (video fullscreen).
 let dynamicContentBottom = STATUS_BAR_HEIGHT
 
-/** Keys the browser chrome owns even when a web page has keyboard focus. */
-function _isChromeShortcut(i: Electron.Input): boolean {
-  if (i.meta) return false
+/**
+ * Chrome's reserved shortcuts: the browser handles these even while a page has
+ * focus, and the page never sees them (new/close tab, cycle tabs, reopen tab,
+ * new private window).
+ */
+function _isReservedShortcut(i: Electron.Input): boolean {
+  if (i.meta || i.alt || !i.control) return false
   const k = i.key.length === 1 ? i.key.toLowerCase() : i.key
-  if (k === 'F5') return !i.alt && !i.shift
-  if (k === 'F11' || k === 'F12') return !i.control && !i.alt && !i.shift
-  if (i.alt && !i.control && !i.shift) return k === 'ArrowLeft' || k === 'ArrowRight'
-  if (!i.control || i.alt) return false
-  if (i.shift) return ['t', 'k', 'n', 'a', 'r', 'Tab', 'Delete'].includes(k)
-  return ['t', 'w', 'l', 'k', 'Tab', 'h', 'b', 'j', 'f', 'r', 'u', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(k)
+  if (i.shift) return k === 't' || k === 'n' || k === 'Tab'
+  return k === 't' || k === 'w' || k === 'Tab'
+}
+
+/** Validates a page-relayed shortcut ('shortcut:page') before it reaches the chrome. */
+function _pageShortcut(raw: unknown): { key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean } | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.key !== 'string' || r.key.length > 16 || typeof r.code !== 'string' || r.code.length > 24) return null
+  const out = { key: r.key, code: r.code, ctrl: r.ctrl === true, shift: r.shift === true, alt: r.alt === true }
+  const k = out.key.length === 1 ? out.key.toLowerCase() : out.key
+  const ok =
+    (k === 'F5' && !out.alt && !out.shift) ||
+    ((k === 'F11' || k === 'F12') && !out.ctrl && !out.alt && !out.shift) ||
+    (out.alt && !out.ctrl && !out.shift && (k === 'ArrowLeft' || k === 'ArrowRight')) ||
+    (out.ctrl && !out.alt && (out.shift
+      ? ['k', 'a', 'r', 'Delete', '+'].includes(k)
+      : ['l', 'k', 'h', 'b', 'j', 'f', 'r', 'u', 'p', '=', '+', '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(k)))
+  return ok ? out : null
 }
 
 /**
@@ -1427,28 +1444,13 @@ function attachViewEvents(tab: Tab) {
       if (tab.id === activeTabId) togglePipForActiveTab()
       return
     }
-    // Browser shortcuts (Ctrl+T/W/L/K/Tab, F5, Alt+← …) must work while a page has
-    // focus too. There is no application menu, so hand them to the browser chrome.
-    if (input.type === 'keyDown' && popoutTab?.id !== tab.id && _isChromeShortcut(input)) {
+    // Keys the browser always owns (Chrome's "reserved" set) never reach the page.
+    // Everything else is page-first: webviewPreload relays it as 'shortcut:page'
+    // only if the page didn't preventDefault() it.
+    if (input.type === 'keyDown' && popoutTab?.id !== tab.id && _isReservedShortcut(input)) {
       e.preventDefault()
       safeSend(win, 'shortcut:forward', { key: input.key, code: input.code, ctrl: input.control, shift: input.shift, alt: input.alt })
       return
-    }
-    if (input.type !== 'keyDown' || !input.control || input.meta || input.shift) return
-    let next: number | null = null
-    if (input.key === '=' || input.key === '+') {
-      next = Math.min(3, Math.round((wc.getZoomFactor() + 0.1) * 10) / 10)
-    } else if (input.key === '-') {
-      next = Math.max(0.3, Math.round((wc.getZoomFactor() - 0.1) * 10) / 10)
-    } else if (input.key === '0') {
-      next = 1
-    } else if (input.key === 'p') {
-      e.preventDefault()
-      wc.print()
-    }
-    if (next !== null) {
-      wc.setZoomFactor(next)
-      safeSend(win, 'zoom:level', { tabId: tab.id, level: next })
     }
   })
 
@@ -1481,6 +1483,10 @@ function attachViewEvents(tab: Tab) {
       w?.webContents.send('pip:closed')
     } else if (channel === 'pip:hasVideo') {
       if (w) safeSend(w, 'tab:hasVideo', { id: tab.id, hasVideo: true })
+    } else if (channel === 'shortcut:page') {
+      // Page-first shortcut the page didn't use — only from the active tab in the main window.
+      const sc = _pageShortcut(args[0])
+      if (sc && w && tab.id === activeTabId && popoutTab?.id !== tab.id) safeSend(w, 'shortcut:forward', sc)
     } else if (channel === 'window:focusMain') {
       if (w) { if (w.isMinimized()) w.restore(); w.focus(); w.moveTop() }
     }

@@ -137,6 +137,39 @@ try {
     } catch (_) {}
   })()
 
+  // ── Browser shortcuts, page first (Chrome's model) ─────────────────────────────
+  // Keys like Ctrl+B, Ctrl+K, Ctrl+F, Ctrl+H, F5 belong to the page first —
+  // Google Docs uses Ctrl+B for bold, GitHub uses Ctrl+K for search. We listen
+  // in the capture phase (so a page's stopPropagation can't hide the key from
+  // us), wait until the page has had its turn, and only hand the key to the
+  // browser if the page didn't call preventDefault(). Keys the browser always
+  // owns (Ctrl+T/W, Ctrl+Tab, Ctrl+Shift+T/N) are handled in the main process.
+  ;(function setupShortcutRelay() {
+    var ipcRenderer = null
+    try { ipcRenderer = require('electron').ipcRenderer } catch (_) {}
+    if (!ipcRenderer) return
+    var CTRL = ['l', 'k', 'h', 'b', 'j', 'f', 'r', 'u', 'p', '=', '+', '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
+    var CTRL_SHIFT = ['k', 'a', 'r', 'Delete', '+']
+    function wanted(e) {
+      if (e.metaKey) return false
+      var k = e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key
+      if (k === 'F5') return !e.altKey && !e.shiftKey
+      if (k === 'F11' || k === 'F12') return !e.ctrlKey && !e.altKey && !e.shiftKey
+      if (e.altKey && !e.ctrlKey && !e.shiftKey) return k === 'ArrowLeft' || k === 'ArrowRight'
+      if (!e.ctrlKey || e.altKey) return false
+      return (e.shiftKey ? CTRL_SHIFT : CTRL).indexOf(k) >= 0
+    }
+    window.addEventListener('keydown', function (e) {
+      if (!e.isTrusted || !wanted(e)) return
+      setTimeout(function () {
+        if (e.defaultPrevented) return
+        try {
+          ipcRenderer.send('shortcut:page', { key: e.key, code: e.code, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey })
+        } catch (_) {}
+      }, 0)
+    }, true)
+  })()
+
   // ── Gesture detection ─────────────────────────────────────────────────────────
   ;(function setupGestures() {
     const ipcRenderer = (function () {
