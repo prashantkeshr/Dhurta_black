@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { Container, Panel, RequestEntry, Tab } from '../types'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { useTabRequestCount } from '../hooks/useTabRequests'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
@@ -109,23 +110,6 @@ function Item({ as, className = '', children, ...rest }: {
     )
   }
   return <span className={cls} title={rest.title}>{children}</span>
-}
-
-/** Live count of requests the active tab has made (the main process keeps the last 500). */
-function useTabRequestCount(tabId: number | undefined) {
-  const [count, setCount] = useState(0)
-  useEffect(() => {
-    setCount(0)
-    if (!isElectron || !tabId || tabId <= 0) return
-    let active = true
-    window.dhurta.getRequests(tabId).then(list => { if (active) setCount(list.length) }).catch(() => {})
-    const handler = (payload: { tabId: number; entry: RequestEntry }) => {
-      if (payload?.tabId === tabId) setCount(c => Math.min(500, c + 1))
-    }
-    window.dhurta.on('interceptor:request', handler as never)
-    return () => { active = false; window.dhurta.off('interceptor:request', handler as never) }
-  }, [tabId])
-  return count
 }
 
 function useContainerName(containerId: number | null) {

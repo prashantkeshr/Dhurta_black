@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { RequestEntry } from '../../types'
 import { Panel, PanelHeader, PanelBody, IconBtn, EmptyState, Btn } from './PanelKit'
 import Icon from '../ui/Icon'
+import { useTabRequests } from '../../hooks/useTabRequests'
 
 const api = () => window.dhurta
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
@@ -24,29 +25,15 @@ type View = 'requests' | 'xhr'
 
 /** Figma "Interceptor" (2:482): live traffic list, selected request detail, action bar. */
 export default function InterceptorPanel({ activeTabId }: Props) {
-  const [requests, setRequests] = useState<RequestEntry[]>([])
   const [paused, setPaused] = useState(false)
+  const [requests, setRequests] = useTabRequests(activeTabId, { paused, cap: 500 })
   const [view, setView] = useState<View>('requests')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
 
-  useEffect(() => {
-    setRequests([]); setSelectedId(null)
-    if (!isElectron) return
-    api().getRequests(activeTabId).then(setRequests).catch(() => {})
-  }, [activeTabId])
-
-  useEffect(() => {
-    if (!isElectron) return
-    const handler = (data: { tabId: number; entry: RequestEntry }) => {
-      if (data.tabId !== activeTabId || paused) return
-      setRequests(prev => [...prev, data.entry].slice(-500))
-    }
-    api().on('interceptor:request', handler as never)
-    return () => api().off('interceptor:request', handler as never)
-  }, [activeTabId, paused])
+  useEffect(() => { setSelectedId(null) }, [activeTabId])
 
   useEffect(() => {
     if (!paused && stickToBottom.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight

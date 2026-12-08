@@ -736,6 +736,13 @@ interface RequestEntry {
   type: string
   timestamp: number
   status?: number
+  responseStart?: number
+  end?: number
+  size?: number
+  mimeType?: string
+  fromCache?: boolean
+  ip?: string
+  error?: string
 }
 
 let tabIdCounter = 1
@@ -943,6 +950,7 @@ function attachViewEvents(tab: Tab) {
   if (!win) return
 
   const wc = tab.view.webContents
+  _attachNetCapture(wc.session)
 
   // Fires when the user clicks into the page. The renderer uses it to close an
   // unpinned side panel ("click anywhere else to dismiss") — the page lives in
@@ -1615,25 +1623,6 @@ function attachViewEvents(tab: Tab) {
 
     Menu.buildFromTemplate(items).popup({ window: win })
   })
-
-  // API Interceptor
-  wc.session.webRequest.onSendHeaders(
-    { urls: ['*://*/*'] },
-    (details) => {
-      const entry: RequestEntry = {
-        id: String(details.id),
-        method: details.method,
-        url: details.url,
-        type: details.resourceType,
-        timestamp: Date.now(),
-      }
-      tab.requests.push(entry)
-      if (tab.requests.length > 500) tab.requests.shift()
-      if (!win.webContents.isDestroyed()) {
-        win.webContents.send('interceptor:request', { tabId: tab.id, entry })
-      }
-    }
-  )
 }
 
 // When a tab has no more back history, "going back" returns to the home page
@@ -1932,6 +1921,95 @@ function _isMediaUrl(url: string): boolean {
   return STREAM_EXT_RE.test(url.split('?')[0].split('#')[0])
 }
 
+// ── Network capture (Network + Interceptor panels, status bar) ──────────────
+// Electron keeps ONE listener per webRequest event per session, and tabs share
+// sessions (persist:default, containers). So capture is wired once per session
+// and each request is routed to its tab by webContentsId. Updates are batched
+// (~8/s) so a busy page can't flood the renderer with IPC.
+const _netSessions = new WeakSet<Electron.Session>()
+const _netPending = new Map<string, { tabId: number; entry: RequestEntry }>()
+const _netQueue = new Map<number, Map<string, RequestEntry>>()
+let _netFlushTimer: ReturnType<typeof setTimeout> | null = null
+
+function _netTabFor(webContentsId: number | undefined): Tab | undefined {
+  if (!webContentsId) return undefined
+  for (const t of tabs.values()) if (!t.view.webContents.isDestroyed() && t.view.webContents.id === webContentsId) return t
+  return undefined
+}
+
+function _netQueueUpdate(tabId: number, entry: RequestEntry) {
+  let m = _netQueue.get(tabId)
+  if (!m) { m = new Map(); _netQueue.set(tabId, m) }
+  m.set(entry.id, entry)
+  if (_netFlushTimer) return
+  _netFlushTimer = setTimeout(() => {
+    _netFlushTimer = null
+    const win = getMainWindow()
+    const batch = [..._netQueue.entries()].map(([id, es]) => ({ tabId: id, entries: [...es.values()] }))
+    _netQueue.clear()
+    if (win && !win.isDestroyed()) win.webContents.send('interceptor:batch', batch)
+  }, 120)
+}
+
+function _netHeader(headers: Record<string, string[]> | undefined, name: string): string | undefined {
+  if (!headers) return undefined
+  for (const k of Object.keys(headers)) if (k.toLowerCase() === name) return headers[k]?.[0]
+  return undefined
+}
+
+// Called from the media sniffer's onResponseStarted (the session's only slot).
+function _netOnResponseStarted(details: Electron.OnResponseStartedListenerDetails) {
+  const p = _netPending.get(String(details.id))
+  if (!p) return
+  p.entry.responseStart = Date.now()
+  p.entry.status = details.statusCode
+  _netQueueUpdate(p.tabId, p.entry)
+}
+
+function _attachNetCapture(sess: Electron.Session) {
+  if (_netSessions.has(sess)) return
+  _netSessions.add(sess)
+  const filter = { urls: ['*://*/*'] }
+  sess.webRequest.onSendHeaders(filter, details => {
+    const tab = _netTabFor(details.webContentsId)
+    if (!tab) return
+    const entry: RequestEntry = {
+      id: String(details.id), method: details.method, url: details.url,
+      type: details.resourceType, timestamp: Date.now(),
+    }
+    tab.requests.push(entry)
+    if (tab.requests.length > 500) tab.requests.shift()
+    _netPending.set(entry.id, { tabId: tab.id, entry })
+    if (_netPending.size > 2000) _netPending.delete(_netPending.keys().next().value as string)
+    _netQueueUpdate(tab.id, entry)
+  })
+  sess.webRequest.onCompleted(filter, details => {
+    const key = String(details.id)
+    const p = _netPending.get(key)
+    if (!p) return
+    _netPending.delete(key)
+    const e = p.entry
+    e.end = Date.now()
+    e.status = details.statusCode
+    e.fromCache = details.fromCache
+    e.ip = (details as { ip?: string }).ip
+    const len = Number(_netHeader(details.responseHeaders, 'content-length'))
+    if (isFinite(len) && len >= 0) e.size = len
+    const ct = _netHeader(details.responseHeaders, 'content-type')
+    if (ct) e.mimeType = ct.split(';')[0].trim()
+    _netQueueUpdate(p.tabId, e)
+  })
+  sess.webRequest.onErrorOccurred(filter, details => {
+    const key = String(details.id)
+    const p = _netPending.get(key)
+    if (!p) return
+    _netPending.delete(key)
+    p.entry.end = Date.now()
+    p.entry.error = details.error.replace(/^net::/, '')
+    _netQueueUpdate(p.tabId, p.entry)
+  })
+}
+
 function _isStreamFragment(url: string): boolean {
   return /(^https?:\/\/[^/]*googlevideo\.com\/)|\/videoplayback\?|[?&](range|rn|sq|rbuf)=|\.(m4s|ts|cmfv|cmfa)(\?|$)|\/(seg|segment|chunk|frag)[-_]?\d+/i.test(url)
 }
@@ -1940,6 +2018,7 @@ function _attachMediaSniffSession(sess: Electron.Session) {
   sess.webRequest.onResponseStarted(
     { urls: ['http://*/*', 'https://*/*'] },
     (details) => {
+      _netOnResponseStarted(details)
       try {
         const ct = (details.responseHeaders?.['content-type']?.[0] || '').toLowerCase()
         const url = details.url

@@ -10,7 +10,7 @@ const _wrappers = new Map<string, Map<Function, (...args: unknown[]) => void>>()
 const VALID_CHANNELS = new Set([
   'tab:updated', 'tab:titleChanged', 'tab:faviconChanged',
   'tab:loadStart', 'tab:loadStop', 'tab:loadError', 'view:focused',
-  'interceptor:request', 'bridge:incoming', 'tab:openUrl',
+  'interceptor:batch', 'bridge:incoming', 'tab:openUrl',
   'zoom:level', 'browser:fullscreen',
   'download:start', 'download:update', 'download:done',
   'pip:loadInMain', 'menu:action', 'context-menu:action',

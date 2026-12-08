@@ -87,8 +87,20 @@ export interface RequestEntry {
   method: string
   url: string
   type: string
+  /** Request sent (ms epoch). */
   timestamp: number
   status?: number
+  /** First response byte (ms epoch). */
+  responseStart?: number
+  /** Finished or failed (ms epoch). */
+  end?: number
+  /** Content-Length when the server sent one. */
+  size?: number
+  mimeType?: string
+  fromCache?: boolean
+  ip?: string
+  /** Chromium net error, e.g. ERR_BLOCKED_BY_CLIENT. */
+  error?: string
 }
 
 export type Panel =
