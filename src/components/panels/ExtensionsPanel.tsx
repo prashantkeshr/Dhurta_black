@@ -21,9 +21,12 @@ export default function ExtensionsPanel() {
     try { setExtensions(await api().getExtensions()) } catch { /* ignore */ }
   }, [])
 
+  const toastTimer = React.useRef<ReturnType<typeof setTimeout>>()
   const showToast = (text: string, ok = true) => {
     setToast({ text, ok })
-    setTimeout(() => setToast(null), 4000)
+    clearTimeout(toastTimer.current)
+    // Errors stay until dismissed — they usually explain what to fix.
+    if (ok) toastTimer.current = setTimeout(() => setToast(null), 4000)
   }
 
   useEffect(() => { refresh() }, [refresh])
@@ -49,14 +52,17 @@ export default function ExtensionsPanel() {
     if (r.error && r.error !== 'Cancelled') showToast(r.error, false)
     else if (r.id) { showToast(`Installed ${r.name} v${r.version}`); await refresh() }
   })
+  // One field takes a Chrome Web Store link/ID or a Firefox Add-ons link/name.
+  const webStoreId = (v: string) => v.match(/(?:^|\/)([a-p]{32})(?:[/?#]|$)/)?.[1] ?? null
   const handleInstallBySlug = () => {
     const s = slug.trim()
     if (!s) return
-    setSlug('')
     withLoading(async () => {
-      const r = await api().installExtensionFromAMO(s)
+      const wsId = webStoreId(s)
+      showToast(wsId ? 'Downloading from Chrome Web Store…' : 'Downloading from Firefox Add-ons…')
+      const r = wsId ? await api().installExtensionFromWebStore(wsId) : await api().installExtensionFromAMO(s)
       if (r.error) showToast(r.error, false)
-      else if (r.id) { showToast(`Installed ${r.name}`); await refresh() }
+      else if (r.id) { setSlug(''); showToast(`Installed ${r.name}`); await refresh() }
     })
   }
   const handleRemove = async (ext: Extension) => {
@@ -93,22 +99,25 @@ export default function ExtensionsPanel() {
       <PanelSearch value={query} onChange={setQuery} placeholder="Search extensions…" />
 
       {toast && (
-        <div role="status" className={`mx-3 mt-2 rounded-lg px-3 py-2 text-[12px] ${toast.ok ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger'}`}>{toast.text}</div>
+        <div role={toast.ok ? 'status' : 'alert'} className={`mx-3 mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-[12px] leading-[17px] ${toast.ok ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger'}`}>
+          <span className="min-w-0 flex-1 break-words">{toast.text}</span>
+          <button type="button" onClick={() => setToast(null)} aria-label="Dismiss" className="shrink-0 opacity-70 hover:opacity-100">✕</button>
+        </div>
       )}
 
       <PanelBody className="pb-2">
         {showMore && (
           <div className="mx-3 mt-2 flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
-            <p className="text-[12px] text-text">Install from Firefox Add-ons</p>
+            <p className="text-[12px] text-text">Install from a store link</p>
             <form className="flex gap-2" onSubmit={e => { e.preventDefault(); handleInstallBySlug() }}>
-              <TextInput value={slug} onChange={e => setSlug(e.target.value)} placeholder="Add-on slug, e.g. ublock-origin" className="flex-1" aria-label="Add-on slug" />
+              <TextInput value={slug} onChange={e => setSlug(e.target.value)} placeholder="Chrome Web Store or Firefox Add-ons link" className="flex-1" aria-label="Store link, extension ID or add-on name" />
               <Btn type="submit" variant="secondary" disabled={!slug.trim() || loading}>{loading ? 'Installing…' : 'Install'}</Btn>
             </form>
             <div className="flex gap-2">
               <Btn variant="ghost" className="flex-1" onClick={handleLoad} disabled={loading}>Load unpacked</Btn>
-              <Btn variant="ghost" className="flex-1" onClick={handleLoadCrx} disabled={loading}>Load .crx file</Btn>
+              <Btn variant="ghost" className="flex-1" onClick={handleLoadCrx} disabled={loading}>Install from file</Btn>
             </div>
-            <p className="text-[11px] leading-[16px] text-muted">Extensions run on every normal tab. Ghost tabs are isolated, so extensions never run inside them.</p>
+            <p className="text-[11px] leading-[16px] text-muted">Paste a store link, a 32-letter Chrome extension ID or a Firefox add-on name. Files can be .crx, .xpi or .zip. Extensions run on normal and container tabs; Ghost tabs stay isolated.</p>
           </div>
         )}
 

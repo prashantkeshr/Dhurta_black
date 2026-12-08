@@ -291,6 +291,7 @@ export interface DhurtaAPI {
   loadExtension(): Promise<{ id?: string; name?: string; version?: string; error?: string }>
   loadCrxExtension(): Promise<{ id?: string; name?: string; version?: string; error?: string }>
   installExtensionFromAMO(slug: string): Promise<{ id?: string; name?: string; error?: string }>
+  installExtensionFromWebStore(extId: string): Promise<{ id?: string; name?: string; error?: string }>
   getExtensions(): Promise<Extension[]>
   removeExtension(id: string): Promise<boolean>
   toggleExtension(id: string): Promise<{ enabled?: boolean; newId?: string; error?: string }>

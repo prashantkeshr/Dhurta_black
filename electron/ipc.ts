@@ -28,6 +28,7 @@ import { enableAdBlocker, getBlockedCount, getBlockedLog } from './adBlocker'
 import { isLockEnabled, verifyPin, verifyRecovery, setupPin, changePin, clearPin } from './appLock'
 import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
+import { unpackExtension, downloadWebStoreCrx, httpsGetFollow, stripReservedEntries, friendlyLoadError, ExtInstallError } from './extInstall'
 import {
   dbGetContainers, dbCreateContainer, dbUpdateContainer, dbDeleteContainer,
   clearContainerData, partitionForContainer, touchContainerSession,
@@ -78,18 +79,91 @@ function removeFromExtRegistry(id: string): string | null {
   return (entry && entry.source !== 'unpacked') ? entry.path : null
 }
 
-async function _loadExtIntoSessions(extPath: string): Promise<Electron.Extension | null> {
-  try {
-    const ext = await session.defaultSession.loadExtension(extPath, { allowFileAccess: true })
-    try { await session.fromPartition('persist:default').loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
+// Load an extension into every browsing session. Returns the real Chromium
+// error (made readable) instead of swallowing it, so the UI can show it.
+async function _loadExt(extPath: string, opts: { fixReserved?: boolean } = {}): Promise<{ ext?: Electron.Extension; error?: string }> {
+  const load = async () => {
+    // persist:default is where normal tabs live; defaultSession hosts popups/options.
+    const ext = await session.fromPartition('persist:default').loadExtension(extPath, { allowFileAccess: true })
+    try { await session.defaultSession.loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
     for (const sess of _containerSessions.values()) {
       try { await sess.loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
     }
     return ext
-  } catch (e) {
-    console.warn('[Extensions] load failed:', extPath, String(e))
-    return null
   }
+  try {
+    return { ext: await load() }
+  } catch (e) {
+    const raw = String((e as Error)?.message ?? e)
+    // Chromium refuses folders holding _metadata (the Web Store signature) —
+    // it's never needed to run, so drop it and retry once.
+    if (opts.fixReserved !== false && /reserved for use by the system/i.test(raw)) {
+      const removed = stripReservedEntries(extPath)
+      if (removed.length) {
+        try { return { ext: await load() } } catch (e2) {
+          const raw2 = String((e2 as Error)?.message ?? e2)
+          console.warn('[Extensions] load failed:', extPath, raw2)
+          return { error: friendlyLoadError(raw2) }
+        }
+      }
+    }
+    console.warn('[Extensions] load failed:', extPath, raw)
+    return { error: friendlyLoadError(raw) }
+  }
+}
+
+async function _loadExtIntoSessions(extPath: string): Promise<Electron.Extension | null> {
+  return (await _loadExt(extPath)).ext ?? null
+}
+
+// Unpack an archive into a managed folder, load it, register it, notify the UI.
+// Reinstalling over the same folder replaces the old copy in every session.
+async function _installArchive(
+  archive: Buffer,
+  destDir: string,
+  source: ExtEntry['source'],
+  opts: { openPanel?: boolean; displayName?: string; polyfillFile?: string; postUnpack?: (dir: string, manifest: any) => void } = {},
+): Promise<{ id?: string; name?: string; version?: string; error?: string }> {
+  try {
+    const previous = readExtRegistry().find(e => e.path === destDir)
+    if (previous) await _removeExtFromSessions(previous.id)
+    const manifest = await unpackExtension(archive, destDir, { polyfillFile: opts.polyfillFile })
+    opts.postUnpack?.(destDir, manifest)
+    const { ext, error } = await _loadExt(destDir)
+    if (!ext) return { error: error || 'The extension could not be loaded.' }
+    const name = opts.displayName || ext.name
+    addToExtRegistry({ id: ext.id, name, path: destDir, source })
+    const win = getMainWindow()
+    if (win) {
+      win.webContents.send('extension:installed', { id: ext.id, name })
+      if (opts.openPanel) win.webContents.send('menu:action', { action: 'panel', panel: 'extensions' })
+    }
+    return { id: ext.id, name, version: ext.version ?? manifest.version ?? '' }
+  } catch (e) {
+    return { error: e instanceof ExtInstallError ? e.message : `Install failed: ${(e as Error).message}` }
+  }
+}
+
+// Firefox add-ons call browser.*; Chromium only has chrome.*. Ship Mozilla's
+// webextension-polyfill and load it ahead of the add-on's own scripts.
+function _applyFirefoxPolyfill(dir: string, manifest: any): void {
+  const isFirefoxExt = !!(manifest.browser_specific_settings?.gecko || manifest.applications?.gecko)
+  const generatedSw = fs.existsSync(path.join(dir, 'dhurta-background-sw.js'))
+  const src = path.join(__dirname, 'browser-polyfill.min.js')
+  if (!(isFirefoxExt || generatedSw) || !fs.existsSync(src)) return
+  const P = 'browser-polyfill.min.js'
+  fs.copyFileSync(src, path.join(dir, P))
+  if (!isFirefoxExt) return
+  let changed = false
+  if (manifest.manifest_version === 2 && Array.isArray(manifest.background?.scripts) && !manifest.background.scripts.includes(P)) {
+    manifest.background.scripts.unshift(P); changed = true
+  }
+  if (Array.isArray(manifest.content_scripts)) {
+    for (const cs of manifest.content_scripts) {
+      if (Array.isArray(cs.js) && !cs.js.includes(P)) { cs.js.unshift(P); changed = true }
+    }
+  }
+  if (changed) fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8')
 }
 
 // Unload an extension from every browsing session it was loaded into.
@@ -882,144 +956,95 @@ function attachViewEvents(tab: Tab) {
         .prepare('INSERT INTO history (url, title, favicon) VALUES (?, ?, ?)')
         .run(tab.url, tab.title, tab.favicon)
     }
-
-    // Inject "Install in Dhurta" button on Chrome Web Store extension detail pages.
-    // Regex handles both URL formats:
-    //   chromewebstore.google.com/detail/<name>/<id>
-    //   chromewebstore.google.com/detail/<id>          (no name segment)
-    //   chrome.google.com/webstore/detail/<name>/<id>  (legacy)
-    const wsMatch = tab.url?.match(
-      /https:\/\/(?:chrome\.google\.com\/webstore\/detail\/(?:[^/]+\/)?|chromewebstore\.google\.com\/detail\/(?:[^/]+\/)?)([a-z]{32})/
-    )
-    if (wsMatch) {
-      const extId = wsMatch[1]
-      // window.__dhurta.installExt is exposed via contextBridge.exposeInMainWorld in
-      // webviewPreload.js — this is the only reliable cross-context-isolation bridge.
-      wc.executeJavaScript(`
-        ;(function() {
-          if (document.getElementById('__dhurta_install_btn')) return
-          var btn = document.createElement('button')
-          btn.id = '__dhurta_install_btn'
-          btn.textContent = '⚡ Install in Dhurta Black'
-          btn.style.cssText = [
-            'position:fixed','bottom:24px','right:24px','z-index:2147483647',
-            'background:#BEDE91','color:#0D1015','border:none',
-            'padding:11px 20px','font:700 13px/1 system-ui',
-            'border-radius:6px','cursor:pointer',
-            'box-shadow:0 4px 16px rgba(0,0,0,.45)',
-            'transition:background .15s',
-          ].join(';')
-          btn.onmouseenter = function() { btn.style.background='#CBE6A6' }
-          btn.onmouseleave = function() { btn.style.background='#BEDE91' }
-          btn.onclick = function() {
-            if (!window.__dhurta || !window.__dhurta.installExt) {
-              btn.textContent = '✕ Bridge not ready — reload page'
-              btn.style.background = '#F38E99'
-              return
-            }
-            btn.textContent = 'Installing…'
-            btn.disabled = true
-            btn.style.opacity = '0.75'
-            window.__dhurta.installExt('${extId}').then(function(r) {
-              if (r && r.error) {
-                btn.textContent = '✕ ' + r.error
-                btn.style.background = '#F38E99'
-              } else {
-                btn.textContent = '✓ Installed: ' + ((r && r.name) || '${extId}')
-                btn.style.background = '#80D5AC'
-              }
-              btn.style.opacity = '1'
-              setTimeout(function() { if (btn.parentNode) btn.remove() }, 6000)
-            }).catch(function(e) {
-              btn.textContent = '✕ ' + String(e)
-              btn.style.background = '#F38E99'
-              btn.style.opacity = '1'
-            })
-          }
-          document.body && document.body.appendChild(btn)
-        })()
-      `).catch(() => {})
-    }
   })
 
-  // dom-ready: inject chrome.webstore shim + MutationObserver that intercepts
-  // the native "Add to Chrome" button. dom-ready fires before the page's React
-  // bundle runs — the shim must be in place before any webstore API calls.
+  // Chrome Web Store: the store is a single-page app, so one dom-ready script
+  // handles every detail page the user navigates to. It reads the extension ID
+  // from the current URL at click time, patches the native "Add to Chrome"
+  // button, and shows a floating fallback button while on a detail page.
+  // window.__dhurta comes from webviewPreload.js (contextBridge).
   wc.on('dom-ready', () => {
     const url = wc.getURL()
     if (!url.includes('chromewebstore.google.com') && !url.includes('chrome.google.com/webstore')) return
-    // Extract extension ID from the URL so we can call installExt directly
-    const idMatch = url.match(/([a-z]{32})/)
-    const pageExtId = idMatch ? idMatch[1] : ''
     wc.executeJavaScript(`
       ;(function() {
-        // ── 1. chrome.webstore shim (old API) ────────────────────────────────
+        if (window.__dhurtaStoreHook) return
+        window.__dhurtaStoreHook = true
+        var ID_RE = /\/detail\/(?:[^/]+\/)?([a-p]{32})(?:[/?#]|$)/
+        function currentId() { var m = location.href.match(ID_RE); return m ? m[1] : '' }
+
+        function install(id, onDone) {
+          var bridge = window.__dhurta
+          if (!bridge || !bridge.installExt) { onDone({ error: 'Browser bridge not ready, reload the page' }); return }
+          bridge.installExt(id).then(onDone, function(e) { onDone({ error: String(e && e.message || e) }) })
+        }
+
+        // chrome.webstore.install shim for older embed code
         if (!window.chrome) window.chrome = {}
         if (!window.chrome.webstore) {
-          var _bridge = window.__dhurta
+          var noop = { addListener: function(){}, removeListener: function(){}, hasListener: function(){ return false } }
           window.chrome.webstore = {
-            install: function(urlOrId, success, failure) {
-              var m = (urlOrId||'').match(/([a-z]{32})/)
-              var extId = m ? m[1] : null
-              if (!extId) { if(failure) failure('INVALID_ID','Bad ID'); return }
-              if (_bridge && _bridge.installExt) {
-                _bridge.installExt(extId).then(function(r) {
-                  if(r&&r.error){ if(failure) failure('OTHER_ERROR',r.error) }
-                  else           { if(success) success() }
-                }).catch(function(e){ if(failure) failure('OTHER_ERROR',String(e)) })
-              } else { if(failure) failure('OTHER_ERROR','Bridge unavailable') }
+            install: function(u, ok, fail) {
+              var m = String(u || location.href).match(/([a-p]{32})/)
+              if (!m) { fail && fail('Invalid extension id', 'INVALID_ID'); return }
+              install(m[1], function(r) { r && r.error ? (fail && fail(r.error, 'OTHER_ERROR')) : (ok && ok()) })
             },
-            onInstallStageChanged:{ addListener:function(){}, removeListener:function(){}, hasListener:function(){ return false } },
-            onDownloadProgress:   { addListener:function(){}, removeListener:function(){}, hasListener:function(){ return false } },
+            onInstallStageChanged: noop, onDownloadProgress: noop,
           }
         }
 
-        // ── 2. Intercept native "Add to Chrome" button ───────────────────────
-        // The new Web Store is a React SPA; buttons render after dom-ready.
-        // MutationObserver keeps watching until the button appears then patches it.
-        var PAGE_EXT_ID = '${pageExtId}'
-        if (!PAGE_EXT_ID) return
-
-        function patchBtn(btn) {
-          if (btn.__dhurtaPatched) return
-          btn.__dhurtaPatched = true
-          btn.addEventListener('click', function(e) {
-            e.preventDefault()
-            e.stopImmediatePropagation()
-            var bridge = window.__dhurta
-            if (!bridge || !bridge.installExt) { alert('Dhurta bridge not ready — reload the page'); return }
-            var orig = btn.textContent
-            btn.textContent = 'Installing…'
-            btn.disabled = true
-            bridge.installExt(PAGE_EXT_ID).then(function(r) {
-              btn.disabled = false
-              if (r && r.error) {
-                btn.textContent = 'Error: ' + r.error
-                btn.style.background = '#c00'
-                btn.style.color = '#fff'
-              } else {
-                btn.textContent = '✓ Installed in Dhurta Black'
-                btn.style.background = '#80D5AC'
-                btn.style.color = '#fff'
-              }
-            }).catch(function(e) {
-              btn.disabled = false; btn.textContent = orig
-            })
-          }, true)  // capture=true so we beat the React handler
+        var COLORS = { idle: '#BEDE91', hover: '#CBE6A6', ok: '#80D5AC', err: '#F38E99', ink: '#0D1015' }
+        function setState(el, state, text) {
+          el.textContent = text
+          el.style.background = COLORS[state] || COLORS.idle
+          el.style.color = COLORS.ink
+          el.disabled = state === 'busy'
+          el.style.opacity = state === 'busy' ? '0.75' : '1'
         }
-
-        function scanButtons() {
-          document.querySelectorAll('button,a[role=button]').forEach(function(el) {
-            var txt = (el.textContent||el.getAttribute('aria-label')||'').trim().toLowerCase()
-            if (txt === 'add to chrome' || txt === 'add to browser' || txt === 'add extension') {
-              patchBtn(el)
-            }
+        function run(el) {
+          var id = currentId()
+          if (!id) return
+          var label = el.__dhurtaLabel || el.textContent
+          el.__dhurtaLabel = label
+          setState(el, 'busy', 'Installing…')
+          install(id, function(r) {
+            if (r && r.error) { setState(el, 'err', '✕ ' + r.error); el.title = r.error }
+            else setState(el, 'ok', '✓ Added to Dhurta' + (r && r.name ? ': ' + r.name : ''))
           })
         }
 
-        scanButtons()
-        var obs = new MutationObserver(scanButtons)
-        obs.observe(document.documentElement, { childList:true, subtree:true })
+        function patchNative() {
+          document.querySelectorAll('button,a[role=button]').forEach(function(el) {
+            if (el.__dhurtaPatched || el.id === '__dhurta_install_btn') return
+            var txt = (el.textContent || el.getAttribute('aria-label') || '').trim().toLowerCase()
+            if (txt !== 'add to chrome' && txt !== 'add to browser' && txt !== 'add extension') return
+            el.__dhurtaPatched = true
+            el.addEventListener('click', function(e) { e.preventDefault(); e.stopImmediatePropagation(); run(el) }, true)
+          })
+        }
+
+        var fab = null
+        function syncFab() {
+          var id = currentId()
+          if (!id) { if (fab) { fab.remove(); fab = null } return }
+          if (fab && fab.__forId === id) return
+          if (!fab) {
+            fab = document.createElement('button')
+            fab.id = '__dhurta_install_btn'
+            fab.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;border:none;padding:11px 20px;font:600 13px/1 system-ui,sans-serif;border-radius:8px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
+            fab.onmouseenter = function() { if (!fab.disabled && fab.style.background === 'rgb(190, 222, 145)') fab.style.background = COLORS.hover }
+            fab.onmouseleave = function() { if (!fab.disabled && fab.style.background === 'rgb(203, 230, 166)') fab.style.background = COLORS.idle }
+            fab.onclick = function() { run(fab) }
+            ;(document.body || document.documentElement).appendChild(fab)
+          }
+          fab.__forId = id
+          setState(fab, 'idle', '⚡ Add to Dhurta Black')
+        }
+
+        function tick() { patchNative(); syncFab() }
+        tick()
+        new MutationObserver(tick).observe(document.documentElement, { childList: true, subtree: true })
+        window.addEventListener('popstate', tick)
       })()
     `).catch(() => {})
   })
@@ -3074,9 +3099,17 @@ export function registerIpcHandlers() {
     })
     if (result.canceled || !result.filePaths[0]) return { error: 'Cancelled' }
     try {
-      const extPath = result.filePaths[0]
-      const ext = await _loadExtIntoSessions(extPath)
-      if (!ext) return { error: 'Failed to load extension' }
+      let extPath = result.filePaths[0]
+      // Picked the folder one level above manifest.json (common after unzipping)?
+      if (!fs.existsSync(path.join(extPath, 'manifest.json'))) {
+        const inner = fs.readdirSync(extPath)
+          .map(n => path.join(extPath, n))
+          .filter(p => { try { return fs.statSync(p).isDirectory() && fs.existsSync(path.join(p, 'manifest.json')) } catch { return false } })
+        if (inner.length === 1) extPath = inner[0]
+        else return { error: 'No manifest.json in that folder. Pick the folder that directly contains manifest.json.' }
+      }
+      const { ext, error } = await _loadExt(extPath)
+      if (!ext) return { error: error || 'Failed to load extension' }
       addToExtRegistry({ id: ext.id, name: ext.name, path: extPath, source: 'unpacked' })
       const win2 = getMainWindow()
       if (win2) win2.webContents.send('extension:installed', { id: ext.id, name: ext.name })
@@ -3271,276 +3304,63 @@ export function registerIpcHandlers() {
   ipcMain.handle('extensions:installCrx', async () => {
     const win = getMainWindow()
     const result = await dialog.showOpenDialog(win!, {
-      title: 'Install Extension (.crx)',
+      title: 'Install Extension (.crx, .zip or .xpi)',
       properties: ['openFile'],
-      filters: [{ name: 'Chrome Extension', extensions: ['crx', 'zip'] }],
+      filters: [{ name: 'Browser extension', extensions: ['crx', 'zip', 'xpi'] }],
     })
     if (result.canceled || !result.filePaths[0]) return { error: 'Cancelled' }
-    try {
-      const crxPath = result.filePaths[0]
-      const data = fs.readFileSync(crxPath)
-
-      // CRX3 format: magic 4 bytes + version 4 bytes + header_size 4 bytes + protobuf header + ZIP data
-      // CRX2 format: magic 4 bytes + version 4 bytes + pub_key_len 4 bytes + sig_len 4 bytes + pub_key + sig + ZIP data
-      let zipStart = 0
-      const magic = data.slice(0, 4).toString('utf8')
-      if (magic === 'Cr24') {
-        const version = data.readUInt32LE(4)
-        if (version === 3) {
-          const headerSize = data.readUInt32LE(8)
-          zipStart = 12 + headerSize
-        } else if (version === 2) {
-          const pubKeyLen = data.readUInt32LE(8)
-          const sigLen = data.readUInt32LE(12)
-          zipStart = 16 + pubKeyLen + sigLen
-        } else {
-          zipStart = 0 // treat whole file as zip
-        }
-      }
-
-      const zipData = data.slice(zipStart)
-      const extDir = path.join(app.getPath('userData'), 'crx-extensions', `crx-${Date.now()}`)
-      fs.mkdirSync(extDir, { recursive: true })
-
-      const tmpZip = path.join(app.getPath('temp'), `dhurta-ext-${Date.now()}.zip`)
-      fs.writeFileSync(tmpZip, zipData)
-
-      // Use Windows built-in PowerShell Expand-Archive — no external dependency needed
-      const { spawnSync } = require('child_process')
-      const ps = spawnSync(
-        'powershell',
-        ['-NonInteractive', '-Command',
-         `Expand-Archive -LiteralPath '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${extDir.replace(/'/g, "''")}' -Force`],
-        { windowsHide: true, encoding: 'utf8' }
-      )
-      try { fs.unlinkSync(tmpZip) } catch (_) {}
-
-      if (ps.status !== 0) {
-        fs.rmSync(extDir, { recursive: true, force: true })
-        return { error: 'ZIP extraction failed: ' + (ps.stderr || 'unknown error') }
-      }
-
-      const ext = await _loadExtIntoSessions(extDir)
-      if (!ext) return { error: 'Failed to load extension after extraction' }
-      addToExtRegistry({ id: ext.id, name: ext.name, path: extDir, source: 'crx' })
-      const win2 = getMainWindow()
-      if (win2) win2.webContents.send('extension:installed', { id: ext.id, name: ext.name })
-      return { id: ext.id, name: ext.name, version: (ext as any).version ?? '' }
-    } catch (e) {
-      return { error: String(e) }
-    }
+    const file = result.filePaths[0]
+    const base = path.basename(file).replace(/\.(crx|zip|xpi)$/i, '').replace(/[^\w.-]+/g, '-').slice(0, 40) || 'ext'
+    const isXpi = /\.xpi$/i.test(file)
+    return _installArchive(fs.readFileSync(file), path.join(app.getPath('userData'), isXpi ? 'amo-extensions' : 'crx-extensions', `file-${base}`), isXpi ? 'amo' : 'crx')
   })
 
   // Install extension directly from Chrome Web Store using the extension ID.
   // Fetches the official CRX from Google's update server (same source Chrome uses),
   // extracts it, and loads it via session.loadExtension.
   ipcMain.handle('extensions:installFromWebStore', async (_e, extId: string) => {
-    if (!extId || !/^[a-z]{32}$/.test(extId)) return { error: 'Invalid extension ID' }
-    try {
-      const crxUrl = `https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&prodversion=131.0.0.0&x=id%3D${extId}%26uc`
-      // Use Node's https to download the CRX
-      const crxData: Buffer = await new Promise((resolve, reject) => {
-        const https = require('https')
-        const chunks: Buffer[] = []
-        const req = https.get(crxUrl, {
-          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36' }
-        }, (res: any) => {
-          if (res.statusCode === 302 || res.statusCode === 301) {
-            const redirect = res.headers.location
-            https.get(redirect, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36' } }, (res2: any) => {
-              res2.on('data', (c: Buffer) => chunks.push(c))
-              res2.on('end', () => resolve(Buffer.concat(chunks)))
-              res2.on('error', reject)
-            })
-            return
-          }
-          if (res.statusCode !== 200) { reject(new Error(`HTTP ${res.statusCode}`)); return }
-          res.on('data', (c: Buffer) => chunks.push(c))
-          res.on('end', () => resolve(Buffer.concat(chunks)))
-          res.on('error', reject)
-        })
-        req.on('error', reject)
-      })
-
-      // Reuse the same CRX extraction logic already in extensions:installCrx
-      let zipStart = 0
-      const magic = crxData.slice(0, 4).toString('utf8')
-      if (magic === 'Cr24') {
-        const version = crxData.readUInt32LE(4)
-        if (version === 3) { zipStart = 12 + crxData.readUInt32LE(8) }
-        else if (version === 2) { zipStart = 16 + crxData.readUInt32LE(8) + crxData.readUInt32LE(12) }
-      }
-      const zipData = crxData.slice(zipStart)
-      const extDir = path.join(app.getPath('userData'), 'crx-extensions', `ws-${extId}`)
-      fs.mkdirSync(extDir, { recursive: true })
-      const tmpZip = path.join(app.getPath('temp'), `dhurta-ws-${extId}.zip`)
-      fs.writeFileSync(tmpZip, zipData)
-      const { spawnSync } = require('child_process')
-      const ps = spawnSync('powershell', ['-NonInteractive', '-Command',
-        `Expand-Archive -LiteralPath '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${extDir.replace(/'/g, "''")}' -Force`],
-        { windowsHide: true, encoding: 'utf8' })
-      try { fs.unlinkSync(tmpZip) } catch (_) {}
-      if (ps.status !== 0) return { error: 'Extract failed: ' + (ps.stderr ?? 'unknown') }
-
-      const ext = await _loadExtIntoSessions(extDir)
-      if (!ext) return { error: 'Failed to load extension after extraction' }
-      addToExtRegistry({ id: ext.id, name: ext.name, path: extDir, source: 'webstore' })
-
-      // Notify renderer: auto-open Extensions panel + trigger list refresh
-      const win = getMainWindow()
-      if (win) {
-        win.webContents.send('extension:installed', { id: ext.id, name: ext.name })
-        win.webContents.send('menu:action', { action: 'panel', panel: 'extensions' })
-      }
-
-      return { id: ext.id, name: ext.name }
-    } catch (e) {
-      return { error: String(e) }
-    }
+    if (!extId || !/^[a-p]{32}$/.test(extId)) return { error: 'Invalid extension ID' }
+    let crx: Buffer
+    try { crx = await downloadWebStoreCrx(extId) }
+    catch (e) { return { error: e instanceof ExtInstallError ? e.message : `Download failed: ${(e as Error).message}` } }
+    return _installArchive(crx, path.join(app.getPath('userData'), 'crx-extensions', `ws-${extId}`), 'webstore', { openPanel: true })
   })
 
   // Install Firefox Add-on (XPI) from the Mozilla AMO catalogue.
   // Flow: AMO API → XPI URL → download → extract ZIP → patch manifest → inject polyfill → loadExtension.
-  ipcMain.handle('extensions:installFromAMO', async (_e, slug: string) => {
-    if (!slug || !/^[\w.-]+$/.test(slug)) return { error: 'Invalid add-on slug' }
+  ipcMain.handle('extensions:installFromAMO', async (_e, input: string) => {
+    // Accept a bare slug or a full addons.mozilla.org URL.
+    const slug = String(input || '').trim().match(/addons\.mozilla\.org\/[^/]+\/firefox\/addon\/([^/?#]+)/)?.[1] ?? String(input || '').trim()
+    if (!slug || !/^[\w.-]+$/.test(slug)) return { error: 'Invalid add-on name. Use the part after /addon/ in the AMO link, e.g. ublock-origin.' }
     try {
-      const https = require('https') as typeof import('https')
-      const { spawnSync } = require('child_process') as typeof import('child_process')
-
-      // Helper: HTTP GET with redirect following (up to 5 hops), returns Buffer + JSON parse util
-      function httpsGet(url: string, headers: Record<string, string> = {}): Promise<Buffer> {
-        return new Promise((resolve, reject) => {
-          let hops = 0
-          const defaultHeaders = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0',
-            'Accept': '*/*',
-            ...headers,
-          }
-          function doGet(u: string) {
-            if (++hops > 5) { reject(new Error('Too many redirects')); return }
-            const req = https.get(u, { headers: defaultHeaders }, (res) => {
-              if (res.statusCode === 301 || res.statusCode === 302 || res.statusCode === 307 || res.statusCode === 308) {
-                doGet(res.headers.location as string); return
-              }
-              if (res.statusCode !== 200) {
-                reject(new Error(`HTTP ${res.statusCode} for ${u}`)); return
-              }
-              const chunks: Buffer[] = []
-              res.on('data', (c: Buffer) => chunks.push(c))
-              res.on('end', () => resolve(Buffer.concat(chunks)))
-              res.on('error', reject)
-            })
-            req.on('error', reject)
-          }
-          doGet(url)
-        })
-      }
-
-      // 1. Resolve XPI download URL from AMO API v5
-      const amoApiUrl = `https://addons.mozilla.org/api/v5/addons/addon/${encodeURIComponent(slug)}/`
+      // 1. Resolve the XPI URL from the AMO API v5
+      const meta = await httpsGetFollow(`https://addons.mozilla.org/api/v5/addons/addon/${encodeURIComponent(slug)}/`, { Accept: 'application/json' })
+      if (meta.status === 404) return { error: `No add-on called "${slug}" on Firefox Add-ons. Copy the name from its AMO link.` }
+      if (meta.status !== 200) return { error: `Firefox Add-ons is unavailable right now (HTTP ${meta.status}).` }
       let addonMeta: any
-      try {
-        const raw = await httpsGet(amoApiUrl, { 'Accept': 'application/json' })
-        addonMeta = JSON.parse(raw.toString('utf8'))
-      } catch (e) {
-        return { error: `AMO API error: ${String(e)}` }
-      }
-
-      if (addonMeta?.detail) {
-        // AMO returns {"detail":"Not found."} for unknown slugs
-        return { error: `Add-on not found on AMO: "${slug}". Check the exact slug from the AMO URL.` }
-      }
-
-      // Try multiple paths where the XPI URL might live
+      try { addonMeta = JSON.parse(meta.body.toString('utf8')) } catch { return { error: 'Firefox Add-ons returned an unreadable response.' } }
       const xpiUrl: string =
+        addonMeta?.current_version?.file?.url ||
         addonMeta?.current_version?.files?.[0]?.url ||
-        addonMeta?.current_version?.file?.url ||      // some API versions use singular
-        addonMeta?.current_version?.download_url ||
-        ''
-
-      if (!xpiUrl) {
-        const debugInfo = JSON.stringify({
-          hasCurrentVersion: !!addonMeta?.current_version,
-          filesLen: addonMeta?.current_version?.files?.length,
-        })
-        return { error: `Could not locate XPI URL for "${slug}" (${debugInfo})` }
-      }
-
+        addonMeta?.current_version?.download_url || ''
+      if (!xpiUrl) return { error: `"${slug}" has no downloadable version on Firefox Add-ons.` }
       const addonName: string =
-        (typeof addonMeta?.name === 'object' ? addonMeta.name?.['en-US'] : addonMeta?.name) ||
+        (typeof addonMeta?.name === 'object' ? (addonMeta.name?.['en-US'] ?? Object.values(addonMeta.name)[0]) : addonMeta?.name) ||
         addonMeta?.slug || slug
 
-      // 2. Download XPI — the URL usually redirects to addons.cdn.mozilla.net
-      let xpiData: Buffer
-      try {
-        xpiData = await httpsGet(xpiUrl)
-      } catch (e) {
-        return { error: `Download failed: ${String(e)}` }
-      }
+      // 2. Download the XPI (redirects to the AMO CDN)
+      const xpi = await httpsGetFollow(xpiUrl)
+      if (xpi.status !== 200) return { error: `Add-on download failed (HTTP ${xpi.status}).` }
 
-      // 3. Extract XPI (which is a plain ZIP)
-      const extDir = path.join(app.getPath('userData'), 'amo-extensions', slug)
-      fs.mkdirSync(extDir, { recursive: true })
-      const tmpZip = path.join(app.getPath('temp'), `dhurta-amo-${slug}.zip`)
-      fs.writeFileSync(tmpZip, xpiData)
-
-      const ps = spawnSync('powershell', ['-NonInteractive', '-Command',
-        `Expand-Archive -LiteralPath '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${extDir.replace(/'/g, "''")}' -Force`],
-        { windowsHide: true, encoding: 'utf8' })
-      try { fs.unlinkSync(tmpZip) } catch (_) {}
-      if (ps.status !== 0) return { error: 'ZIP extraction failed: ' + (ps.stderr || 'unknown') }
-
-      // 4. Read manifest and inject browser-polyfill for Firefox-only extensions
-      const manifestPath = path.join(extDir, 'manifest.json')
-      let manifest: any
-      try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) }
-      catch (_) { return { error: 'Could not read manifest.json from add-on' } }
-
-      const polyfillSrc = path.join(__dirname, 'browser-polyfill.min.js')
-      const polyfillDest = path.join(extDir, 'browser-polyfill.min.js')
-      const hasPolyfillFile = fs.existsSync(polyfillSrc)
-
-      // Only inject polyfill for extensions that declare Firefox-specific settings
-      // (i.e., they use browser.* API and need the bridge to chrome.*)
-      const isFirefoxExt = !!(manifest.browser_specific_settings?.gecko || manifest.applications?.gecko)
-      if (isFirefoxExt && hasPolyfillFile) {
-        fs.copyFileSync(polyfillSrc, polyfillDest)
-
-        if (manifest.manifest_version === 2) {
-          // Patch background scripts: inject polyfill as first entry
-          if (manifest.background?.scripts && Array.isArray(manifest.background.scripts)) {
-            if (!manifest.background.scripts.includes('browser-polyfill.min.js')) {
-              manifest.background.scripts.unshift('browser-polyfill.min.js')
-            }
-          }
-          // Patch content_scripts: inject polyfill as first js entry in each rule
-          if (Array.isArray(manifest.content_scripts)) {
-            manifest.content_scripts = manifest.content_scripts.map((cs: any) => {
-              if (Array.isArray(cs.js) && !cs.js.includes('browser-polyfill.min.js')) {
-                return { ...cs, js: ['browser-polyfill.min.js', ...cs.js] }
-              }
-              return cs
-            })
-          }
-          fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8')
-        }
-        // MV3 service_worker extensions cannot be patched this way — they run as-is.
-        // Most MV3 Firefox extensions already bundle their own polyfill.
-      }
-
-      const ext = await _loadExtIntoSessions(extDir)
-      if (!ext) return { error: 'Failed to load add-on after extraction' }
-      addToExtRegistry({ id: ext.id, name: addonName, path: extDir, source: 'amo' })
-
-      const win = getMainWindow()
-      if (win) {
-        win.webContents.send('extension:installed', { id: ext.id, name: addonName })
-        win.webContents.send('menu:action', { action: 'panel', panel: 'extensions' })
-      }
-
-      return { id: ext.id, name: addonName }
+      // 3. Unpack, then bridge browser.* → chrome.* for Firefox-only add-ons
+      return _installArchive(xpi.body, path.join(app.getPath('userData'), 'amo-extensions', slug), 'amo', {
+        openPanel: true,
+        displayName: addonName,
+        polyfillFile: 'browser-polyfill.min.js',
+        postUnpack: (dir, manifest) => _applyFirefoxPolyfill(dir, manifest),
+      })
     } catch (e) {
-      return { error: String(e) }
+      return { error: e instanceof ExtInstallError ? e.message : `Install failed: ${(e as Error).message}` }
     }
   })
 
