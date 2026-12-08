@@ -175,6 +175,77 @@ async function _removeExtFromSessions(id: string): Promise<void> {
   }
 }
 
+// ── Video picture-in-picture ────────────────────────────────────────────────
+// Videos often live in cross-origin iframes (embeds), so probe every frame and
+// act in the one with the best candidate. Both calls pass userGesture=true:
+// Chromium rejects requestPictureInPicture/requestWindow without activation.
+const PIP_PROBE_JS = `(function(){
+  var inPip = !!document.pictureInPictureElement || !!(window.documentPictureInPicture && window.documentPictureInPicture.window)
+  var best = 0, vids = document.querySelectorAll('video')
+  for (var i = 0; i < vids.length; i++) {
+    var v = vids[i], r = v.getBoundingClientRect()
+    var s = (Math.max(0, r.width) * Math.max(0, r.height) || 1) + (!v.paused && v.readyState >= 2 ? 1e9 : 0) + (v.readyState >= 1 ? 1e6 : 0)
+    if (s > best) best = s
+  }
+  return { inPip: inPip, score: best }
+})()`
+const PIP_TOGGLE_JS = `(function(){
+  var d = { handled: false }
+  try { window.dispatchEvent(new CustomEvent('__dhurta_pip_toggle', { detail: d })) } catch (_) {}
+  function fail(e) { return { error: String((e && e.message) || e || 'Picture-in-Picture failed') } }
+  if (d.handled) {
+    if (d.error) return { error: d.error }
+    return Promise.resolve(d.promise).then(function (a) { return { ok: true, action: a || 'enter' } }, fail)
+  }
+  // Frames without Dhurta's page script (iframes): native PiP.
+  if (window.documentPictureInPicture && window.documentPictureInPicture.window) { window.documentPictureInPicture.window.close(); return { ok: true, action: 'exit' } }
+  if (document.pictureInPictureElement) return document.exitPictureInPicture().then(function () { return { ok: true, action: 'exit' } }, fail)
+  var best = null, bestS = 0, vids = document.querySelectorAll('video')
+  for (var i = 0; i < vids.length; i++) {
+    var v = vids[i], r = v.getBoundingClientRect()
+    var s = (Math.max(0, r.width) * Math.max(0, r.height) || 1) + (!v.paused && v.readyState >= 2 ? 1e9 : 0) + (v.readyState >= 1 ? 1e6 : 0)
+    if (s > bestS) { best = v; bestS = s }
+  }
+  if (!best) return { error: 'No video found on this page.' }
+  if (best.readyState < 1) return { error: 'The video has not loaded yet. Press play first, then try again.' }
+  if (!document.pictureInPictureEnabled) return { error: 'This site blocks Picture-in-Picture.' }
+  try { if (best.disablePictureInPicture) best.disablePictureInPicture = false } catch (_) {}
+  return best.requestPictureInPicture().then(function () { return { ok: true, action: 'enter' } }, fail)
+})()`
+
+async function _probePipFrames(wc: Electron.WebContents): Promise<Array<{ frame: Electron.WebFrameMain; inPip: boolean; score: number }>> {
+  if (wc.isDestroyed()) return []
+  const frames = wc.mainFrame.framesInSubtree
+  const out = await Promise.all(frames.map(async frame => {
+    try {
+      const r: any = await frame.executeJavaScript(PIP_PROBE_JS)
+      return { frame, inPip: !!r?.inPip, score: Number(r?.score) || 0 }
+    } catch { return { frame, inPip: false, score: 0 } }
+  }))
+  return out
+}
+
+async function togglePipInWebContents(wc: Electron.WebContents): Promise<{ ok?: boolean; action?: string; error?: string }> {
+  const probes = await _probePipFrames(wc)
+  if (!probes.length) return { error: 'This page cannot be reached.' }
+  const target = probes.find(p => p.inPip) ?? probes.reduce((a, b) => (b.score > a.score ? b : a))
+  if (!target.inPip && target.score <= 0) return { error: 'No video found on this page.' }
+  try {
+    const r = await target.frame.executeJavaScript(PIP_TOGGLE_JS, true)
+    return r && typeof r === 'object' ? r : { error: 'Picture-in-Picture failed' }
+  } catch (e) {
+    return { error: String((e as Error)?.message ?? e) }
+  }
+}
+
+async function togglePipForActiveTab(): Promise<{ ok?: boolean; action?: string; error?: string }> {
+  const tab = tabs.get(activeTabId)
+  if (!tab || tab.view.webContents.isDestroyed()) return { error: 'No active tab' }
+  const r = await togglePipInWebContents(tab.view.webContents)
+  if (r.error) { const w = getMainWindow(); if (w) safeSend(w, 'pip:error', r.error) }
+  return r
+}
+
 // ── Container sessions ───────────────────────────────────────────────────────
 // Each storage container is its own persist:container_<id> partition. Electron
 // creates partitions lazily, so the one-time wiring persist:default gets at
@@ -885,7 +956,16 @@ function attachViewEvents(tab: Tab) {
     list.push({ level: level >= 3 ? 'error' : 'warning', message: String(message).slice(0, 2000), source: sourceId, line, timestamp: Date.now() })
     if (list.length > 50) list.shift()
   })
-  wc.on('did-navigate', () => consoleLogs.set(tab.id, []))
+  wc.on('did-navigate', () => {
+    consoleLogs.set(tab.id, [])
+    safeSend(win, 'tab:hasVideo', { id: tab.id, hasVideo: false })
+  })
+  // Embedded players run in iframes our page script never sees; probe on play.
+  wc.on('media-started-playing', () => {
+    _probePipFrames(wc).then(p => {
+      if (p.some(x => x.score > 0)) safeSend(win, 'tab:hasVideo', { id: tab.id, hasVideo: true })
+    }).catch(() => {})
+  })
   wc.once('destroyed', () => consoleLogs.delete(tab.id))
 
   // Screen warmth overlay is now managed by webviewPreload.js (ipcRenderer-based).
@@ -1282,6 +1362,11 @@ function attachViewEvents(tab: Tab) {
 
 
   wc.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.alt && !input.control && !input.meta && !input.shift && input.code === 'KeyP') {
+      e.preventDefault()
+      if (tab.id === activeTabId) togglePipForActiveTab()
+      return
+    }
     if (input.type !== 'keyDown' || !input.control || input.meta || input.shift) return
     let next: number | null = null
     if (input.key === '=' || input.key === '+') {
@@ -1327,6 +1412,8 @@ function attachViewEvents(tab: Tab) {
       w?.webContents.send('pip:opened', args[0] ?? '')
     } else if (channel === 'pip:closed') {
       w?.webContents.send('pip:closed')
+    } else if (channel === 'pip:hasVideo') {
+      if (w) safeSend(w, 'tab:hasVideo', { id: tab.id, hasVideo: true })
     } else if (channel === 'window:focusMain') {
       if (w) { if (w.isMinimized()) w.restore(); w.focus(); w.moveTop() }
     }
@@ -2156,11 +2243,12 @@ export function registerIpcHandlers() {
   ipcMain.handle('pip:close', () => {
     const tab = tabs.get(activeTabId)
     if (!tab || tab.view.webContents.isDestroyed()) return
-    tab.view.webContents.executeJavaScript(`
-      if (document.pictureInPictureElement) {
-        document.exitPictureInPicture().catch(function(){})
-      }
-    `).catch(() => {})
+    for (const frame of tab.view.webContents.mainFrame.framesInSubtree) {
+      frame.executeJavaScript(`(function(){
+        if (window.documentPictureInPicture && window.documentPictureInPicture.window) window.documentPictureInPicture.window.close()
+        if (document.pictureInPictureElement) document.exitPictureInPicture().catch(function(){})
+      })()`).catch(() => {})
+    }
   })
 
   // Tab management
@@ -3525,14 +3613,7 @@ export function registerIpcHandlers() {
         const url = tab?.url ?? ''
         if (!isNewTabUrl(url)) openPopoutWindow(url)
       }},
-      { label: 'Video PiP',        click: () => {
-        const tab = tabs.get(activeTabId)
-        if (!tab) return
-        tab.view.webContents.executeJavaScript(`
-          const v=[...document.querySelectorAll('video')].filter(x=>!x.paused&&x.readyState>=2).sort((a,b)=>b.videoWidth*b.videoHeight-a.videoWidth*a.videoHeight)[0]||document.querySelector('video')
-          if(v&&document.pictureInPictureEnabled)v.requestPictureInPicture().catch(()=>{})
-        `).catch(() => {})
-      }},
+      { label: 'Video Picture-in-Picture', accelerator: 'Alt+P', registerAccelerator: false, click: () => { togglePipForActiveTab() } },
       { type: 'separator' },
       // ── Tab ───────────────────────────────────────────────────────────────
       { label: 'New Tab',          accelerator: 'CmdOrCtrl+T', click: () => send('newTab') },
@@ -3588,32 +3669,7 @@ export function registerIpcHandlers() {
 
   // ── Picture-in-Picture / Pop-out window ─────────────────────────────────────
   // Video PiP — triggers HTML5 requestPictureInPicture() on the playing video
-  ipcMain.handle('pip:videoMode', async () => {
-    const tab = tabs.get(activeTabId)
-    if (!tab) return { error: 'No active tab' }
-    try {
-      const result = await tab.view.webContents.executeJavaScript(`
-        (function () {
-          var playing = [...document.querySelectorAll('video')]
-            .filter(function (v) { return !v.paused && v.readyState >= 2 })
-            .sort(function (a, b) { return (b.videoWidth * b.videoHeight) - (a.videoWidth * a.videoHeight) })[0]
-          var video = playing || document.querySelector('video')
-          if (!video) return { error: 'No video found on this page.' }
-          if (document.pictureInPictureElement === video) {
-            document.exitPictureInPicture()
-            return { success: true, action: 'exit' }
-          }
-          if (!document.pictureInPictureEnabled) return { error: 'Picture-in-Picture is not supported here.' }
-          return video.requestPictureInPicture()
-            .then(function () { return { success: true, action: 'enter' } })
-            .catch(function (e) { return { error: String(e) } })
-        })()
-      `)
-      return result
-    } catch (e) {
-      return { error: String(e) }
-    }
-  })
+  ipcMain.handle('pip:videoMode', () => togglePipForActiveTab())
 
   // Page pop-out — detach current URL into a floating always-on-top window
   ipcMain.handle('pip:openPage', (_e, url?: string) => {

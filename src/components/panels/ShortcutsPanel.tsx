@@ -44,6 +44,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['Ctrl', '-'],        label: 'Zoom out' },
       { keys: ['Ctrl', '0'],        label: 'Reset zoom' },
       { keys: ['F11'],              label: 'Toggle fullscreen' },
+      { keys: ['Alt', 'P'],         label: 'Video picture-in-picture' },
       { keys: ['Space'],            label: 'Scroll down' },
       { keys: ['Shift', 'Space'],   label: 'Scroll up' },
     ],

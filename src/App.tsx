@@ -415,6 +415,7 @@ export default function App() {
       // Alt+Left / Alt+Right — back / forward (works when chrome has focus)
       if (e.altKey && !e.ctrlKey && e.key === 'ArrowLeft')  { e.preventDefault(); window.dhurta.goBack(activeTabId) }
       if (e.altKey && !e.ctrlKey && e.key === 'ArrowRight') { e.preventDefault(); window.dhurta.goForward(activeTabId) }
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyP') { e.preventDefault(); window.dhurta.pipVideoMode() }
 
       if (e.ctrlKey && e.key === 'f') { e.preventDefault(); window.dispatchEvent(new CustomEvent('dhurta:findInPage')) }
       if (e.ctrlKey) {
@@ -757,6 +758,8 @@ export default function App() {
                 showBookmarksBar={showBookmarksBar}
                 onToggleBookmarksBar={toggleBookmarksBar}
                 readerMode={activeTab?.readerMode ?? false}
+                hasVideo={activeTab?.hasVideo ?? false}
+                pipActive={pipActive}
                 onToggleReader={() => activeTabId > 0 && toggleReader(activeTabId)}
                 onOpenSecurity={() => setActivePanel(activePanel === 'security' ? null : 'security')}
               />

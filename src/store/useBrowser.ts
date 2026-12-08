@@ -298,6 +298,9 @@ export function useBrowser() {
         return entry !== undefined ? { ...t, groupId: entry.groupId } : t
       }))
     }
+    const onHasVideo = (data: { id: number; hasVideo: boolean }) => {
+      setTabs(prev => prev.map(t => t.id === data.id && !!t.hasVideo !== data.hasVideo ? { ...t, hasVideo: data.hasVideo } : t))
+    }
     const onReaderChanged = (data: { id: number; readerMode: boolean }) => {
       setTabs(prev => prev.map(t => t.id === data.id ? { ...t, readerMode: data.readerMode } : t))
     }
@@ -319,6 +322,7 @@ export function useBrowser() {
     api().on('tab:playingChanged', onPlayingChanged as never)
     api().on('tabGroup:changed', onGroupChanged as never)
     api().on('tab:readerChanged', onReaderChanged as never)
+    api().on('tab:hasVideo', onHasVideo as never)
 
     return () => {
       api().off('tab:loadStart', onLoadStart as never)
@@ -338,6 +342,7 @@ export function useBrowser() {
       api().off('tab:playingChanged', onPlayingChanged as never)
       api().off('tabGroup:changed', onGroupChanged as never)
       api().off('tab:readerChanged', onReaderChanged as never)
+      api().off('tab:hasVideo', onHasVideo as never)
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

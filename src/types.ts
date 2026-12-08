@@ -12,6 +12,8 @@ export interface Tab {
   groupId?: number | null
   readerMode?: boolean
   containerId?: number | null
+  /** The page has a real <video> — enables the address-bar PiP button. */
+  hasVideo?: boolean
 }
 
 // ── Storage Containers (Phase 2) ────────────────────────────────────────────

@@ -263,6 +263,7 @@ try {
     if (d.event === 'opened')    { ipcSend('pip:opened', d.title || '') }
     if (d.event === 'closed')    { ipcSend('pip:closed'); ipcSend('window:focusMain') }
     if (d.event === 'focusMain') { ipcSend('window:focusMain') }
+    if (d.event === 'hasVideo')  { ipcSend('pip:hasVideo') }
   })
 
   // ── The full PiP system — runs in page MAIN WORLD ───────────────────────────
@@ -277,6 +278,8 @@ try {
     var BG_GLASS   = 'rgba(13,16,21,0.88)'
     var BORDER_COL = 'rgba(255,255,255,0.13)'
     var MIN_W = 180, MIN_H = 110
+    var videoReported = false
+    var USE_DOCUMENT_PIP = false
 
     function bridge(event, extra) {
       window.postMessage(Object.assign({ __dhurtaPipBridge: true, event: event }, extra || {}), '*')
@@ -443,6 +446,18 @@ try {
       if (isAttached(video)) return
       markAttached(video)
 
+      // Tell the browser this page has a real video, so the address bar can
+      // offer a picture-in-picture button. Once per page.
+      function reportVideo() {
+        if (videoReported) return
+        if (!video.isConnected || (video.videoWidth < 160 && video.paused)) return
+        videoReported = true
+        bridge('hasVideo')
+      }
+      video.addEventListener('loadedmetadata', reportVideo)
+      video.addEventListener('playing', reportVideo)
+      if (video.readyState >= 1) reportVideo()
+
       video.addEventListener('enterpictureinpicture', function () {
         bridge('opened', { title: document.title || location.hostname })
       })
@@ -548,75 +563,103 @@ try {
 
       pill.addEventListener('click', function (e) {
         e.stopPropagation(); e.preventDefault()
-        openPip(video)
+        openPip(video).catch(function () {})
       })
       pill.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') openPip(video)
+        if (e.key === 'Enter' || e.key === ' ') openPip(video).catch(function () {})
       })
     }
 
     // ── PiP dispatch: Document PiP → native PiP ───────────────────────────────
-    function openPip(video) {
-      if (document.pictureInPictureElement === video) {
-        document.exitPictureInPicture && document.exitPictureInPicture().catch(function(){})
-        return
-      }
-
-      // DRM check: always use native PiP for EME-protected content
-      var isDrm = !!(video.mediaKeys || (video.webkitKeys))
-      if (isDrm) {
-        video.requestPictureInPicture && video.requestPictureInPicture().catch(function(){})
-        return
-      }
-
-      // Document PiP (Chrome 116+ / Electron 27+): custom controls
-      var dPip = window.documentPictureInPicture
-      if (dPip && typeof dPip.requestWindow === 'function') {
-        var aspect = video.videoWidth && video.videoHeight
-          ? video.videoWidth / video.videoHeight : 16 / 9
-        var w = 420, h = Math.round(w / aspect)
-        dPip.requestWindow({ width: w, height: h }).then(function (pipWin) {
-          buildPipControls(pipWin, video)
-          bridge('opened', { title: document.title || location.hostname })
-          pipWin.addEventListener('pagehide', function () {
-            // return video to original parent when PiP closes
-            try {
-              var placeholder = video.__dhurtaPlaceholder
-              if (placeholder && placeholder.parentNode) {
-                placeholder.parentNode.replaceChild(video, placeholder)
-                video.__dhurtaPlaceholder = null
-              }
-            } catch (_) {}
-            bridge('closed')
-          })
-          // remember placeholder position
-          var ph = document.createElement('dhurta-pip-placeholder')
-          ph.style.display = 'none'
-          video.__dhurtaPlaceholder = ph
-          if (video.parentNode) video.parentNode.insertBefore(ph, video)
-        }).catch(function () {
-          // fall back to native PiP
-          video.requestPictureInPicture && video.requestPictureInPicture().catch(function(){})
-        })
-        return
-      }
-
-      // Native fallback
-      video.requestPictureInPicture && video.requestPictureInPicture().catch(function(){})
+    function pipWindowOpen() {
+      var d = window.documentPictureInPicture
+      return d && d.window ? d.window : null
     }
 
-    // ── Auto-popout on tab switch ─────────────────────────────────────────────
-    var autoPopoutEnabled = false
-    try { autoPopoutEnabled = localStorage.getItem('dhurta_pip_auto') === '1' } catch (_) {}
-    document.addEventListener('visibilitychange', function () {
-      if (!autoPopoutEnabled || document.visibilityState !== 'hidden') return
+    function nativePip(video) {
+      if (!video.requestPictureInPicture) return Promise.reject(new Error('Picture-in-Picture is not available here.'))
+      // Some sites opt out with disablePictureInPicture; the user asked explicitly.
+      try { if (video.disablePictureInPicture) video.disablePictureInPicture = false } catch (_) {}
+      return video.requestPictureInPicture()
+    }
+
+    function openPip(video) {
+      var open = pipWindowOpen()
+      if (open) { open.close(); return Promise.resolve('exit') }
+      if (document.pictureInPictureElement) {
+        return document.exitPictureInPicture().then(function () { return 'exit' })
+      }
+
+      // DRM (EME) video can't be moved between documents — native PiP only.
+      // Document PiP is off: under Electron 30 the window it creates closes
+      // immediately (the video flashes out and back) and requestWindow has
+      // already used up the click, so the native fallback can't run either.
+      // Flip USE_DOCUMENT_PIP once Electron keeps those windows open.
+      var isDrm = !!(video.mediaKeys || video.webkitKeys)
+      var dPip = USE_DOCUMENT_PIP ? window.documentPictureInPicture : null
+      if (isDrm || !dPip || typeof dPip.requestWindow !== 'function') {
+        return nativePip(video).then(function () { return 'enter' })
+      }
+
+      // Document PiP (Chromium 116+): our own window with full controls.
+      var aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9
+      var w = 480, h = Math.round(w / aspect)
+      var wasPlaying = !video.paused
+      var origStyle = video.getAttribute('style')
+      // Mark the video's spot BEFORE moving it, so it can go back exactly there.
+      var ph = document.createElement('dhurta-pip-placeholder')
+      ph.style.display = 'none'
+      return dPip.requestWindow({ width: w, height: h }).then(function (pipWin) {
+        if (video.parentNode) video.parentNode.insertBefore(ph, video)
+        buildPipControls(pipWin, video)
+        // Moving a media element between documents pauses it.
+        if (wasPlaying) video.play().catch(function () {})
+        bridge('opened', { title: document.title || location.hostname })
+        pipWin.addEventListener('pagehide', function () {
+          var playing = !video.paused
+          try {
+            if (ph.parentNode) ph.parentNode.replaceChild(video, ph)
+            else document.body && document.body.appendChild(video)
+            if (origStyle === null) video.removeAttribute('style')
+            else video.setAttribute('style', origStyle)
+          } catch (_) {}
+          if (playing) video.play().catch(function () {})
+          bridge('closed')
+        })
+        return 'enter'
+      }, function () {
+        return nativePip(video).then(function () { return 'enter' })
+      })
+    }
+
+    // Biggest visible video wins; a playing one beats any paused one.
+    function pickVideo() {
+      var best = null, bestScore = 0
       var vids = document.querySelectorAll('video')
       for (var i = 0; i < vids.length; i++) {
-        var v = vids[i]
-        if (!v.paused && v.readyState > 2 && !document.pictureInPictureElement) {
-          openPip(v); break
-        }
+        var v = vids[i], r = v.getBoundingClientRect()
+        var area = Math.max(0, r.width) * Math.max(0, r.height)
+        var score = (area || 1) + (!v.paused && v.readyState >= 2 ? 1e9 : 0) + (v.readyState >= 1 ? 1e6 : 0)
+        if (score > bestScore) { best = v; bestScore = score }
       }
+      return best
+    }
+
+    // Toggle request from the browser (menu, address-bar button, Alt+P). The
+    // browser dispatches this inside a user-gesture executeJavaScript call, so
+    // requestWindow / requestPictureInPicture are allowed.
+    window.addEventListener('__dhurta_pip_toggle', function (e) {
+      var d = e.detail
+      if (!d || typeof d !== 'object') return
+      d.handled = true
+      if (pipWindowOpen() || document.pictureInPictureElement) {
+        d.promise = openPip(null)
+        return
+      }
+      var v = pickVideo()
+      if (!v) { d.error = 'No video found on this page.'; return }
+      if (v.readyState < 1) { d.error = 'The video has not loaded yet. Press play first, then try again.'; return }
+      d.promise = openPip(v)
     })
 
     // ── Scan + MutationObserver ───────────────────────────────────────────────

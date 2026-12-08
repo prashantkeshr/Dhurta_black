@@ -32,6 +32,9 @@ interface Props {
   onToggleBookmarksBar?: () => void
   readerMode?: boolean
   onToggleReader?: () => void
+  /** Active page has a video — show the picture-in-picture button. */
+  hasVideo?: boolean
+  pipActive?: boolean
   onOpenSecurity?: () => void
 }
 
@@ -67,6 +70,8 @@ export default function URLBar({
   onToggleBookmarksBar,
   readerMode = false,
   onToggleReader,
+  hasVideo = false,
+  pipActive = false,
   onOpenSecurity,
 }: Props) {
   const [editing, setEditing] = useState(false)
@@ -78,6 +83,22 @@ export default function URLBar({
   const inputRef = useRef<HTMLInputElement>(null)
   const findRef = useRef<HTMLInputElement>(null)
   const lockBtnRef = useRef<HTMLButtonElement>(null)
+
+  // Picture-in-picture. Failures (menu, Alt+P or this button) come back as
+  // 'pip:error' and show inline — a popover below the bar would sit under the page.
+  const [pipNote, setPipNote] = useState<string | null>(null)
+  const pipNoteTimer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => {
+    if (!isElectron) return
+    const onErr = (msg: string) => {
+      setPipNote(msg || 'Picture-in-picture failed')
+      clearTimeout(pipNoteTimer.current)
+      pipNoteTimer.current = setTimeout(() => setPipNote(null), 5000)
+    }
+    window.dhurta.on('pip:error', onErr as never)
+    return () => { window.dhurta.off('pip:error', onErr as never); clearTimeout(pipNoteTimer.current) }
+  }, [])
+  useEffect(() => { setPipNote(null) }, [activeTabId])
 
   // Site info popup — a real child BrowserWindow that floats above the
   // BrowserView natively (like Downloads/Warmth), instead of the old approach
@@ -339,6 +360,21 @@ export default function URLBar({
 
       {/* Actions */}
       <div className="flex shrink-0 items-center">
+        {pipNote && (
+          <span role="alert" className="mr-1 max-w-[260px] truncate rounded-md bg-danger/15 px-2 py-1 text-[11px] text-danger" title={pipNote}>{pipNote}</span>
+        )}
+        {(hasVideo || pipActive) && (
+          <BarBtn
+            onClick={() => { if (isElectron) { setPipNote(null); window.dhurta.pipVideoMode() } }}
+            title={pipActive ? 'Exit picture-in-picture (Alt+P)' : 'Picture-in-picture (Alt+P)'}
+            active={pipActive}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+              <rect x="1.5" y="3" width="13" height="10" rx="1.8" />
+              <rect x="8" y="7.5" width="5" height="4" rx="0.8" fill="currentColor" stroke="none" />
+            </svg>
+          </BarBtn>
+        )}
         {isRealPage && (
           <BarBtn
             onClick={handleBookmarkClick}
