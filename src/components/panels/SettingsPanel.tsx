@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { GRADIENT_THEMES, WALLPAPER_THEMES, WIDGET_LABELS, parseLayout, type WidgetConfig, type WidgetAlign } from '../NewTabPage'
 import { useNtpSettings, SENSES_TOPICS, type NtpBackground } from '../../hooks/useNtpSettings'
+import { SIDEBAR_ITEMS, SIDEBAR_GROUPS, SIDEBAR_DEFAULT_HIDDEN, useSidebarHidden } from '../../constants/sidebarItems'
 import { useTheme } from '../../store/useTheme'
 import { SEARCH_ENGINES } from '../../constants/searchEngines'
 import { Panel, PanelHeader, PanelSearch, Toggle as KitToggle, Btn, Segmented, TextInput, StatusPill } from './PanelKit'
@@ -165,7 +166,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
   }
 
   const navItems: { id: Section; label: string; keywords: string }[] = [
-    { id: 'appearance', label: 'Appearance', keywords: 'theme dark light night density text size font' },
+    { id: 'appearance', label: 'Appearance', keywords: 'theme dark light night density text size font sidebar rail icons' },
     { id: 'newtab',     label: 'New Tab',    keywords: 'home start page background wallpaper gradient theme senses photo video clip slow motion speed dim blur shortcuts favourites frequent clock 12 24 widgets layout align' },
     { id: 'privacy',    label: 'Privacy',    keywords: 'cookie ad tracker blocker https dns doh ghost tor clear data' },
     { id: 'general',    label: 'Search',     keywords: 'search engine gestures pinch swipe startup session restore history auto-delete downloads save location' },
@@ -504,6 +505,11 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
               </div>
             </SettingGroup>
 
+
+            <SettingGroup title="Sidebar">
+              <SidebarItemsEditor />
+              <p className={NOTE}>Tip: right-click any sidebar icon to hide it, or press Ctrl+K to reach anything — shown or not.</p>
+            </SettingGroup>
           </>
         )}
 
@@ -1213,6 +1219,38 @@ function RangeRow({ label, desc, min, max, step, value, format, onChange }: {
           className="h-1 w-36 cursor-pointer accent-accent"
         />
         <span className="w-12 text-right font-mono text-[11px] text-muted">{format(draft)}</span>
+      </div>
+    </div>
+  )
+}
+
+/** Which tools appear on the sidebar rail (same data as its right-click menu). */
+function SidebarItemsEditor() {
+  const [hidden, setHidden] = useSidebarHidden()
+  return (
+    <div className="flex flex-col gap-3">
+      {SIDEBAR_GROUPS.map(g => {
+        const items = SIDEBAR_ITEMS.filter(i => i.group === g.id)
+        return (
+          <div key={g.id} className="flex flex-col gap-1">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">{g.label}</p>
+            <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+              {items.map(it => (
+                <div key={it.id} className="flex h-9 items-center gap-3">
+                  <p className={`min-w-0 flex-1 truncate text-[12px] ${hidden.includes(it.id) ? 'text-muted' : 'text-text'}`}>{it.label}</p>
+                  <Toggle
+                    value={it.locked || !hidden.includes(it.id)}
+                    disabled={it.locked}
+                    onChange={v => setHidden(v ? hidden.filter(x => x !== it.id) : [...hidden, it.id])}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+      <div>
+        <Btn variant="ghost" className="!h-7 !px-2.5" onClick={() => setHidden(SIDEBAR_DEFAULT_HIDDEN)}>Reset sidebar</Btn>
       </div>
     </div>
   )

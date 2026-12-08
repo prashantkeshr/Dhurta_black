@@ -33,6 +33,9 @@ import CaptchaBanner from './components/CaptchaBanner'
 import SecurityBreachBanner from './components/SecurityBreachBanner'
 import OnboardingModal from './components/OnboardingModal'
 import TabSearchOverlay from './components/TabSearchOverlay'
+import CommandPalette, { type PaletteCommand } from './components/CommandPalette'
+import { SIDEBAR_ITEMS } from './constants/sidebarItems'
+import { openSettingsSection } from './components/NewTabPage'
 import UpdateBanner from './components/UpdateBanner'
 import GhostBootstrapBanner from './components/GhostBootstrapBanner'
 import ConnectionTroubleBanner from './components/ConnectionTroubleBanner'
@@ -134,6 +137,9 @@ export default function App() {
   const [downloads, setDownloads] = useState<Download[]>([])
   const [warmthLevel, setWarmthLevel] = useState(0)
   const [tabSearchOpen, setTabSearchOpen] = useState(false)
+  const [paletteOpen,   setPaletteOpen]   = useState(false)
+  // Snapshot of the page shown while a chrome overlay hides the real page view.
+  const [overlayShot,   setOverlayShot]   = useState<string | null>(null)
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   const [showBookmarksBar, setShowBookmarksBar] = useState(() => {
     try { return localStorage.getItem('dhurta_bookmarks_bar') === 'true' } catch { return false }
@@ -399,10 +405,12 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       // A field inside a panel that already handled Esc (cancel rename / create) wins.
       if (e.key === 'Escape' && e.defaultPrevented) return
+      if (e.key === 'Escape' && paletteOpen) { e.preventDefault(); setPaletteOpen(false); return }
       if (e.key === 'Escape' && tabSearchOpen) { e.preventDefault(); setTabSearchOpen(false); return }
       if (e.key === 'Escape' && activePanel) { e.preventDefault(); setActivePanel(null); return }
       if (!isElectron) return
       if (e.key === 'F11') { e.preventDefault(); window.dhurta.toggleFullscreen() }
+      if (e.key === 'F5')  { e.preventDefault(); window.dhurta.reload(activeTabId) }
       if (e.key === 'F12') { e.preventDefault(); window.dhurta.devToolsToggle('detach') }
       if (e.key === '?' && !e.ctrlKey && !e.altKey) {
         const tag = (e.target as HTMLElement).tagName
@@ -428,6 +436,8 @@ export default function App() {
         else if (e.shiftKey && (e.key === 'R' || e.key === 'r')) { e.preventDefault(); window.dhurta.reload(activeTabId) }
         // ── Address bar ──────────────────────────────────────────────────────
         else if (e.key === 'l') { e.preventDefault(); window.dispatchEvent(new CustomEvent('dhurta:focusUrlBar')) }
+        // ── Command palette ──────────────────────────────────────────────────
+        else if (e.key === 'k' && !e.shiftKey) { e.preventDefault(); setTabSearchOpen(false); setPaletteOpen(v => !v) }
         // ── Tabs ─────────────────────────────────────────────────────────────
         else if (e.key === 't' && !e.shiftKey) { e.preventDefault(); newTab() }
         else if (e.key === 'w')                { e.preventDefault(); closeTab(activeTabId) }
@@ -467,7 +477,32 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [zoomIn, zoomOut, zoomReset, newTab, closeTab, switchTab, tabs, activeTabId, reopenTab, tabSearchOpen, activePanel])
+  }, [zoomIn, zoomOut, zoomReset, newTab, closeTab, switchTab, tabs, activeTabId, reopenTab, tabSearchOpen, paletteOpen, activePanel])
+
+  // Shortcuts pressed while a web page has focus arrive from the main process.
+  useEffect(() => {
+    if (!isElectron) return
+    const onForward = (k: { key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean }) => {
+      window.dispatchEvent(new KeyboardEvent('keydown', {
+        key: k.key, code: k.code, ctrlKey: k.ctrl, shiftKey: k.shift, altKey: k.alt, bubbles: true, cancelable: true,
+      }))
+    }
+    window.dhurta.on('shortcut:forward', onForward as never)
+    return () => window.dhurta.off('shortcut:forward', onForward as never)
+  }, [])
+
+  // Overlays are React; the page is a native view drawn above React. While one is
+  // open, swap the page for a still snapshot so the overlay is actually visible.
+  const overlayOpen = paletteOpen || tabSearchOpen
+  useEffect(() => {
+    if (!isElectron) return
+    let alive = true
+    window.dhurta.setChromeOverlay(overlayOpen)
+      .then(shot => { if (alive) setOverlayShot(overlayOpen ? shot : null) })
+      .catch(() => {})
+    if (!overlayOpen) setOverlayShot(null)
+    return () => { alive = false }
+  }, [overlayOpen])
 
   // Ctrl+Scroll zoom in the React chrome area (not inside BrowserView)
   useEffect(() => {
@@ -582,6 +617,78 @@ export default function App() {
       handleNavigate('file:///' + file.path.replace(/\\/g, '/'))
     }
   }, [handleNavigate])
+
+  // ── Command palette (Ctrl+K) ──────────────────────────────────────────────
+  const paletteCommands = useMemo<PaletteCommand[]>(() => {
+    if (!paletteOpen) return []
+    const api = () => window.dhurta
+    const panel = (p: NonNullable<typeof activePanel>) => () => setActivePanel(p)
+    const cmds: PaletteCommand[] = []
+
+    for (const t of tabs) {
+      if (t.id === activeTabId) continue
+      const internal = !t.url || t.url.startsWith('dhurta://')
+      cmds.push({
+        id: `tab-${t.id}`, group: 'Tabs', title: t.title || 'New Tab',
+        subtitle: internal ? undefined : t.url, iconUrl: internal ? undefined : t.url,
+        keywords: t.ghost ? 'ghost' : undefined, run: () => switchTab(t.id),
+      })
+    }
+
+    const action = (id: string, title: string, run: () => void, extra: Partial<PaletteCommand> = {}) =>
+      cmds.push({ id, title, group: 'Actions', run, ...extra })
+    action('new-tab',      'New tab',                 () => newTab(), { shortcut: 'Ctrl+T' })
+    action('new-ghost',    'New Ghost tab',           () => newTab('', true), { shortcut: 'Ctrl+Shift+N', keywords: 'private incognito tor' })
+    action('reopen',       'Reopen closed tab',       () => reopenTab(), { shortcut: 'Ctrl+Shift+T', keywords: 'undo restore' })
+    action('close-tab',    'Close tab',               () => closeTab(activeTabId), { shortcut: 'Ctrl+W' })
+    action('dup-tab',      'Duplicate tab',           () => duplicateTab(activeTabId))
+    action('search-tabs',  'Search open tabs',        () => setTabSearchOpen(true), { shortcut: 'Ctrl+Shift+K' })
+    action('reload',       'Reload page',             () => api().reload(activeTabId), { shortcut: 'F5', keywords: 'refresh' })
+    action('find',         'Find in page',            () => window.dispatchEvent(new CustomEvent('dhurta:findInPage')), { shortcut: 'Ctrl+F' })
+    action('pip',          'Picture-in-picture video', () => api().pipVideoMode(), { shortcut: 'Alt+P', keywords: 'pip float video' })
+    action('popout',       'Pop out page',            () => api().pipOpenPage(), { keywords: 'float window always on top' })
+    action('print',        'Print…',                  () => api().printPage(), { shortcut: 'Ctrl+P' })
+    action('fullscreen',   'Toggle full screen',      () => api().toggleFullscreen(), { shortcut: 'F11' })
+    action('devtools',     'Developer tools',         () => api().devToolsToggle('detach'), { shortcut: 'F12', keywords: 'inspect console' })
+    action('zoom-in',      'Zoom in',                 () => zoomIn(), { shortcut: 'Ctrl+=' })
+    action('zoom-out',     'Zoom out',                () => zoomOut(), { shortcut: 'Ctrl+-' })
+    action('zoom-reset',   'Reset zoom',              () => zoomReset(), { shortcut: 'Ctrl+0' })
+    action('theme',        theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', () => toggleTheme(), { keywords: 'night mode appearance' })
+    action('ghost',        ghostMode ? 'Turn off Ghost Mode' : 'Turn on Ghost Mode', () => toggleGhost(), { keywords: 'tor private' })
+    action('chakra',       chakraActive ? 'Turn off Chakra Shield' : 'Turn on Chakra Shield', () => toggleChakra(), { keywords: 'privacy protection' })
+    action('shortcuts',    'Keyboard shortcuts',      panel('shortcuts'), { shortcut: '?' })
+    if (lockStatus.hasPin) action('lock', 'Lock browser', async () => { await api().appLockLock(); setLockStatus({ locked: true, hasPin: true }) })
+
+    const page = (id: string, title: string, url: string, extra: Partial<PaletteCommand> = {}) =>
+      cmds.push({ id: `page-${id}`, title, group: 'Pages', run: () => openPage(url), ...extra })
+    page('history',   'History',       'dhurta://history',   { shortcut: 'Ctrl+H' })
+    page('bookmarks', 'Bookmarks',     'dhurta://bookmarks', { shortcut: 'Ctrl+B' })
+    page('downloads', 'Downloads',     'dhurta://downloads', { shortcut: 'Ctrl+J' })
+    page('settings',  'Settings',      'dhurta://settings',  { keywords: 'preferences options' })
+    page('omni',      'Dhurta Omni',   'dhurta://omni',      { keywords: 'privacy dashboard' })
+    page('privacy',   'Privacy report', 'dhurta://privacy')
+    page('update',    'Check for updates', 'dhurta://update', { keywords: 'version' })
+
+    for (const it of SIDEBAR_ITEMS) {
+      if (!it.panel) continue
+      cmds.push({ id: `panel-${it.id}`, title: it.label, group: 'Panels', keywords: it.keywords, shortcut: it.shortcut, run: panel(it.panel) })
+    }
+    cmds.push({ id: 'panel-extensions', title: 'Extensions', group: 'Panels', keywords: 'add-ons chrome web store firefox', run: panel('extensions') })
+    cmds.push({ id: 'panel-security',   title: 'Security Shield', group: 'Panels', keywords: 'protection fingerprint webrtc', run: panel('security') })
+
+    const setting = (id: string, title: string, keywords: string) =>
+      cmds.push({ id: `set-${id}`, title: `Settings: ${title}`, group: 'Settings', keywords, run: () => openSettingsSection(id) })
+    setting('appearance', 'Appearance', 'theme density text size sidebar')
+    setting('newtab',     'New Tab',    'home background wallpaper senses shortcuts clock')
+    setting('privacy',    'Privacy',    'cookies ads trackers https dns')
+    setting('general',    'Search',     'search engine startup downloads gestures')
+    setting('developer',  'Developer',  'mcp automation')
+    setting('lock',       'Lock',       'pin password')
+    setting('shortcuts',  'Shortcuts',  'keyboard')
+    setting('about',      'About',      'version')
+    return cmds
+  }, [paletteOpen, tabs, activeTabId, newTab, reopenTab, closeTab, duplicateTab, switchTab, zoomIn, zoomOut, zoomReset,
+      theme, toggleTheme, ghostMode, toggleGhost, chakraActive, toggleChakra, lockStatus.hasPin, openPage, setActivePanel])
 
   if (lockStatus.locked) {
     return <LockScreen hasPin={lockStatus.hasPin} onUnlocked={() => setLockStatus(s => ({ ...s, locked: false }))} />
@@ -829,6 +936,9 @@ export default function App() {
 
           {/* Content area */}
           <div ref={contentAreaRef} className="flex-1 relative bg-obsidian overflow-hidden">
+            {overlayShot && overlayOpen && (
+              <img src={overlayShot} alt="" aria-hidden className="pointer-events-none absolute inset-0 z-[1] h-full w-full object-fill" />
+            )}
 
             {/* Internal dhurta:// pages have no BrowserView of their own, so the
                 browser's normal Ctrl+scroll zoom (which sets zoom factor on the
@@ -894,6 +1004,16 @@ export default function App() {
           onSwitch={switchTab}
           onOpenClosed={handleNavigate}
           onClose={() => setTabSearchOpen(false)}
+        />
+      )}
+
+      {/* Command palette — Ctrl+K */}
+      {paletteOpen && (
+        <CommandPalette
+          commands={paletteCommands}
+          searchLabel="Search the web"
+          onSearch={text => handleNavigate(text)}
+          onClose={() => setPaletteOpen(false)}
         />
       )}
 

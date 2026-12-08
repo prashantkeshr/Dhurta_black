@@ -27,6 +27,7 @@ const VALID_CHANNELS = new Set([
   'captcha:detected',
   'media:detected', 'media:job', 'media:installProgress',
   'tab:hasVideo', 'pip:error', 'tab:detached', 'tab:attached',
+  'shortcut:forward',
 ])
 
 contextBridge.exposeInMainWorld('dhurta', {
@@ -116,6 +117,8 @@ contextBridge.exposeInMainWorld('dhurta', {
 
   // Panel layout sync
   setPanelWidth: (width: number) => ipcRenderer.invoke('panel:setWidth', width),
+  showSidebarMenu: (opts: unknown) => ipcRenderer.invoke('sidebar:menu', opts),
+  setChromeOverlay: (open: boolean) => ipcRenderer.invoke('overlay:set', open) as Promise<string | null>,
   setChromeHeight: (height: number, left?: number, bottom?: number) => ipcRenderer.invoke('layout:setChromeHeight', height, left, bottom),
 
   // Connection-trouble popup — floats above the BrowserView instead of growing the header

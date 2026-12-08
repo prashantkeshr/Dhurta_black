@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react'
 import type { Panel } from '../types'
+import { SIDEBAR_ITEMS, SIDEBAR_GROUPS, SIDEBAR_DEFAULT_HIDDEN, useSidebarHidden, type SidebarItemDef } from '../constants/sidebarItems'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
@@ -46,8 +47,9 @@ const RailBtn = React.forwardRef<HTMLButtonElement, {
   hoverTone?: Tone
   disabled?: boolean
   onClick?: () => void
+  onContextMenu?: (e: React.MouseEvent) => void
   children: React.ReactNode
-}>(function RailBtn({ label, active, tone = 'secondary', dev, hoverTone, disabled, onClick, children }, ref) {
+}>(function RailBtn({ label, active, tone = 'secondary', dev, hoverTone, disabled, onClick, onContextMenu, children }, ref) {
   const hover = hoverTone === 'danger' ? 'hover:bg-danger/15 hover:text-danger' : 'hover:bg-surface-3 hover:text-text'
   return (
     <button
@@ -57,6 +59,7 @@ const RailBtn = React.forwardRef<HTMLButtonElement, {
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       className={[
         'relative w-10 h-8 shrink-0 flex items-center justify-center rounded-lg',
         'transition-colors duration-[120ms] outline-none',
@@ -113,6 +116,7 @@ export default function Sidebar({
 }: Props) {
   const toggle = (p: Panel) => onSetPanel(activePanel === p ? null : p)
   const appsRef  = useRef<HTMLButtonElement>(null)
+  const [hidden, setHidden] = useSidebarHidden()
 
   useEffect(() => {
     if (!chakraWarning) return
@@ -127,79 +131,159 @@ export default function Sidebar({
     await window.dhurta.showAppsPopup({ x: Math.round(wx + rect.right + 4), y: Math.round(wy + rect.top) })
   }
 
+  // Opera-style setup: right-click any rail button (or the ⋯ button) for a
+  // native menu — it draws above the page, which React popovers can't.
+  const openSetupMenu = async (target?: SidebarItemDef) => {
+    if (!isElectron) return
+    const res = await (window.dhurta as any).showSidebarMenu({
+      target: target ? { id: target.id, label: target.label, locked: !!target.locked } : undefined,
+      groups: SIDEBAR_GROUPS.map(g => ({
+        label: g.label,
+        items: SIDEBAR_ITEMS.filter(i => i.group === g.id).map(i => ({ id: i.id, label: i.label, checked: !hidden.includes(i.id), locked: !!i.locked })),
+      })),
+    }).catch(() => null) as { action: 'hide' | 'toggle' | 'reset' | 'settings'; id?: string } | null
+    if (!res) return
+    if (res.action === 'hide' && res.id) setHidden([...hidden, res.id])
+    else if (res.action === 'toggle' && res.id) setHidden(hidden.includes(res.id) ? hidden.filter(x => x !== res.id) : [...hidden, res.id])
+    else if (res.action === 'reset') setHidden(SIDEBAR_DEFAULT_HIDDEN)
+    else if (res.action === 'settings') {
+      try { sessionStorage.setItem('dhurta.settingsSection', 'appearance') } catch { /* ignore */ }
+      window.dispatchEvent(new CustomEvent('dhurta:settingsSection', { detail: 'appearance' }))
+      onNavigate?.('dhurta://settings')
+    }
+  }
 
   const ghostLabel = ghostMode
     ? (torActive ? 'Ghost ON · Tor active' : 'Ghost ON · upgrading to Tor…')
     : 'Enable Ghost Mode — Tor routing + fingerprint spoofing'
 
+  const renderItem = (item: SidebarItemDef) => {
+    const ctx = (e: React.MouseEvent) => { e.preventDefault(); openSetupMenu(item) }
+    const common = { onContextMenu: ctx }
+    const withKey = (label: string) => item.shortcut ? `${label} (${item.shortcut})` : label
+    switch (item.id) {
+      case 'newtab':
+        return <RailBtn {...common} label={withKey('New Tab')} onClick={onNewTab}><FigmaIcon name="plus" /></RailBtn>
+      case 'bookmarks':
+        return <RailBtn {...common} label={withKey('Bookmarks')} onClick={() => onNavigate?.(item.url!)}><FigmaIcon name="bookmark" /></RailBtn>
+      case 'history':
+        return <RailBtn {...common} label={withKey('History')} onClick={() => onNavigate?.(item.url!)}><FigmaIcon name="history" /></RailBtn>
+      case 'downloads':
+        return <RailBtn {...common} label={withKey('Downloads')} onClick={() => onNavigate?.(item.url!)}><FigmaButtonArt name="downloads" /></RailBtn>
+      case 'media':
+        return (
+          <RailBtn {...common} label="Media Downloader" active={activePanel === 'media'} tone="accent" onClick={() => toggle('media')}>
+            <Glyph>
+              <rect x="2.5" y="4" width="15" height="12" rx="2" />
+              <path d="M8.5 7.5v5l4-2.5z" fill="currentColor" stroke="none" />
+            </Glyph>
+          </RailBtn>
+        )
+      case 'apps':
+        return (
+          <RailBtn {...common} ref={appsRef} label="Dhurta Apps" onClick={handleAppsClick}>
+            <Glyph>
+              <circle cx="5" cy="5" r="1.2" /><circle cx="10" cy="5" r="1.2" /><circle cx="15" cy="5" r="1.2" />
+              <circle cx="5" cy="10" r="1.2" /><circle cx="10" cy="10" r="1.2" /><circle cx="15" cy="10" r="1.2" />
+              <circle cx="5" cy="15" r="1.2" /><circle cx="10" cy="15" r="1.2" /><circle cx="15" cy="15" r="1.2" />
+            </Glyph>
+          </RailBtn>
+        )
+      case 'network':
+        return <RailBtn {...common} label="Network Traffic Monitor" active={activePanel === 'network'} onClick={() => toggle('network')}><FigmaButtonArt name="network" /></RailBtn>
+      case 'interceptor':
+      case 'sandbox':
+      case 'animation':
+      case 'proxy':
+      case 'containers':
+      case 'profiles':
+      case 'ai': {
+        const icon = { interceptor: 'intercept', sandbox: 'code', animation: 'animation', proxy: 'proxy', containers: 'container', profiles: 'profile', ai: 'ai' }[item.id]!
+        const title = {
+          interceptor: 'API Interceptor', sandbox: 'Code Sandbox — run JS in active tab',
+          animation: 'Animations — inspect & control CSS animations', proxy: 'Proxy Matrix — per-domain routing',
+          containers: 'Storage Containers — tab isolation', profiles: 'Profiles — multiple isolated browser sessions', ai: 'AI Assistant',
+        }[item.id]!
+        return <RailBtn {...common} dev label={withKey(title)} active={activePanel === item.panel} onClick={() => toggle(item.panel!)}><FigmaIcon name={icon} /></RailBtn>
+      }
+      case 'ghost':
+        return (
+          <RailBtn {...common} label={ghostLabel} active={ghostMode} tone="purple" onClick={onToggleGhost}>
+            <FigmaIcon name="ghost" />
+            {torConnecting && <span aria-hidden className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-warning animate-pulse" />}
+          </RailBtn>
+        )
+      case 'chakra':
+        return (
+          <>
+            <RailBtn
+              onContextMenu={ctx}
+              label={chakraBusy ? 'Activating…' : chakraActive ? 'Chakra Shield ON — click to disable' : 'Chakra Shield — enable all privacy features'}
+              active={chakraActive} tone="accent" disabled={chakraBusy} onClick={onToggleChakra}
+            >
+              <FigmaIcon name="shield" />
+            </RailBtn>
+            {chakraWarning && (
+              <div role="alert" className="w-11 shrink-0 rounded-md border border-warning/50 bg-warning/10 px-1 py-1 text-[9px] leading-tight text-warning">
+                <p className="font-semibold">Risk</p>
+                <p className="text-warning/80 break-words">{chakraWarning}</p>
+                <button onClick={onDismissChakraWarning} className="mt-0.5 text-warning/60 hover:text-warning">Dismiss</button>
+              </div>
+            )}
+          </>
+        )
+      case 'omni':
+        return (
+          <RailBtn {...common} label="Dhurta Omni — Privacy Dashboard" onClick={() => onNavigate?.(item.url!)}>
+            <Glyph>
+              <path d="M10 2.5 4 5v4.2c0 3.5 2.6 6.4 6 7.3 3.4-.9 6-3.8 6-7.3V5z" />
+              <circle cx="10" cy="9.5" r="2" />
+            </Glyph>
+          </RailBtn>
+        )
+      case 'data':
+        return <RailBtn {...common} label="My Data Hub" active={activePanel === 'data'} onClick={() => toggle('data')}><FigmaIcon name="data" /></RailBtn>
+      case 'transparency':
+        return <RailBtn {...common} label="Transparency Dashboard" active={activePanel === 'transparency'} onClick={() => toggle('transparency')}><FigmaIcon name="log" /></RailBtn>
+      case 'connect':
+        return <RailBtn {...common} label="Browser Connect — sync tabs between Dhurta instances" active={activePanel === 'connect'} onClick={() => toggle('connect')}><FigmaButtonArt name="connect" /></RailBtn>
+      case 'lock':
+        return <RailBtn {...common} label={hasLock ? 'Lock Browser' : 'Set up Browser Lock'} onClick={hasLock ? onLock : onSetupLock}><FigmaIcon name="lock" /></RailBtn>
+      case 'settings':
+        return <RailBtn {...common} label="Settings" onClick={() => onNavigate?.(item.url!)}><FigmaIcon name="settings" /></RailBtn>
+      default:
+        return null
+    }
+  }
+
+  const visible = (g: string) => SIDEBAR_ITEMS.filter(i => i.group === g && (i.locked || !hidden.includes(i.id)))
+  const top    = (['browse', 'developer'] as const).map(visible).filter(list => list.length)
+  const bottom = (['privacy'] as const).map(visible).filter(list => list.length)
+  const system = visible('system')
+
   return (
-    <aside className="relative w-12 shrink-0 z-50 flex flex-col items-center gap-0.5 py-2 bg-obsidian border-r-[0.5px] border-border overflow-y-auto overflow-x-hidden no-scrollbar">
+    <aside
+      className="relative w-12 shrink-0 z-50 flex flex-col items-center gap-0.5 py-2 bg-obsidian border-r-[0.5px] border-border overflow-y-auto overflow-x-hidden no-scrollbar"
+      onContextMenu={e => { if (e.target === e.currentTarget) { e.preventDefault(); openSetupMenu() } }}
+    >
+      {top.map((list, gi) => (
+        <React.Fragment key={gi}>
+          {gi > 0 && <Separator />}
+          {list.map(i => <React.Fragment key={i.id}>{renderItem(i)}</React.Fragment>)}
+        </React.Fragment>
+      ))}
 
-      {/* ── Navigation ── */}
-      <RailBtn label="New Tab (Ctrl+T)" onClick={onNewTab}><FigmaIcon name="plus" /></RailBtn>
-      <RailBtn label="Bookmarks (Ctrl+B)" onClick={() => onNavigate?.('dhurta://bookmarks')}><FigmaIcon name="bookmark" /></RailBtn>
-      <RailBtn label="History (Ctrl+H)" onClick={() => onNavigate?.('dhurta://history')}><FigmaIcon name="history" /></RailBtn>
-      <RailBtn label="Downloads" onClick={() => onNavigate?.('dhurta://downloads')}><FigmaButtonArt name="downloads" /></RailBtn>
-      <RailBtn label="Media Downloader" active={activePanel === 'media'} tone="accent" onClick={() => toggle('media')}>
-        <Glyph>
-          <rect x="2.5" y="4" width="15" height="12" rx="2" />
-          <path d="M8.5 7.5v5l4-2.5z" fill="currentColor" stroke="none" />
-        </Glyph>
+      <div className="flex-1 min-h-2" onContextMenu={e => { e.preventDefault(); openSetupMenu() }} />
+
+      {bottom.map((list, gi) => (
+        <React.Fragment key={gi}>
+          {list.map(i => <React.Fragment key={i.id}>{renderItem(i)}</React.Fragment>)}
+        </React.Fragment>
+      ))}
+      <RailBtn label="Customize sidebar" onClick={() => openSetupMenu()}>
+        <Glyph><circle cx="5" cy="10" r="1.1" fill="currentColor" stroke="none" /><circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none" /><circle cx="15" cy="10" r="1.1" fill="currentColor" stroke="none" /></Glyph>
       </RailBtn>
-      <RailBtn ref={appsRef} label="Dhurta Apps" onClick={handleAppsClick}>
-        <Glyph>
-          <circle cx="5" cy="5" r="1.2" /><circle cx="10" cy="5" r="1.2" /><circle cx="15" cy="5" r="1.2" />
-          <circle cx="5" cy="10" r="1.2" /><circle cx="10" cy="10" r="1.2" /><circle cx="15" cy="10" r="1.2" />
-          <circle cx="5" cy="15" r="1.2" /><circle cx="10" cy="15" r="1.2" /><circle cx="15" cy="15" r="1.2" />
-        </Glyph>
-      </RailBtn>
-
-      <Separator />
-
-      {/* ── Developer tools ── */}
-      <RailBtn dev label="API Interceptor" active={activePanel === 'interceptor'} onClick={() => toggle('interceptor')}><FigmaIcon name="intercept" /></RailBtn>
-      <RailBtn label="Network Traffic Monitor" active={activePanel === 'network'} onClick={() => toggle('network')}><FigmaButtonArt name="network" /></RailBtn>
-      <RailBtn dev label="Code Sandbox — run JS in active tab" active={activePanel === 'sandbox'} onClick={() => toggle('sandbox')}><FigmaIcon name="code" /></RailBtn>
-      <RailBtn dev label="Animations — inspect & control CSS animations" active={activePanel === 'animation'} onClick={() => toggle('animation')}><FigmaIcon name="animation" /></RailBtn>
-      <RailBtn dev label="Proxy Matrix — per-domain routing" active={activePanel === 'proxy'} onClick={() => toggle('proxy')}><FigmaIcon name="proxy" /></RailBtn>
-      <RailBtn dev label="Storage Containers — tab isolation" active={activePanel === 'containers'} onClick={() => toggle('containers')}><FigmaIcon name="container" /></RailBtn>
-      <RailBtn dev label="Profiles — multiple isolated browser sessions" active={activePanel === 'profiles'} onClick={() => toggle('profiles')}><FigmaIcon name="profile" /></RailBtn>
-      <RailBtn dev label="AI Assistant" active={activePanel === 'ai'} onClick={() => toggle('ai')}><FigmaIcon name="ai" /></RailBtn>
-
-      <Separator />
-      <div className="flex-1 min-h-2" />
-
-      {/* ── Privacy & system ── */}
-      <RailBtn label={ghostLabel} active={ghostMode} tone="purple" onClick={onToggleGhost}>
-        <FigmaIcon name="ghost" />
-        {torConnecting && <span aria-hidden className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-warning animate-pulse" />}
-      </RailBtn>
-      <RailBtn
-        label={chakraBusy ? 'Activating…' : chakraActive ? 'Chakra Shield ON — click to disable' : 'Chakra Shield — enable all privacy features'}
-        active={chakraActive} tone="accent" disabled={chakraBusy} onClick={onToggleChakra}
-      >
-        <FigmaIcon name="shield" />
-      </RailBtn>
-
-      {chakraWarning && (
-        <div role="alert" className="w-11 shrink-0 rounded-md border border-warning/50 bg-warning/10 px-1 py-1 text-[9px] leading-tight text-warning">
-          <p className="font-semibold">Risk</p>
-          <p className="text-warning/80 break-words">{chakraWarning}</p>
-          <button onClick={onDismissChakraWarning} className="mt-0.5 text-warning/60 hover:text-warning">Dismiss</button>
-        </div>
-      )}
-
-      <RailBtn label="Dhurta Omni — Privacy Dashboard" onClick={() => onNavigate?.('dhurta://omni')}>
-        <Glyph>
-          <path d="M10 2.5 4 5v4.2c0 3.5 2.6 6.4 6 7.3 3.4-.9 6-3.8 6-7.3V5z" />
-          <circle cx="10" cy="9.5" r="2" />
-        </Glyph>
-      </RailBtn>
-      <RailBtn label="My Data Hub" active={activePanel === 'data'} onClick={() => toggle('data')}><FigmaIcon name="data" /></RailBtn>
-      <RailBtn label="Transparency Dashboard" active={activePanel === 'transparency'} onClick={() => toggle('transparency')}><FigmaIcon name="log" /></RailBtn>
-      <RailBtn label="Browser Connect — sync tabs between Dhurta instances" active={activePanel === 'connect'} onClick={() => toggle('connect')}><FigmaButtonArt name="connect" /></RailBtn>
-      <RailBtn label={hasLock ? 'Lock Browser' : 'Set up Browser Lock'} onClick={hasLock ? onLock : onSetupLock}><FigmaIcon name="lock" /></RailBtn>
-      <RailBtn label="Settings" onClick={() => onNavigate?.('dhurta://settings')}><FigmaIcon name="settings" /></RailBtn>
+      {system.map(i => <React.Fragment key={i.id}>{renderItem(i)}</React.Fragment>)}
     </aside>
   )
 }

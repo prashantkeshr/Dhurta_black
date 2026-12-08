@@ -268,6 +268,9 @@ export interface DhurtaAPI {
   setSetting(key: string, value: string): Promise<void>
   setPanelWidth(width: number): Promise<void>
   setChromeHeight(height: number, left?: number, bottom?: number): Promise<void>
+  /** Detach the page view while a React overlay is open; resolves to a JPEG snapshot of the page. */
+  setChromeOverlay(open: boolean): Promise<string | null>
+  showSidebarMenu(opts: unknown): Promise<{ action: 'hide' | 'toggle' | 'reset' | 'settings'; id?: string } | null>
   showConnTroublePopup(data: Record<string, unknown>): Promise<void>
   hideConnTroublePopup(): Promise<void>
   getSecuritySettings(): Promise<SecuritySettings>

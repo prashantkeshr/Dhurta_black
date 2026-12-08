@@ -796,6 +796,54 @@ let dynamicContentLeft = -1
 // Space reserved below the page (the dev status bar); 0 while it is hidden (video fullscreen).
 let dynamicContentBottom = STATUS_BAR_HEIGHT
 
+/** Keys the browser chrome owns even when a web page has keyboard focus. */
+function _isChromeShortcut(i: Electron.Input): boolean {
+  if (i.meta) return false
+  const k = i.key.length === 1 ? i.key.toLowerCase() : i.key
+  if (k === 'F5') return !i.alt && !i.shift
+  if (k === 'F11' || k === 'F12') return !i.control && !i.alt && !i.shift
+  if (i.alt && !i.control && !i.shift) return k === 'ArrowLeft' || k === 'ArrowRight'
+  if (!i.control || i.alt) return false
+  if (i.shift) return ['t', 'k', 'n', 'a', 'r', 'Tab', 'Delete'].includes(k)
+  return ['t', 'w', 'l', 'k', 'Tab', 'h', 'b', 'j', 'f', 'r', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(k)
+}
+
+/**
+ * Chrome overlays (command palette, tab search) are drawn by the React layer,
+ * which sits *under* the page's BrowserView. While one is open the page view is
+ * detached and the renderer shows a snapshot of it instead.
+ */
+let overlayOpen = false
+async function setChromeOverlay(open: boolean): Promise<string | null> {
+  const win = getMainWindow()
+  const tab = tabs.get(activeTabId)
+  if (!win || win.isDestroyed()) return null
+  const isWebPage = !!tab && !isNewTabUrl(tab.url) && !DHURTA_INTERNAL_PAGES.has(tab.url) && !tab.view.webContents.isDestroyed()
+  if (open) {
+    if (overlayOpen) return null
+    overlayOpen = true
+    if (!isWebPage || !win.getBrowserViews().includes(tab!.view)) { win.webContents.focus(); return null }
+    let shot: string | null = null
+    try {
+      const img = await tab!.view.webContents.capturePage()
+      if (!img.isEmpty()) shot = 'data:image/jpeg;base64,' + img.toJPEG(70).toString('base64')
+    } catch { /* snapshot is cosmetic */ }
+    if (overlayOpen) {
+      win.removeBrowserView(tab!.view)
+      win.webContents.focus()   // so the overlay's input gets the keystrokes
+    }
+    return shot
+  }
+  if (!overlayOpen) return null
+  overlayOpen = false
+  if (isWebPage && popoutTab?.id !== tab!.id && !win.getBrowserViews().includes(tab!.view)) {
+    win.addBrowserView(tab!.view)
+    tab!.view.setBounds(getTabBounds(win))
+    tab!.view.setAutoResize({ width: true, height: true })
+  }
+  return null
+}
+
 function getTabBounds(win: BrowserWindow) {
   // setBounds() and getBounds() both use logical (device-independent) pixels on
   // all platforms — no DPI scaling needed. The original bug was getContentSize()
@@ -1378,6 +1426,13 @@ function attachViewEvents(tab: Tab) {
     if (input.type === 'keyDown' && input.alt && !input.control && !input.meta && !input.shift && input.code === 'KeyP') {
       e.preventDefault()
       if (tab.id === activeTabId) togglePipForActiveTab()
+      return
+    }
+    // Browser shortcuts (Ctrl+T/W/L/K/Tab, F5, Alt+← …) must work while a page has
+    // focus too. There is no application menu, so hand them to the browser chrome.
+    if (input.type === 'keyDown' && popoutTab?.id !== tab.id && _isChromeShortcut(input)) {
+      e.preventDefault()
+      safeSend(win, 'shortcut:forward', { key: input.key, code: input.code, ctrl: input.control, shift: input.shift, alt: input.alt })
       return
     }
     if (input.type !== 'keyDown' || !input.control || input.meta || input.shift) return
@@ -3010,6 +3065,38 @@ export function registerIpcHandlers() {
   })
 
   // Panel width sync
+  ipcMain.handle('overlay:set', (_e, open: unknown) => setChromeOverlay(open === true))
+
+  // Sidebar setup menu (Opera-style): hide the clicked item or toggle any item.
+  ipcMain.handle('sidebar:menu', (_e, opts: unknown) => new Promise(resolve => {
+    const win = getMainWindow()
+    if (!win || !opts || typeof opts !== 'object') return resolve(null)
+    const o = opts as { target?: { id?: unknown; label?: unknown; locked?: unknown }; groups?: unknown }
+    const str = (v: unknown, n = 60) => typeof v === 'string' ? v.slice(0, n) : ''
+    let done = false
+    const finish = (v: unknown) => { if (!done) { done = true; resolve(v) } }
+    const tpl: Electron.MenuItemConstructorOptions[] = []
+    const t = o.target
+    if (t && str(t.id) && !t.locked) {
+      tpl.push({ label: `Hide “${str(t.label)}”`, click: () => finish({ action: 'hide', id: str(t.id) }) }, { type: 'separator' })
+    }
+    const groups = Array.isArray(o.groups) ? o.groups.slice(0, 8) : []
+    groups.forEach((g: any, gi: number) => {
+      if (gi > 0) tpl.push({ type: 'separator' })
+      tpl.push({ label: str(g?.label), enabled: false })
+      const items = Array.isArray(g?.items) ? g.items.slice(0, 40) : []
+      for (const it of items) {
+        const id = str(it?.id)
+        if (!id) continue
+        tpl.push({ label: str(it.label), type: 'checkbox', checked: !!it.checked, enabled: !it.locked, click: () => finish({ action: 'toggle', id }) })
+      }
+    })
+    tpl.push({ type: 'separator' },
+      { label: 'Reset sidebar', click: () => finish({ action: 'reset' }) },
+      { label: 'Sidebar settings…', click: () => finish({ action: 'settings' }) })
+    Menu.buildFromTemplate(tpl).popup({ window: win, callback: () => setTimeout(() => finish(null), 50) })
+  }))
+
   ipcMain.handle('panel:setWidth', (_e, width: number) => {
     // Shift immediately so the page doesn't sit under the panel until the renderer re-measures.
     if (dynamicContentLeft >= 0) dynamicContentLeft = Math.max(0, dynamicContentLeft - currentPanelWidth + width)
