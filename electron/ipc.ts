@@ -28,6 +28,7 @@ import { enableAdBlocker, getBlockedCount, getBlockedLog } from './adBlocker'
 import { isLockEnabled, verifyPin, verifyRecovery, setupPin, changePin, clearPin } from './appLock'
 import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
+import { registerMediaDownloaderIpc } from './mediaDownloader'
 import { unpackExtension, downloadWebStoreCrx, httpsGetFollow, stripReservedEntries, friendlyLoadError, ExtInstallError } from './extInstall'
 import {
   dbGetContainers, dbCreateContainer, dbUpdateContainer, dbDeleteContainer,
@@ -1931,6 +1932,10 @@ function _isMediaUrl(url: string): boolean {
   return STREAM_EXT_RE.test(url.split('?')[0].split('#')[0])
 }
 
+function _isStreamFragment(url: string): boolean {
+  return /(^https?:\/\/[^/]*googlevideo\.com\/)|\/videoplayback\?|[?&](range|rn|sq|rbuf)=|\.(m4s|ts|cmfv|cmfa)(\?|$)|\/(seg|segment|chunk|frag)[-_]?\d+/i.test(url)
+}
+
 function _attachMediaSniffSession(sess: Electron.Session) {
   sess.webRequest.onResponseStarted(
     { urls: ['http://*/*', 'https://*/*'] },
@@ -1940,6 +1945,10 @@ function _attachMediaSniffSession(sess: Electron.Session) {
         const url = details.url
         const isMedia = VIDEO_MIME_RE.test(ct) || (ct === '' && _isMediaUrl(url))
         if (!isMedia) return
+        // Adaptive-stream fragments (YouTube's googlevideo chunks, DASH .m4s,
+        // HLS .ts segments, byte-range requests) aren't downloadable on their
+        // own — the page itself is, via the quality picker.
+        if (_isStreamFragment(url)) return
         // De-duplicate
         const now = Date.now()
         const last = _mediaSeenUrls.get(url) || 0
@@ -3825,42 +3834,14 @@ export function registerIpcHandlers() {
     })
   })
 
-  // yt-dlp download — spawns yt-dlp with the page URL, saves to Downloads folder.
-  ipcMain.handle('media:ytdlpDownload', async (_e, { pageUrl, format }: { pageUrl: string; format: string }) => {
-    if (typeof pageUrl !== 'string' || !/^https?:\/\//i.test(pageUrl)) return { ok: false, error: 'Only http(s) pages can be downloaded' }
-    const { spawn } = require('child_process') as typeof import('child_process')
-    const outDir = app.getPath('downloads')
-    const ffDir = ffmpegLocation()
-    const hasFfmpeg = !!ffDir || (await getMediaToolsStatus()).ffmpeg.installed
-    const args = ['--no-playlist', '--no-mtime', '-o', path.join(outDir, '%(title)s.%(ext)s')]
-    if (ffDir) args.push('--ffmpeg-location', ffDir)
-    if (format === 'audio') {
-      args.push('-f', 'bestaudio[ext=m4a]/bestaudio')
-      if (hasFfmpeg) args.push('-x', '--audio-format', 'mp3')
-    } else {
-      args.push('-f', hasFfmpeg ? 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best' : 'best[ext=mp4]/best')
-      if (hasFfmpeg) args.push('--merge-output-format', 'mp4')
-    }
-    args.push('--', pageUrl)
-    const win = getMainWindow()
-    try {
-      const proc = spawn(ytdlpCommand(), args, { windowsHide: true })
-      let stderr = ''
-      proc.stderr?.on('data', (d: Buffer) => { stderr += d.toString() })
-      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
-        proc.on('error', (e: Error) => resolve({ ok: false, error: e.message }))
-        proc.on('close', (code: number) => {
-          if (code === 0) {
-            win?.webContents.send('media:ytdlpDone', { pageUrl })
-            resolve({ ok: true })
-          } else {
-            resolve({ ok: false, error: stderr.slice(-300) })
-          }
-        })
-      })
-    } catch (e: any) {
-      return { ok: false, error: String(e?.message) }
-    }
+  // Quality picker + yt-dlp jobs (electron/mediaDownloader.ts)
+  registerMediaDownloaderIpc({
+    getTab: (tabId: number) => {
+      const t = tabs.get(tabId)
+      if (!t || t.view.webContents.isDestroyed()) return null
+      return { wc: t.view.webContents, ghost: !!t.ghost, url: t.url, title: t.title }
+    },
+    getWindow: getMainWindow,
   })
 
   // NOTE: Window resize listeners and VPN restoration are deferred to

@@ -25,7 +25,7 @@ const VALID_CHANNELS = new Set([
   'tab:readerChanged',
   'permission:notify',
   'captcha:detected',
-  'media:detected', 'media:ytdlpDone', 'media:installProgress',
+  'media:detected', 'media:job', 'media:installProgress',
   'tab:hasVideo', 'pip:error',
 ])
 
@@ -170,7 +170,13 @@ contextBridge.exposeInMainWorld('dhurta', {
   // Media download (video/audio detection + yt-dlp)
   mediaDownload:          (url: string)   => ipcRenderer.invoke('media:download', url),
   mediaYtdlpAvailable:    ()              => ipcRenderer.invoke('media:ytdlpAvailable'),
-  mediaYtdlpDownload:     (opts: { pageUrl: string; format: string }) => ipcRenderer.invoke('media:ytdlpDownload', opts),
+  mediaProbe:             (opts: { tabId: number; url?: string; refresh?: boolean }) => ipcRenderer.invoke('media:probe', opts),
+  mediaStart:             (opts: { tabId: number; url?: string; title?: string; choice: unknown }) => ipcRenderer.invoke('media:start', opts),
+  mediaCancel:            (id: string) => ipcRenderer.invoke('media:cancel', id),
+  mediaJobs:              () => ipcRenderer.invoke('media:jobs'),
+  mediaClearJobs:         () => ipcRenderer.invoke('media:clearJobs'),
+  mediaShowFile:          (file: string) => ipcRenderer.invoke('media:showFile', file),
+  mediaOpenDownloads:     () => ipcRenderer.invoke('media:openDownloads'),
   mediaScanPage:          (tabId: number) => ipcRenderer.invoke('media:scanPage', tabId),
   mediaToolsStatus:       ()              => ipcRenderer.invoke('media:toolsStatus'),
   mediaInstallTools:      (opts?: { updateYtdlp?: boolean }) => ipcRenderer.invoke('media:installTools', opts),

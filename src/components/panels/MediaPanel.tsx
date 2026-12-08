@@ -1,416 +1,385 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Panel, PanelHeader, PanelBody, SectionLabel, Segmented, Btn, IconBtn, StatusPill } from './PanelKit'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
+const api = () => (window as any).dhurta
 
-interface MediaItem {
-  url: string
-  mimeType?: string
-  pageTitle?: string
-  pageUrl?: string
-  tabId?: number
-  isStream?: boolean
-  detectedAt: number
-  source: 'detected' | 'scanned'
-  tag?: string
-  duration?: number
-  width?: number
-  height?: number
-  title?: string
+// ── Types (mirror electron/mediaDownloader.ts) ──────────────────────────────
+type AudioId = 'mp3-320' | 'mp3-192' | 'mp3-128' | 'm4a' | 'opus' | 'orig-m4a' | 'orig-webm'
+interface VideoOption { kind: 'video'; height: number; label: string; detail: string; size: number | null }
+interface AudioOption { kind: 'audio'; id: AudioId; label: string; detail: string; size: number | null }
+type Probe =
+  | { ok: true; title: string; thumbnail: string | null; duration: number | null; uploader: string | null; site: string; hasFfmpeg: boolean; video: VideoOption[]; audio: AudioOption[] }
+  | { ok: false; error: string; needsTools?: boolean }
+type Choice = { kind: 'video'; height: number } | { kind: 'audio'; id: AudioId } | { kind: 'stream'; url: string }
+interface Job {
+  id: string; title: string; label: string
+  state: 'starting' | 'downloading' | 'processing' | 'done' | 'error' | 'cancelled'
+  percent: number | null; speed: number | null; eta: number | null; file?: string; error?: string
 }
-
+interface FoundItem { url: string; mimeType?: string; isStream?: boolean; tag?: string; duration?: number; width?: number; height?: number; source: 'network' | 'page' }
 interface ToolStatus { installed: boolean; source: 'bundled' | 'system' | null; version: string | null }
-interface MediaToolsStatus {
-  ytdlp: ToolStatus
-  ffmpeg: ToolStatus
-  canInstallYtdlp: boolean
-  canInstallFfmpeg: boolean
-  installing: boolean
-  installDir: string
-}
-interface InstallProgress {
-  stage: 'checking' | 'yt-dlp' | 'ffmpeg' | 'extracting' | 'done' | 'error' | 'cancelled'
-  received?: number
-  total?: number
-  message?: string
-}
+interface ToolsStatus { ytdlp: ToolStatus; ffmpeg: ToolStatus; canInstallYtdlp: boolean; canInstallFfmpeg: boolean; installing: boolean }
+interface InstallProgress { stage: 'checking' | 'yt-dlp' | 'ffmpeg' | 'extracting' | 'done' | 'error' | 'cancelled'; received?: number; total?: number; message?: string }
 
-const fmtMB = (n?: number) => `${((n || 0) / 1_048_576).toFixed(1)} MB`
-
-interface Props {
-  activeTabId: number | null
-  activeTabUrl?: string
-  activeTabTitle?: string
+// ── Formatting ───────────────────────────────────────────────────────────────
+const fmtBytes = (n: number | null | undefined) => {
+  if (!n || n <= 0) return ''
+  if (n >= 1_073_741_824) return `${(n / 1_073_741_824).toFixed(2)} GB`
+  if (n >= 1_048_576) return `${(n / 1_048_576).toFixed(n >= 104_857_600 ? 0 : 1)} MB`
+  return `${Math.max(1, Math.round(n / 1024))} KB`
 }
-
-function getTypeIcon(item: MediaItem): React.ReactNode {
-  if (item.mimeType?.startsWith('audio/') || item.tag === 'audio') {
-    return (
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-        <path d="M3 10V6l8-2v4" /><circle cx="3" cy="11" r="1.5" /><circle cx="11" cy="9" r="1.5" />
-      </svg>
-    )
-  }
-  if (item.isStream) {
-    return (
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-        <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none" />
-        <path d="M4.5 11.5a4.9 4.9 0 0 1 0-7" /><path d="M11.5 4.5a4.9 4.9 0 0 1 0 7" />
-        <path d="M2 13a7.9 7.9 0 0 1 0-10" /><path d="M14 3a7.9 7.9 0 0 1 0 10" />
-      </svg>
-    )
-  }
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-      <polygon points="6,5.5 11,8 6,10.5" fill="currentColor" stroke="none" />
-    </svg>
-  )
+const fmtTime = (s: number | null | undefined) => {
+  if (!s || !isFinite(s)) return ''
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60)
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`
 }
-
-function formatFilename(url: string): string {
-  try {
-    const path = new URL(url).pathname
-    const name = path.split('/').pop()?.split('?')[0] || ''
-    if (name.length > 40) return name.slice(0, 38) + '…'
-    return name || url.slice(0, 40) + '…'
-  } catch {
-    return url.slice(0, 40) + '…'
-  }
+const fileName = (u: string) => {
+  try { const n = decodeURIComponent(new URL(u).pathname.split('/').pop() || ''); return n.length > 44 ? n.slice(0, 42) + '…' : n || u.slice(0, 44) } catch { return u.slice(0, 44) }
 }
+const isHttp = (u?: string) => !!u && /^https?:\/\//i.test(u)
 
-function formatDuration(seconds: number): string {
-  if (!seconds || isNaN(seconds) || !isFinite(seconds)) return ''
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
+interface Props { activeTabId: number | null; activeTabUrl?: string; activeTabTitle?: string }
 
-function formatResolution(w: number, h: number): string {
-  if (!w || !h) return ''
-  return `${w}×${h}`
-}
-
+/** Media Downloader — pick a video quality or audio format for the current page. */
 export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }: Props) {
-  const [items, setItems]           = useState<MediaItem[]>([])
-  const [scanning, setScanning]     = useState(false)
-  const [ytdlpAvail, setYtdlpAvail] = useState<boolean | null>(null)
-  const [ytdlpBusy, setYtdlpBusy]  = useState(false)
-  const [toast, setToast]           = useState<string | null>(null)
-  const [downloading, setDownloading] = useState<Set<string>>(new Set())
-  const toastTimer                  = useRef<ReturnType<typeof setTimeout>>()
-  const prevTabId                   = useRef<number | null>(null)
+  const [tools, setTools] = useState<ToolsStatus | null>(null)
+  const [install, setInstall] = useState<InstallProgress | null>(null)
+  const [probe, setProbe] = useState<Probe | null>(null)
+  const [probing, setProbing] = useState(false)
+  const [tab, setTab] = useState<'video' | 'audio'>('video')
+  const [jobs, setJobs] = useState<Job[]>([])
+  const [found, setFound] = useState<FoundItem[]>([])
+  const [scanning, setScanning] = useState(false)
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
+  const noteTimer = useRef<ReturnType<typeof setTimeout>>()
+  const probeSeq = useRef(0)
 
-  // Reset items on tab change
-  useEffect(() => {
-    if (activeTabId !== prevTabId.current) {
-      prevTabId.current = activeTabId
-      setItems([])
-    }
-  }, [activeTabId])
-
-  const [tools, setTools]           = useState<MediaToolsStatus | null>(null)
-  const [install, setInstall]       = useState<InstallProgress | null>(null)
-
-  async function refreshTools() {
-    if (!isElectron) return
-    try {
-      const s: MediaToolsStatus = await (window as any).dhurta.mediaToolsStatus()
-      setTools(s)
-      setYtdlpAvail(s.ytdlp.installed)
-    } catch {
-      setYtdlpAvail(false)
-    }
+  const flash = (text: string, ok = true) => {
+    setNote({ text, ok })
+    clearTimeout(noteTimer.current)
+    noteTimer.current = setTimeout(() => setNote(null), ok ? 3500 : 7000)
   }
 
-  useEffect(() => { refreshTools() }, [])
+  const refreshTools = useCallback(async () => {
+    if (!isElectron) return
+    try { setTools(await api().mediaToolsStatus()) } catch { /* ignore */ }
+  }, [])
 
+  // Read the qualities this page offers (yt-dlp -J, cached in main for 10 min).
+  const runProbe = useCallback(async (refresh = false) => {
+    if (!isElectron || !activeTabId || !isHttp(activeTabUrl)) return
+    const seq = ++probeSeq.current
+    setProbing(true)
+    try {
+      const r: Probe = await api().mediaProbe({ tabId: activeTabId, url: activeTabUrl, refresh })
+      if (seq !== probeSeq.current) return
+      setProbe(r)
+      if (r.ok) setTab(r.video.length ? 'video' : 'audio')
+    } catch (e) {
+      if (seq === probeSeq.current) setProbe({ ok: false, error: String((e as Error)?.message || e) })
+    } finally {
+      if (seq === probeSeq.current) setProbing(false)
+    }
+  }, [activeTabId, activeTabUrl])
+
+  useEffect(() => { refreshTools() }, [refreshTools])
+
+  // New page → forget the old results; probe automatically once tools are ready.
+  useEffect(() => {
+    probeSeq.current++
+    setProbe(null); setProbing(false); setFound([])
+  }, [activeTabId, activeTabUrl])
+  useEffect(() => {
+    if (tools?.ytdlp.installed && !probe && !probing && isHttp(activeTabUrl)) runProbe()
+  }, [tools?.ytdlp.installed, probe, probing, activeTabUrl, runProbe])
+
+  // Live events: jobs, tool install progress, network-detected files.
   useEffect(() => {
     if (!isElectron) return
-    const api = (window as any).dhurta
-    const onProgress = (p: InstallProgress) => {
+    api().mediaJobs().then((js: Job[]) => setJobs(js.slice().reverse())).catch(() => {})
+    const onJob = (j: Job) => {
+      setJobs(prev => {
+        const i = prev.findIndex(x => x.id === j.id)
+        if (i < 0) return [j, ...prev]
+        const next = prev.slice(); next[i] = j; return next
+      })
+      if (j.state === 'done') flash(`Saved: ${j.title}`)
+    }
+    const onInstall = (p: InstallProgress) => {
       setInstall(p)
-      if (p.stage === 'done') { refreshTools(); showToast(p.message || 'Media tools installed') }
+      if (p.stage === 'done') { refreshTools(); flash(p.message || 'Media tools installed') }
       if (p.stage === 'done' || p.stage === 'cancelled') setTimeout(() => setInstall(null), 1200)
     }
-    api.on('media:installProgress', onProgress)
-    return () => api.off('media:installProgress', onProgress)
-  }, [])
-
-  async function handleInstallTools(updateYtdlp = false) {
-    if (!isElectron || installing) return
-    setInstall({ stage: 'checking', message: 'Checking what is needed…' })
-    const res = await (window as any).dhurta.mediaInstallTools({ updateYtdlp })
-    if (!res?.ok && !res?.cancelled) setInstall({ stage: 'error', message: res?.error || 'Install failed' })
-    refreshTools()
-  }
+    const onDetected = (m: { url: string; mimeType?: string; isStream?: boolean; tabId?: number }) => {
+      if (m.tabId !== activeTabId) return
+      setFound(prev => prev.some(p => p.url === m.url) ? prev : [{ ...m, source: 'network' as const }, ...prev].slice(0, 20))
+    }
+    api().on('media:job', onJob)
+    api().on('media:installProgress', onInstall)
+    api().on('media:detected', onDetected)
+    return () => {
+      api().off('media:job', onJob)
+      api().off('media:installProgress', onInstall)
+      api().off('media:detected', onDetected)
+    }
+  }, [activeTabId, refreshTools])
 
   const installing = !!install && !['done', 'error', 'cancelled'].includes(install.stage)
-
-  // Listen for auto-detected media from network layer
-  useEffect(() => {
-    if (!isElectron) return
-    const api = (window as any).dhurta
-
-    const onDetected = (item: any) => {
-      setItems(prev => {
-        if (prev.some(p => p.url === item.url)) return prev
-        return [{ ...item, source: 'detected' as const, detectedAt: item.detectedAt ?? Date.now() }, ...prev].slice(0, 30)
-      })
-    }
-    const onYtdlpDone = () => {
-      setYtdlpBusy(false)
-      showToast('Saved to your Downloads folder')
-    }
-
-    api.on('media:detected',  onDetected)
-    api.on('media:ytdlpDone', onYtdlpDone)
-    return () => {
-      api.off('media:detected',  onDetected)
-      api.off('media:ytdlpDone', onYtdlpDone)
-    }
-  }, [])
-
-  function showToast(msg: string) {
-    setToast(msg)
-    clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), 3500)
+  const installTools = async (updateYtdlp = false) => {
+    if (!isElectron || installing) return
+    setInstall({ stage: 'checking', message: 'Waiting for your approval…' })
+    const res = await api().mediaInstallTools({ updateYtdlp })
+    if (!res?.ok && !res?.cancelled) setInstall({ stage: 'error', message: res?.error || 'Install failed' })
+    await refreshTools()
+    if (res?.ok) runProbe(true)
   }
 
-  async function handleScan() {
-    if (!isElectron || scanning || !activeTabId) return
+  const start = async (choice: Choice, title?: string) => {
+    if (!isElectron || !activeTabId) return
+    const r = await api().mediaStart({ tabId: activeTabId, url: activeTabUrl, title: title ?? (probe?.ok ? probe.title : activeTabTitle), choice })
+    if (!r?.ok) flash(r?.error || 'Could not start the download', false)
+  }
+
+  const scan = async () => {
+    if (!isElectron || !activeTabId || scanning) return
     setScanning(true)
     try {
-      const { items: found } = await (window as any).dhurta.mediaScanPage(activeTabId)
-      if (found.length === 0) {
-        showToast('No media elements found on this page')
-      } else {
-        setItems(prev => {
-          const next = [...prev]
-          for (const f of found) {
-            if (!next.some(p => p.url === f.src)) {
-              next.unshift({
-                url: f.src,
-                pageUrl: f.pageUrl,
-                pageTitle: f.title,
-                source: 'scanned',
-                detectedAt: Date.now(),
-                tag: f.tag,
-                duration: f.duration,
-                width: f.width,
-                height: f.height,
-              })
-            }
-          }
-          return next.slice(0, 30)
-        })
-        showToast(`Found ${found.length} media element${found.length > 1 ? 's' : ''}`)
-      }
-    } catch {
-      showToast('Scan failed')
-    }
+      const { items } = await api().mediaScanPage(activeTabId)
+      setFound(prev => {
+        const next = prev.slice()
+        for (const f of items as Array<{ src: string; tag: string; duration: number; width: number; height: number }>) {
+          if (!next.some(p => p.url === f.src)) next.push({ url: f.src, tag: f.tag, duration: f.duration, width: f.width, height: f.height, source: 'page' })
+        }
+        return next.slice(0, 20)
+      })
+      if (!items.length) flash('No direct media files on this page. Use the qualities above instead.', false)
+    } catch { flash('Scan failed', false) }
     setScanning(false)
   }
 
-  async function handleDirectDownload(item: MediaItem) {
-    if (!isElectron) return
-    setDownloading(prev => new Set([...prev, item.url]))
-    const { ok, error } = await (window as any).dhurta.mediaDownload(item.url)
-    setDownloading(prev => { const n = new Set(prev); n.delete(item.url); return n })
-    showToast(ok ? 'Downloading…' : 'Failed: ' + (error || 'unknown'))
-  }
-
-  async function handleYtdlp(item: MediaItem, format: 'video' | 'audio') {
-    if (!isElectron || ytdlpBusy) return
-    setYtdlpBusy(true)
-    showToast(`Starting yt-dlp ${format} download…`)
-    const { ok, error } = await (window as any).dhurta.mediaYtdlpDownload({
-      pageUrl: item.pageUrl || item.url,
-      format,
-    })
-    if (!ok) {
-      setYtdlpBusy(false)
-      showToast('yt-dlp error: ' + (error || 'check yt-dlp is installed'))
-    }
-  }
-
-  function dismiss(url: string) {
-    setItems(prev => prev.filter(p => p.url !== url))
-  }
-
-  const isYtLike = (url: string) =>
-    /youtu|instagram|tiktok|twitter|x\.com|facebook|vimeo|dailymotion/i.test(url)
-
-
-  const secondaryBtn = 'h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-[12px] leading-[18px] bg-secondary-tint text-secondary hover:bg-secondary/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:pointer-events-none transition-colors duration-[120ms]'
-  const primaryBtn   = 'h-7 inline-flex items-center gap-1.5 px-3 rounded-lg text-[12px] leading-[18px] bg-accent text-on-accent hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:opacity-40 disabled:pointer-events-none transition-[filter] duration-[120ms]'
-  const ghostBtn     = 'h-7 inline-flex items-center gap-1.5 px-3 rounded-lg text-[12px] leading-[18px] bg-surface-3 text-text hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40 disabled:pointer-events-none transition-colors duration-[120ms]'
+  const ytReady = !!tools?.ytdlp.installed
+  const options = probe?.ok ? (tab === 'video' ? probe.video : probe.audio) : []
+  const running = jobs.filter(j => j.state === 'starting' || j.state === 'downloading' || j.state === 'processing')
 
   return (
-    <div className="flex flex-col h-full w-full bg-surface text-text select-none">
+    <Panel>
+      <PanelHeader
+        title="Media Downloader"
+        icon={<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2.5" y="4" width="15" height="12" rx="2" /><path d="M10 7v6m-2.5-2.5L10 13l2.5-2.5" /></svg>}
+        subtitle={running.length ? `${running.length} active` : undefined}
+      />
 
-      {/* Panel header — 40px, surface, 18px icon, 15px title (close button is drawn by App) */}
-      <div className="h-10 shrink-0 flex items-center gap-2 px-3 pr-[76px] bg-surface-2">
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-secondary shrink-0" aria-hidden>
-          <rect x="2.5" y="4" width="15" height="12" rx="2" />
-          <path d="M8.5 7.5v5l4-2.5z" fill="currentColor" stroke="none" />
-        </svg>
-        <h2 className="flex-1 min-w-0 truncate text-[15px] leading-[21px] font-normal">Media Downloader</h2>
-      </div>
-
-      {/* Panel filters — 36px, current page */}
-      <div className="h-9 shrink-0 flex items-center px-3 bg-surface border-b border-border">
-        <p className="truncate text-[12px] leading-[18px] text-text" title={activeTabUrl}>
-          {activeTabTitle || activeTabUrl || 'No page loaded'}
-        </p>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-        {/* Page actions */}
-        <section className="flex flex-col gap-2 p-3">
-          <p className="text-[10px] leading-4 uppercase tracking-[0.06em] text-muted">Find media on this page</p>
-          <button onClick={handleScan} disabled={scanning || !activeTabId} className={`${secondaryBtn} w-full`}>
-            {scanning ? 'Scanning…' : '+ Scan page for video & audio'}
-          </button>
-        </section>
-
-        {/* Media tools — yt-dlp + ffmpeg, installed only after the user approves */}
-        <section className="flex flex-col gap-2 px-3 pb-3">
-          <p className="text-[10px] leading-4 uppercase tracking-[0.06em] text-muted">Media tools</p>
-          <div className="flex flex-col gap-2 p-3 rounded-[10px] bg-surface-2">
-            {([['yt-dlp', tools?.ytdlp], ['ffmpeg', tools?.ffmpeg]] as const).map(([name, st]) => (
-              <div key={name} className="flex items-center gap-2 text-[12px] leading-[18px]">
-                <span aria-hidden className={`w-1.5 h-1.5 rounded-full shrink-0 ${st?.installed ? 'bg-success' : 'bg-muted/60'}`} />
-                <span className="font-mono text-text">{name}</span>
-                <span className="ml-auto truncate font-mono text-[10px] text-muted">
-                  {!tools ? '…' : st?.installed ? `${st.version ?? 'ready'}${st.source === 'system' ? ' · system' : ''}` : 'not installed'}
-                </span>
-              </div>
-            ))}
-
-            {install && installing && (
-              <div className="flex flex-col gap-1.5 pt-1" role="status" aria-live="polite">
-                <div className="flex justify-between text-[10px] leading-4 text-muted">
-                  <span>
-                    {install.stage === 'checking' ? 'Waiting for your approval…'
-                      : install.stage === 'extracting' ? 'Unpacking ffmpeg…'
-                      : `Downloading ${install.stage}`}
-                  </span>
-                  {(install.stage === 'yt-dlp' || install.stage === 'ffmpeg') && (
-                    <span className="font-mono">{fmtMB(install.received)}{install.total ? ` / ${fmtMB(install.total)}` : ''}</span>
-                  )}
-                </div>
-                <div className="h-1 rounded-full bg-surface-3 overflow-hidden">
-                  <div
-                    className={`h-full bg-accent transition-[width] duration-200 ${install.total ? '' : 'w-1/3 animate-dl-slide'}`}
-                    style={install.total ? { width: `${Math.min(100, ((install.received || 0) / install.total) * 100)}%` } : undefined}
-                  />
-                </div>
-              </div>
-            )}
-
-            {install?.stage === 'error' && (
-              <p role="alert" className="text-[12px] leading-[18px] text-danger break-words">{install.message}</p>
-            )}
-
-            {tools && !installing && (
-              (!tools.ytdlp.installed && tools.canInstallYtdlp) || (!tools.ffmpeg.installed && tools.canInstallFfmpeg) ? (
-                <>
-                  <p className="text-[12px] leading-[18px] text-muted">
-                    Needed to save video and audio from YouTube, Instagram, TikTok and most other sites. You'll be asked to confirm before anything downloads.
-                  </p>
-                  <button onClick={() => handleInstallTools(false)} className={`${primaryBtn} h-8 justify-center w-full`}>
-                    Install media tools
-                  </button>
-                </>
-              ) : tools.ytdlp.installed && tools.canInstallYtdlp ? (
-                <button onClick={() => handleInstallTools(true)} className="self-start text-[12px] text-secondary hover:underline">
-                  Update yt-dlp
-                </button>
-              ) : !tools.ffmpeg.installed ? (
-                <p className="text-[12px] leading-[18px] text-muted">Install ffmpeg with your package manager for merged video and MP3 audio.</p>
-              ) : null
-            )}
-          </div>
-        </section>
-
-        {toast && (
-          <div role="status" className="mx-3 mb-3 flex items-center gap-2 h-9 px-3 rounded-lg bg-success/10 text-success text-[12px]">
-            <span aria-hidden className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
-            <span className="truncate">{toast}</span>
+      <PanelBody className="pb-3">
+        {note && (
+          <div role={note.ok ? 'status' : 'alert'} className={`mx-3 mt-3 flex items-start gap-2 rounded-lg px-3 py-2 text-[12px] leading-[17px] ${note.ok ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}>
+            <span className="min-w-0 flex-1 break-words">{note.text}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setNote(null)} className="shrink-0 opacity-70 hover:opacity-100">✕</button>
           </div>
         )}
 
-        <div aria-hidden className="h-px bg-border" />
-
-        {items.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-            <p className="text-[12px] leading-[18px] text-text">No media detected yet</p>
-            <p className="text-[12px] leading-[18px] text-muted">
-              Video and audio streams are picked up automatically as the page plays. Scan the page to find embedded players.
-            </p>
-          </div>
-        ) : (
-          <section className="flex flex-col gap-3 p-3">
-            <div className="flex items-center justify-between">
-              <p className="text-[10px] leading-4 uppercase tracking-[0.06em] text-muted">
-                Detected · <span className="font-mono">{items.length}</span>
-              </p>
-              <button onClick={() => setItems([])} className="text-[12px] text-muted hover:text-danger transition-colors duration-[120ms]">
-                Clear all
-              </button>
+        {/* ── This page ─────────────────────────────────────────────────── */}
+        <SectionLabel right={probe?.ok ? <button type="button" onClick={() => runProbe(true)} className="text-[11px] text-muted hover:text-text" title="Read the qualities again">Refresh</button> : undefined}>This page</SectionLabel>
+        <div className="mx-3 flex flex-col gap-3 rounded-[10px] bg-surface-2 p-3">
+          {!isHttp(activeTabUrl) ? (
+            <p className="text-[12px] leading-[18px] text-muted">Open a page with a video or song (YouTube, Vimeo, Instagram, SoundCloud and 1,800+ other sites) to see the qualities you can save.</p>
+          ) : !tools ? (
+            <div className="h-16 animate-pulse rounded-lg bg-surface-3" />
+          ) : !ytReady ? (
+            <>
+              <p className="text-[12px] leading-[18px] text-text">Media tools are needed to list qualities and save video or audio.</p>
+              <p className="text-[11px] leading-[16px] text-muted">Installs yt-dlp and ffmpeg into Dhurta's own folder after you confirm. Nothing runs until then.</p>
+              {tools.canInstallYtdlp
+                ? <Btn variant="primary" className="w-full" onClick={() => installTools(false)} disabled={installing}>Install media tools</Btn>
+                : <p className="text-[11px] text-muted">Install yt-dlp and ffmpeg with your package manager, then reopen this panel.</p>}
+            </>
+          ) : probing && !probe?.ok ? (
+            <div className="flex flex-col gap-2" role="status" aria-live="polite">
+              <div className="flex gap-3">
+                <div className="h-[54px] w-24 shrink-0 animate-pulse rounded-md bg-surface-3" />
+                <div className="flex flex-1 flex-col gap-1.5 pt-1"><div className="h-3 w-4/5 animate-pulse rounded bg-surface-3" /><div className="h-3 w-1/2 animate-pulse rounded bg-surface-3" /></div>
+              </div>
+              <p className="text-[11px] text-muted">Reading available qualities…</p>
             </div>
-
-            {items.map(item => {
-              const filename = formatFilename(item.url)
-              const isYt = isYtLike(item.pageUrl || item.url)
-              const dur = formatDuration(item.duration || 0)
-              const res = formatResolution(item.width || 0, item.height || 0)
-              const busy = downloading.has(item.url)
-              const meta = [item.source === 'detected' ? 'network' : 'page', dur, res].filter(Boolean).join(' · ')
-
-              return (
-                <article key={item.url} className="group flex flex-col gap-2 p-3 rounded-[10px] bg-surface-3">
-                  <div className="flex items-start gap-2">
-                    <span className="mt-0.5 shrink-0 text-secondary">{getTypeIcon(item)}</span>
-                    <div className="flex-1 min-w-0">
-                      <p className="truncate text-[12px] leading-[18px] text-text" title={item.url}>{filename}</p>
-                      <p className="font-mono text-[10px] leading-4 text-muted">{meta}</p>
-                    </div>
-                    <button
-                      onClick={() => dismiss(item.url)}
-                      aria-label="Remove"
-                      className="shrink-0 -mr-1 -mt-0.5 w-6 h-6 flex items-center justify-center rounded-md text-muted hover:text-text hover:bg-hover opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                    >
-                      <span aria-hidden className="text-[16px] leading-none">×</span>
-                    </button>
+          ) : probe && !probe.ok ? (
+            <div className="flex flex-col gap-2">
+              <p role="alert" className="text-[12px] leading-[18px] text-danger">{probe.error}</p>
+              <div className="flex gap-2">
+                <Btn variant="ghost" className="!h-7 !px-2.5" onClick={() => runProbe(true)}>Try again</Btn>
+                {/403|Update yt-dlp|could not read/i.test(probe.error) && tools.canInstallYtdlp && (
+                  <Btn variant="secondary" className="!h-7 !px-2.5" onClick={() => installTools(true)} disabled={installing}>Update yt-dlp</Btn>
+                )}
+              </div>
+            </div>
+          ) : probe?.ok ? (
+            <>
+              <div className="flex gap-3">
+                {probe.thumbnail ? (
+                  <div className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-md bg-surface-3">
+                    <img src={probe.thumbnail} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" draggable={false} />
+                    {probe.duration && <span className="absolute bottom-0.5 right-0.5 rounded bg-obsidian/85 px-1 font-mono text-[9px] leading-[14px] text-text">{fmtTime(probe.duration)}</span>}
                   </div>
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-[12px] leading-[17px] text-text" title={probe.title}>{probe.title}</p>
+                  <p className="mt-0.5 truncate text-[11px] leading-4 text-muted">{[probe.uploader, probe.site].filter(Boolean).join(' · ')}</p>
+                </div>
+              </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {!isYt && (
-                      <button onClick={() => handleDirectDownload(item)} disabled={busy} className={primaryBtn}>
-                        {busy ? 'Saving…' : 'Download'}
-                      </button>
-                    )}
-                    {ytdlpAvail && (
-                      <button onClick={() => handleYtdlp(item, 'video')} disabled={ytdlpBusy} className={isYt ? primaryBtn : ghostBtn}>
-                        {ytdlpBusy ? 'Working…' : 'Video'}
-                      </button>
-                    )}
-                    {ytdlpAvail && (
-                      <button onClick={() => handleYtdlp(item, 'audio')} disabled={ytdlpBusy} className={ghostBtn}>
-                        Audio
-                      </button>
-                    )}
-                    {!ytdlpAvail && isYt && (
-                      <span className="text-[10px] leading-4 text-muted">Install media tools above to save this</span>
-                    )}
-                  </div>
-                </article>
-              )
-            })}
-          </section>
+              <Segmented
+                value={tab}
+                onChange={setTab}
+                options={[
+                  { value: 'video', label: `Video · ${probe.video.length}` },
+                  { value: 'audio', label: `Audio · ${probe.audio.length}` },
+                ]}
+              />
+
+              {options.length === 0 ? (
+                <p className="text-[12px] text-muted">{tab === 'video' ? 'No video streams on this page.' : 'No separate audio on this page.'}</p>
+              ) : (
+                <ul className="-mx-1 flex flex-col">
+                  {options.map(o => {
+                    const key = o.kind === 'video' ? `v${o.height}` : o.id
+                    return (
+                      <li key={key}>
+                        <button
+                          type="button"
+                          onClick={() => start(o.kind === 'video' ? { kind: 'video', height: o.height } : { kind: 'audio', id: o.id })}
+                          className="group flex h-10 w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-[120ms] hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                          title={`Download ${o.label}`}
+                        >
+                          <span className={`${o.kind === 'video' ? 'w-[72px]' : 'w-[118px]'} shrink-0 truncate font-mono text-[12px] text-text`}>{o.label}</span>
+                          <span className="min-w-0 flex-1 truncate text-[11px] text-muted">{o.detail}</span>
+                          <span className="shrink-0 font-mono text-[11px] text-muted">{o.size ? `~${fmtBytes(o.size)}` : ''}</span>
+                          <span aria-hidden className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-secondary group-hover:bg-secondary-tint">
+                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 1.5v7M3 5.5l3 3 3-3M2 10.5h8" /></svg>
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+
+              {!probe.hasFfmpeg && (
+                <p className="text-[11px] leading-[16px] text-warning">
+                  Without ffmpeg only lower qualities with sound and original audio are offered.{' '}
+                  {tools.canInstallFfmpeg && <button type="button" className="underline hover:text-text" onClick={() => installTools(false)}>Install ffmpeg</button>}
+                </p>
+              )}
+            </>
+          ) : (
+            <Btn variant="secondary" className="w-full" onClick={() => runProbe()}>Find video &amp; audio qualities</Btn>
+          )}
+        </div>
+
+        {/* ── Downloads ─────────────────────────────────────────────────── */}
+        {jobs.length > 0 && (
+          <>
+            <SectionLabel right={jobs.some(j => !['starting', 'downloading', 'processing'].includes(j.state)) ? (
+              <button type="button" onClick={async () => { await api().mediaClearJobs(); setJobs(prev => prev.filter(j => ['starting', 'downloading', 'processing'].includes(j.state))) }} className="text-[11px] text-muted hover:text-text">Clear finished</button>
+            ) : undefined}>Downloads</SectionLabel>
+            <ul className="mx-3 flex flex-col gap-2">
+              {jobs.map(j => <JobRow key={j.id} job={j} />)}
+            </ul>
+          </>
         )}
+
+        {/* ── Direct files ──────────────────────────────────────────────── */}
+        <SectionLabel right={<button type="button" onClick={scan} disabled={scanning || !activeTabId} className="text-[11px] text-muted hover:text-text disabled:opacity-40">{scanning ? 'Scanning…' : 'Scan page'}</button>}>Files on this page</SectionLabel>
+        {found.length === 0 ? (
+          <p className="mx-3 text-[11px] leading-[16px] text-muted">Direct video and audio files (not streaming chunks) show up here as the page loads them. Scan to look for embedded players.</p>
+        ) : (
+          <ul className="mx-3 flex flex-col">
+            {found.map(f => (
+              <li key={f.url} className="flex h-10 items-center gap-2 rounded-md px-2 hover:bg-hover">
+                <span className="w-10 shrink-0 font-mono text-[10px] uppercase text-muted">{f.isStream ? 'stream' : f.tag === 'audio' || f.mimeType?.startsWith('audio/') ? 'audio' : 'video'}</span>
+                <span className="min-w-0 flex-1 truncate text-[12px] text-text" title={f.url}>{fileName(f.url)}</span>
+                {f.width && f.height ? <span className="shrink-0 font-mono text-[10px] text-muted">{f.height}p</span> : null}
+                {f.isStream ? (
+                  <Btn variant="ghost" className="!h-7 !px-2.5" disabled={!ytReady} title={ytReady ? 'Save this stream as a file' : 'Install media tools first'} onClick={() => start({ kind: 'stream', url: f.url }, activeTabTitle)}>Save</Btn>
+                ) : (
+                  <Btn variant="ghost" className="!h-7 !px-2.5" onClick={async () => { const r = await api().mediaDownload(f.url); flash(r?.ok ? 'Downloading — see Downloads' : `Failed: ${r?.error || 'unknown'}`, !!r?.ok) }}>Save</Btn>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {/* ── Tools ─────────────────────────────────────────────────────── */}
+        <SectionLabel>Media tools</SectionLabel>
+        <div className="mx-3 flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
+          {([['yt-dlp', tools?.ytdlp], ['ffmpeg', tools?.ffmpeg]] as const).map(([name, st]) => (
+            <div key={name} className="flex items-center gap-2 text-[12px]">
+              <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${st?.installed ? 'bg-success' : 'bg-muted/60'}`} />
+              <span className="font-mono text-text">{name}</span>
+              <span className="ml-auto truncate font-mono text-[10px] text-muted">
+                {!tools ? '…' : st?.installed ? `${st.version ?? 'ready'}${st.source === 'system' ? ' · system' : ''}` : 'not installed'}
+              </span>
+            </div>
+          ))}
+          {install && installing && (
+            <div className="flex flex-col gap-1.5 pt-1" role="status" aria-live="polite">
+              <div className="flex justify-between text-[10px] text-muted">
+                <span>{install.stage === 'checking' ? 'Waiting for your approval…' : install.stage === 'extracting' ? 'Unpacking ffmpeg…' : `Downloading ${install.stage}`}</span>
+                {(install.stage === 'yt-dlp' || install.stage === 'ffmpeg') && <span className="font-mono">{fmtBytes(install.received)}{install.total ? ` / ${fmtBytes(install.total)}` : ''}</span>}
+              </div>
+              <div className="h-1 overflow-hidden rounded-full bg-surface-3">
+                <div className={`h-full bg-accent transition-[width] duration-200 ${install.total ? '' : 'w-1/3 animate-dl-slide'}`} style={install.total ? { width: `${Math.min(100, ((install.received || 0) / install.total) * 100)}%` } : undefined} />
+              </div>
+            </div>
+          )}
+          {install?.stage === 'error' && <p role="alert" className="break-words text-[12px] text-danger">{install.message}</p>}
+          {tools && !installing && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {(!tools.ytdlp.installed && tools.canInstallYtdlp) || (!tools.ffmpeg.installed && tools.canInstallFfmpeg)
+                ? <Btn variant="primary" className="!h-7 !px-2.5" onClick={() => installTools(false)}>Install missing tools</Btn>
+                : null}
+              {tools.ytdlp.installed && tools.canInstallYtdlp && (
+                <Btn variant="ghost" className="!h-7 !px-2.5" onClick={() => installTools(true)} title="Sites change often — a fresh yt-dlp fixes most download errors">Update yt-dlp</Btn>
+              )}
+              <Btn variant="ghost" className="!h-7 !px-2.5" onClick={() => api().mediaOpenDownloads()}>Open Downloads folder</Btn>
+            </div>
+          )}
+        </div>
+      </PanelBody>
+    </Panel>
+  )
+}
+
+function JobRow({ job }: { job: Job }) {
+  const active = job.state === 'starting' || job.state === 'downloading' || job.state === 'processing'
+  const status =
+    job.state === 'starting' ? 'Starting…'
+    : job.state === 'processing' ? 'Merging & converting…'
+    : job.state === 'downloading' ? [job.percent !== null ? `${job.percent.toFixed(0)}%` : '', job.speed ? `${fmtBytes(job.speed)}/s` : '', job.eta ? `${fmtTime(job.eta)} left` : ''].filter(Boolean).join(' · ') || 'Downloading…'
+    : job.state === 'done' ? 'Saved to Downloads'
+    : job.state === 'cancelled' ? 'Cancelled'
+    : job.error || 'Failed'
+  const tone = job.state === 'done' ? 'success' : job.state === 'error' ? 'danger' : job.state === 'cancelled' ? 'muted' : 'secondary'
+  return (
+    <li className="flex flex-col gap-1.5 rounded-[10px] bg-surface-2 p-3">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate text-[12px] text-text" title={job.title}>{job.title}</p>
+        <StatusPill tone={tone}>{job.label}</StatusPill>
+        {active ? (
+          <IconBtn label="Cancel download" tone="danger" onClick={() => api().mediaCancel(job.id)}>✕</IconBtn>
+        ) : job.state === 'done' && job.file ? (
+          <IconBtn label="Show in folder" onClick={() => api().mediaShowFile(job.file)}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>
+          </IconBtn>
+        ) : null}
       </div>
-    </div>
+      {active && (
+        <div className="h-1 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuenow={job.percent ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+          <div
+            className={`h-full rounded-full ${job.state === 'processing' ? 'w-1/3 animate-dl-slide bg-secondary' : 'bg-accent transition-[width] duration-300'} ${job.percent === null && job.state !== 'processing' ? 'w-1/3 animate-dl-slide' : ''}`}
+            style={job.state === 'downloading' && job.percent !== null ? { width: `${Math.max(2, job.percent)}%` } : undefined}
+          />
+        </div>
+      )}
+      <p className={`break-words text-[11px] leading-[16px] ${job.state === 'error' ? 'text-danger' : 'text-muted'}`}>{status}</p>
+    </li>
   )
 }

@@ -801,7 +801,7 @@ export default function App() {
           )}
 
           {/* Media download — shown when video/audio streams are detected on the page */}
-          {!isVideoFullscreen && <MediaDownloadBanner />}
+          {!isVideoFullscreen && <MediaDownloadBanner activeTabId={activeTabId} hasVideo={!!activeTab?.hasVideo} pageUrl={activeTab?.url ?? ''} />}
 
           {/* Auto-update notification — shown when a new version is downloading or ready */}
           {!isVideoFullscreen && (
