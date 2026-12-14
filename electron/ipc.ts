@@ -4204,7 +4204,10 @@ export function registerIpcHandlers() {
   // Search suggestions — fetched server-side so CORS never blocks the renderer.
   // Returns up to 8 suggestion strings in OpenSearch list format.
   ipcMain.handle('suggest:fetch', async (_e, engine: string, query: string) => {
-    const q = query?.trim()
+    // Ghost tabs never send keystrokes anywhere: this request would go out on the
+    // default session, outside Tor. (Tor Browser turns suggestions off too.)
+    if (tabs.get(activeTabId)?.ghost) return []
+    const q = typeof query === 'string' ? query.trim().slice(0, 200) : ''
     if (!q) return []
     const enc = encodeURIComponent(q)
     let url: string

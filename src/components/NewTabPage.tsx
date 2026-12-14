@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react'
 import type { Bookmark, SensesItem } from '../types'
 import SmartFavicon from './SmartFavicon'
 import SensesBackdrop from './SensesBackdrop'
-import { useNtpSettings } from '../hooks/useNtpSettings'
+import { useNtpSettings, SENSES_NOTICE_KEY, dismissSensesNotice } from '../hooks/useNtpSettings'
 import { SEARCH_ENGINES } from '../constants/searchEngines'
 
 const isElectron = typeof window !== 'undefined' && typeof window.dhurta !== 'undefined'
@@ -148,7 +148,9 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   const [customizing, setCustomizing] = useState(false)
   const [wpIdx,       setWpIdx]       = useState(0)
   const [wpVisible,   setWpVisible]   = useState(true)
-  const [ntp, , ntpReady]             = useNtpSettings()
+  const [ntp, setNtp, ntpReady]       = useNtpSettings()
+  // First-run notice for the default online background: null until loaded.
+  const [noticeSeen,  setNoticeSeen]  = useState<boolean | null>(null)
   const [bgNonce,     setBgNonce]     = useState(0)
   const [bgPaused,    setBgPaused]    = useState(false)
   const [bgItem,      setBgItem]      = useState<SensesItem | null>(null)
@@ -223,6 +225,20 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     reload()
     loadSettings()
   }, [ghost, reload, loadSettings])
+
+  useEffect(() => {
+    if (!isElectron) { setNoticeSeen(true); return }
+    let alive = true
+    window.dhurta.getSetting(SENSES_NOTICE_KEY)
+      .then(v => { if (alive) setNoticeSeen(v === 'seen') })
+      .catch(() => { if (alive) setNoticeSeen(true) })
+    const onChange = (e: Event) => {
+      const { key, value } = (e as CustomEvent<{ key: string; value: string }>).detail ?? {}
+      if (key === SENSES_NOTICE_KEY) setNoticeSeen(value === 'seen')
+    }
+    window.addEventListener('dhurta:settingChanged', onChange)
+    return () => { alive = false; window.removeEventListener('dhurta:settingChanged', onChange) }
+  }, [])
 
   // Real-time reload when SettingsPanel changes theme or layout
   useEffect(() => {
@@ -304,7 +320,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
   const fetchSuggestions = useCallback((q: string) => {
     if (suggestTimer.current) clearTimeout(suggestTimer.current)
-    if (!q.trim() || q.startsWith('http') || (q.includes('.') && !q.includes(' '))) {
+    if (ghost || !q.trim() || q.startsWith('http') || (q.includes('.') && !q.includes(' '))) {
       setSuggestions([]); setShowSugg(false); return
     }
     suggestTimer.current = setTimeout(async () => {
@@ -315,7 +331,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         setShowSugg((results ?? []).length > 0)
       } catch { setSuggestions([]); setShowSugg(false) }
     }, 220)
-  }, [searchEngine])
+  }, [searchEngine, ghost])
 
   const handleDelete = useCallback(async (id: number) => {
     if (!isElectron) return
@@ -862,6 +878,34 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
               <path d="M2 4h7M13 4h1M2 12h1M7 12h7M11 2.5v3M5 10.5v3" />
             </svg>
           </button>
+        </div>
+      )}
+
+      {/* First-run notice: online backgrounds are on by default — say so and offer the switch */}
+      {sensesKind && noticeSeen === false && (
+        <div role="dialog" aria-label="About new tab backgrounds"
+          className="absolute bottom-12 left-3 z-30 w-[340px] max-w-[calc(100vw-24px)] rounded-[12px] border border-white/15 bg-black/70 p-4 text-white shadow-2xl backdrop-blur-md [text-shadow:none]">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-display text-[13px] font-semibold">Background photos are on</p>
+            <button onClick={dismissSensesNotice} aria-label="Dismiss" title="Dismiss"
+              className="-mr-1 -mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] text-white/60 hover:bg-white/15 hover:text-white">✕</button>
+          </div>
+          <p className="mt-1.5 text-[12px] leading-relaxed text-white/75">
+            New tabs show a free photo from <span className="text-white">senses.dhurta.org</span>. To load it,
+            Dhurta connects to senses.dhurta.org and cdn.pixabay.com. Ghost tabs never do.
+          </p>
+          <p className="mt-1.5 text-[12px] leading-relaxed text-white/75">
+            Prefer new tabs that stay offline? Switch to a theme. You can change this any time in
+            Settings → New Tab → Background.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button onClick={dismissSensesNotice}
+              className="h-7 rounded-md bg-accent px-3 text-[12px] font-semibold text-on-accent hover:opacity-90">Keep photos</button>
+            <button onClick={() => setNtp('background', 'theme')}
+              className="h-7 rounded-md border border-white/25 px-3 text-[12px] text-white/90 hover:border-white/60">Use a plain theme</button>
+            <button onClick={() => { dismissSensesNotice(); openSettingsSection('newtab') }}
+              className="h-7 rounded-md px-2 text-[12px] text-white/70 hover:text-white">Options…</button>
+          </div>
         </div>
       )}
 

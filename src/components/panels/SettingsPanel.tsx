@@ -521,10 +521,10 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
             <SettingGroup title="Background">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {([
-                  { id: 'senses-image', label: 'Photos',      hint: 'Senses library' },
-                  { id: 'senses-video', label: 'Slow motion', hint: 'Senses clips' },
-                  { id: 'theme',        label: 'Theme',       hint: 'Gradient or built-in' },
-                  { id: 'custom',       label: 'My images',   hint: wallpapers.length ? `${wallpapers.length} added` : 'Upload your own' },
+                  { id: 'senses-image', label: 'Photos',      hint: 'Default · online' },
+                  { id: 'senses-video', label: 'Slow motion', hint: 'Senses clips · online' },
+                  { id: 'theme',        label: 'Theme',       hint: 'Offline' },
+                  { id: 'custom',       label: 'My images',   hint: wallpapers.length ? `${wallpapers.length} added · offline` : 'Upload your own' },
                 ] as { id: NtpBackground; label: string; hint: string }[]).map(o => (
                   <button
                     key={o.id}
@@ -542,7 +542,9 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                 ))}
               </div>
               <p className={NOTE}>
-                Ghost tabs always use a plain theme so nothing is fetched outside Tor.
+                Photos is on by default. Photos and Slow motion load from senses.dhurta.org and cdn.pixabay.com
+                to show a background. Choose Theme or My images to keep new tabs fully offline.
+                Ghost tabs always use a plain theme, and their search box shows no suggestions, so nothing is fetched outside Tor.
               </p>
             </SettingGroup>
 

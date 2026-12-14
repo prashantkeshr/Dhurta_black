@@ -117,11 +117,21 @@ export async function loadNtpSettings(): Promise<NtpSettings> {
   return out
 }
 
+/** Set once the user has seen (or acted on) the "background photos are on" notice. */
+export const SENSES_NOTICE_KEY = 'ntpSensesNotice'
+
+export function dismissSensesNotice(): void {
+  if (hasApi()) window.dhurta.setSetting(SENSES_NOTICE_KEY, 'seen')
+  window.dispatchEvent(new CustomEvent('dhurta:settingChanged', { detail: { key: SENSES_NOTICE_KEY, value: 'seen' } }))
+}
+
 export function saveNtpSetting<K extends keyof NtpSettings>(field: K, value: NtpSettings[K]): void {
   const key = NTP_KEYS[field]
   const str = String(value)
   if (hasApi()) window.dhurta.setSetting(key, str)
   window.dispatchEvent(new CustomEvent('dhurta:settingChanged', { detail: { key, value: str } }))
+  // Picking a background yourself answers the first-run notice.
+  if (field === 'background') dismissSensesNotice()
 }
 
 export function useNtpSettings(): [NtpSettings, <K extends keyof NtpSettings>(field: K, value: NtpSettings[K]) => void, boolean] {
