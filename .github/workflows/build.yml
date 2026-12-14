@@ -402,6 +402,10 @@ jobs:
             cp "$APK" "DhurtaBlack-${VERSION}-android-arm64.apk"
             gh release upload "v${VERSION}" "DhurtaBlack-${VERSION}-android-arm64.apk" --clobber --repo "${{ github.repository }}"
           fi
+          NOTES="docs/releases/v${VERSION}.md"
+          if [ -f "$NOTES" ]; then
+            gh release edit "v${VERSION}" --title "Dhurta Developer Browser v${VERSION}" --notes-file "$NOTES" --repo "${{ github.repository }}"
+          fi
           gh release edit "v${VERSION}" --draft=false --repo "${{ github.repository }}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
