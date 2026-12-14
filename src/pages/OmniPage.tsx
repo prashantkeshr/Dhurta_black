@@ -543,7 +543,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
             in the URL bar, Ctrl+scroll), no separate controls duplicated here */}
         <div className="flex items-center gap-4 mb-2">
           <div className="omni-badge">
-            <img src="./dhurta-logo.png" alt="" className="w-8 h-8 object-contain" draggable={false} />
+            <img src="./dhurta-mark.png" alt="" className="w-8 h-8 object-contain" draggable={false} />
           </div>
           <div className="flex-1">
             <h1 className="omni-title text-2xl font-semibold">Omni <span className="text-muted font-normal">· Privacy control deck</span></h1>
@@ -691,7 +691,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
                   active={currentMode === 'normal'}
                   busy={chakraBusy}
                   accent="secondary"
-                  iconSrc="./dhurta-logo.png"
+                  iconSrc="./mode-normal.svg"
                   title="Normal Browsing"
                   subtitle="No extra protection layer"
                   desc="Default state. Sites see your real IP and standard fingerprint baseline — fine for everyday, non-sensitive browsing."
@@ -704,11 +704,11 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
                   active={currentMode === 'chakra'}
                   busy={chakraBusy}
                   accent="accent"
-                  iconSrc="./chakra-icon.png"
+                  iconSrc="./chakra.svg"
                   title="Chakra Shield"
                   subtitle="Moderate — everyday protection"
                   desc="VPN + Anti-Fingerprint + WebRTC block + Cookie Guard + Ad Blocker, bundled in one switch. Fast, most sites keep working normally."
-                  steps={['Click here, or the ⚡ Chakra icon in the sidebar.', 'VPN connects automatically (a few seconds).']}
+                  steps={['Click here, or the Chakra icon in the sidebar.', 'VPN connects automatically (a few seconds).']}
                   onClick={() => setMode('chakra')}
                   buttonLabel={currentMode === 'chakra' ? 'Currently Active' : 'Switch to Chakra Shield'}
                 />
@@ -717,12 +717,12 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
                   active={currentMode === 'ghost'}
                   busy={chakraBusy || busy === 'ghost'}
                   accent="purple"
-                  iconSrc="./dhurta-logo.png"
+                  iconSrc="./dhurta-mark.png"
                   iconGlow
                   title="Ghost Mode"
                   subtitle="Extreme — maximum anonymity"
                   desc="In-memory session, real Tor onion routing, fingerprint spoofed, WebRTC killed. Slower, but nothing survives the session."
-                  steps={['Click here, or the 👻 Ghost Mode icon in the sidebar.', 'Wait for the Tor circuit to connect.', 'A fresh Ghost tab opens automatically.']}
+                  steps={['Click here, or the Dhurta (Ghost Mode) icon in the sidebar.', 'Wait for the Tor circuit to connect.', 'A fresh Ghost tab opens automatically.']}
                   onClick={() => setMode('ghost')}
                   buttonLabel={currentMode === 'ghost' ? 'Currently Active' : 'Switch to Ghost Mode'}
                 />

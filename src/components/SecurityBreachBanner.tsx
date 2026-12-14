@@ -27,22 +27,14 @@ export default function SecurityBreachBanner({ securityStatus, ghostMode, onOpen
 
   // Re-show banner when a threat reappears after being fixed
   useEffect(() => {
-    const hasThreats = !securityStatus.ipRotation || !securityStatus.blockWebRTC || !securityStatus.antiFingerprint
+    const hasThreats = !securityStatus.blockWebRTC || !securityStatus.antiFingerprint
     if (hasThreats) setDismissed(false)
-  }, [securityStatus.ipRotation, securityStatus.blockWebRTC, securityStatus.antiFingerprint])
+  }, [securityStatus.blockWebRTC, securityStatus.antiFingerprint])
 
+  // IP rotation is NOT listed: it is opt-in (off on a new install) because it rides
+  // free public proxies. Hiding your IP is a choice made with Chakra Shield or Ghost
+  // Mode, not a gap to nag about — and "Fix all" must never switch it on silently.
   const threats: Threat[] = [
-    {
-      id: 'ipRotation',
-      short: 'IP exposed',
-      detail: 'Your real IP is visible to every website. Enable VPN to mask it.',
-      fixLabel: 'Connect VPN',
-      fix: async () => {
-        const res = await api().vpnConnect()
-        if (!res?.success) throw new Error(res?.error ?? 'VPN failed')
-        window.dispatchEvent(new CustomEvent('dhurta:settingChanged', { detail: { key: 'security_ipRotation', value: 'true' } }))
-      },
-    },
     {
       id: 'blockWebRTC',
       short: 'WebRTC leak',

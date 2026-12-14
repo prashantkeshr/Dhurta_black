@@ -6,6 +6,7 @@ import { useTheme } from '../../store/useTheme'
 import { SEARCH_ENGINES } from '../../constants/searchEngines'
 import { Panel, PanelHeader, PanelSearch, Toggle as KitToggle, Btn, Segmented, TextInput, StatusPill } from './PanelKit'
 import { SHORTCUT_GROUPS } from './ShortcutsPanel'
+import { openFeatureTour } from '../OnboardingModal'
 
 // Shared field styles for native controls the kit doesn't wrap
 const FIELD = 'rounded-lg border-[0.5px] border-border bg-obsidian px-2.5 text-[12px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent'
@@ -944,7 +945,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
             <PageTitle>About Dhurta</PageTitle>
             <div className={`${isPage ? "rounded-xl border-[0.5px] border-border bg-surface" : "mx-3 rounded-[10px] bg-surface-2"} p-4 space-y-3`}>
               <div className="flex items-center gap-3">
-                <img src="./dhurta-logo.png" alt="Dhurta" className="w-10 h-10 object-contain" />
+                <img src="./dhurta-mark.png" alt="Dhurta" className="w-10 h-10 object-contain" />
                 <div>
                   <p className="font-display text-[15px] font-medium text-text">Dhurta Developer Browser</p>
                   <p className="font-mono text-[11px] text-muted">v{__APP_VERSION__}</p>
@@ -966,6 +967,9 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
             </div>
 
             <SettingGroup title="Updates & policies">
+              <SettingRow label="Feature tour" desc="A short walk through Dhurta's features and how to open each one.">
+                <Btn variant="ghost" onClick={openFeatureTour}>Show</Btn>
+              </SettingRow>
               <SettingRow label="Software updates" desc={`You're on v${__APP_VERSION__}. Release notes and update status.`}>
                 <Btn variant="ghost" onClick={() => openPage('dhurta://update')}>Check</Btn>
               </SettingRow>

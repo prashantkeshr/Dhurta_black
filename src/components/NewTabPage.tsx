@@ -469,7 +469,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     logo: (
       <div className="flex flex-col items-center gap-2">
         <img
-          src="./dhurta-logo.png"
+          src="./dhurta-mark.png"
           alt="Dhurta"
           draggable={false}
           className="w-16 h-16 object-contain select-none transition-all duration-500"

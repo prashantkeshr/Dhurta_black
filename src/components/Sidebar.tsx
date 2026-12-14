@@ -209,7 +209,9 @@ export default function Sidebar({
       case 'ghost':
         return (
           <RailBtn {...common} label={ghostLabel} active={ghostMode} tone="purple" onClick={onToggleGhost}>
-            <FigmaIcon name="ghost" />
+            <img src="./dhurta-mark-64.png" alt="" width={20} height={20} draggable={false}
+              className={['h-5 w-5 shrink-0 object-contain transition-[filter,opacity] duration-150',
+                ghostMode ? 'drop-shadow-[0_0_6px_rgb(var(--color-purple)/0.9)]' : 'opacity-75 grayscale-[40%]'].join(' ')} />
             {torConnecting && <span aria-hidden className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-warning animate-pulse" />}
           </RailBtn>
         )
@@ -221,7 +223,7 @@ export default function Sidebar({
               label={chakraBusy ? 'Activating…' : chakraActive ? 'Chakra Shield ON — click to disable' : 'Chakra Shield — enable all privacy features'}
               active={chakraActive} tone="accent" disabled={chakraBusy} onClick={onToggleChakra}
             >
-              <FigmaIcon name="shield" />
+              <FigmaIcon name="chakra" />
             </RailBtn>
             {chakraWarning && (
               <div role="alert" className="w-11 shrink-0 rounded-md border border-warning/50 bg-warning/10 px-1 py-1 text-[9px] leading-tight text-warning">

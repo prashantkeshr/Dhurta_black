@@ -31,7 +31,7 @@ import LockScreen from './components/LockScreen'
 import NotificationPermissionBanner from './components/NotificationPermissionBanner'
 import CaptchaBanner from './components/CaptchaBanner'
 import SecurityBreachBanner from './components/SecurityBreachBanner'
-import OnboardingModal from './components/OnboardingModal'
+import OnboardingModal, { openFeatureTour } from './components/OnboardingModal'
 import TabSearchOverlay from './components/TabSearchOverlay'
 import CommandPalette, { type PaletteCommand } from './components/CommandPalette'
 import { SIDEBAR_ITEMS } from './constants/sidebarItems'
@@ -669,6 +669,7 @@ export default function App() {
     action('ghost',        ghostMode ? 'Turn off Ghost Mode' : 'Turn on Ghost Mode', () => toggleGhost(), { keywords: 'tor private' })
     action('chakra',       chakraActive ? 'Turn off Chakra Shield' : 'Turn on Chakra Shield', () => toggleChakra(), { keywords: 'privacy protection' })
     action('shortcuts',    'Keyboard shortcuts',      panel('shortcuts'), { shortcut: '?' })
+    action('tour',         'Feature tour',            () => openFeatureTour(), { keywords: 'welcome guide onboarding help intro features' })
     if (lockStatus.hasPin) action('lock', 'Lock browser', async () => { await api().appLockLock(); setLockStatus({ locked: true, hasPin: true }) })
 
     const page = (id: string, title: string, url: string, extra: Partial<PaletteCommand> = {}) =>

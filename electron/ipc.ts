@@ -4398,8 +4398,7 @@ export function setupWindowListeners() {
   // On a brand-new install OR after Nuclear Wipe (which deletes the entire DB),
   // the 'chakra_initialized' key is absent. Write all Chakra security flags as
   // enabled so the browser launches with full protection by default — the user
-  // never has to manually activate it. The VPN-restoration block below will see
-  // security_ipRotation=true and connect a proxy automatically.
+  // never has to manually activate it — except IP rotation (see below).
   {
     const initialized = getDb()
       .prepare('SELECT value FROM settings WHERE key = ?')
@@ -4420,7 +4419,12 @@ export function setupWindowListeners() {
       set('security_autoClean',       'false')
       set('security_cookieGuard',     'true')
       set('security_adBlocker',       'true')
-      set('security_ipRotation',      'true')
+      // IP rotation stays OFF on a new install. It routes every normal tab through a
+      // random free public proxy: for ~30 s at launch everything is blocked while one
+      // is found, and the proxies are slow and can't be trusted with traffic (one
+      // served an invalid HTTPS certificate in testing). Chakra Shield turns it on
+      // when the user clicks it, with the risk warning shown there.
+      set('security_ipRotation',      'false')
       set('chakra_initialized',       'true')
     }
   }

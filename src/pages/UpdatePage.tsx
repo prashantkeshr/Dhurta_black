@@ -129,7 +129,7 @@ export default function UpdatePage() {
       <div className="mx-auto flex max-w-[680px] flex-col gap-6 px-6 pb-20 pt-12">
 
         <header className="flex items-center gap-4">
-          <img src="./dhurta-logo.png" alt="" className="h-14 w-14 object-contain" />
+          <img src="./dhurta-mark.png" alt="" className="h-14 w-14 object-contain" />
           <div>
             <h1 className="font-display text-[24px] font-medium leading-tight">Dhurta Developer Browser</h1>
             <p className="mt-1 font-mono text-[12px] text-muted">Dhurta.inc · v{currentVersion}</p>

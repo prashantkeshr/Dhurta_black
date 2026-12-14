@@ -1,54 +1,133 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import Icon from './ui/Icon'
 import { Btn } from './panels/PanelKit'
 
-const STORAGE_KEY = 'dhurta_onboarded_v1'
+/**
+ * First-run feature tour. Shown once on a new install (and once after this
+ * tour changes, via the version in the key); skippable from every step and
+ * reopened any time with the `dhurta:openTour` event — Command palette →
+ * "Feature tour", or Settings → About.
+ */
+const STORAGE_KEY = 'dhurta_onboarded_v2'
+
+export function openFeatureTour() {
+  window.dispatchEvent(new CustomEvent('dhurta:openTour'))
+}
+
+type Tone = 'accent' | 'purple' | 'secondary' | 'success'
+
+interface Access { how: string; keys?: string[] }
 
 interface Step {
-  icon: string
+  /** Image under public/ (e.g. ./chakra.svg) or an Icon src (e.g. sidebar/code). */
+  img?: string
+  icon?: string
   title: string
   body: string
-  tone: 'accent' | 'purple' | 'secondary' | 'success'
+  tone: Tone
+  access?: Access[]
 }
 
 const STEPS: Step[] = [
   {
-    icon: 'sidebar/shield',
-    title: 'Privacy first',
-    body: 'Your work stays yours. Trackers, ads and fingerprinting are blocked by default, and nothing is sent to the cloud — no telemetry, no sync.',
+    img: './dhurta-mark.png',
+    title: 'Welcome to Dhurta',
+    body: 'A private browser with developer tools built in. This one-minute tour shows what is here and how to reach it. You can skip it now and reopen it later.',
     tone: 'accent',
+    access: [{ how: 'Reopen this tour any time', keys: ['Ctrl', 'K'] }, { how: '…then type “Feature tour”, or use Settings → About' }],
+  },
+  {
+    icon: 'sidebar/shield',
+    title: 'Protected from the start',
+    body: 'Ad and tracker blocking, Cookie Guard, fingerprint protection and WebRTC leak protection are on by default. Nothing is sent to us: no telemetry, no account, no sync.',
+    tone: 'accent',
+    access: [{ how: 'Fine-tune each protection in Settings → Privacy' }, { how: 'See what was blocked in Dhurta Omni (sidebar)' }],
+  },
+  {
+    img: './chakra.svg',
+    title: 'Chakra Shield',
+    body: 'One switch for everything above plus IP rotation, which sends normal tabs through a free public proxy to hide your IP. IP rotation is off until you turn Chakra on: free proxies are slower and less trustworthy, so use it when you need it.',
+    tone: 'accent',
+    access: [{ how: 'Click the Chakra icon in the sidebar' }, { how: 'Or choose a browsing level on the Dhurta Omni page' }],
+  },
+  {
+    img: './dhurta-mark.png',
+    title: 'Ghost Mode',
+    body: 'Opens tabs that go through Tor, with a spoofed fingerprint and an in-memory session that is wiped when you close it. Ghost tabs never load online backgrounds or search suggestions.',
+    tone: 'purple',
+    access: [{ how: 'Click the Dhurta icon in the sidebar' }, { how: 'New Ghost tab', keys: ['Ctrl', 'Shift', 'N'] }],
+  },
+  {
+    icon: 'sidebar/plus',
+    title: 'Your New Tab page',
+    body: 'Clock, search with your favourite engine, shortcuts and privacy stats over a background of your choice: free Senses photos (online), slow-motion clips, a theme, or your own images.',
+    tone: 'secondary',
+    access: [{ how: '⊞ Customize (bottom-right) to move, align or hide blocks' }, { how: 'Settings → New Tab for backgrounds, shortcuts and clock' }],
+  },
+  {
+    icon: 'sidebar/keyboard',
+    title: 'Command palette & shortcuts',
+    body: 'Every command, page, setting and open tab in one search box. Shortcuts that a web page uses itself (like Ctrl+B in Google Docs) stay with the page.',
+    tone: 'secondary',
+    access: [
+      { how: 'Command palette', keys: ['Ctrl', 'K'] },
+      { how: 'Search open tabs', keys: ['Ctrl', 'Shift', 'K'] },
+      { how: 'All shortcuts', keys: ['?'] },
+    ],
+  },
+  {
+    icon: 'sidebar/history',
+    title: 'Sidebar & pages',
+    body: 'History, Bookmarks and Downloads open as full pages. The sidebar holds tools and modes; show only the ones you use.',
+    tone: 'secondary',
+    access: [
+      { how: 'History · Bookmarks · Downloads', keys: ['Ctrl', 'H / B / J'] },
+      { how: 'Right-click the sidebar, or its ⋯ button, to show or hide items' },
+      { how: '⋮ menu (top-right) for tabs, pages and Privacy & Data' },
+    ],
   },
   {
     icon: 'sidebar/code',
     title: 'Developer tools',
-    body: 'Inspect and intercept requests, watch network traffic, run snippets in the code sandbox and scan page animations without leaving the browser.',
+    body: 'Intercept and mock API requests, watch network traffic, run JavaScript against the page, plus Animations, Proxy Matrix, Storage Containers and Profiles (turn those on from the sidebar menu).',
     tone: 'accent',
-  },
-  {
-    icon: 'sidebar/ghost',
-    title: 'Ghost mode',
-    body: 'One click routes a tab through Tor, spoofs your fingerprint and keeps the session in memory only. Nothing touches disk.',
-    tone: 'purple',
+    access: [
+      { how: 'API Interceptor · Network Monitor · Code Sandbox (sidebar)' },
+      { how: 'Chromium DevTools', keys: ['F12'] },
+      { how: 'View source', keys: ['Ctrl', 'U'] },
+    ],
   },
   {
     icon: 'sidebar/ai',
-    title: 'Local AI assistant',
-    body: 'Run a model on your device or connect Ollama on localhost. Attach the page, recent requests or console errors as context — no data leaves your machine.',
+    title: 'AI assistant & media',
+    body: 'Ask about the page you are on with a local model or Ollama on localhost. The Media Downloader saves video and audio from pages after you approve installing its tools.',
     tone: 'secondary',
+    access: [{ how: 'AI Assistant', keys: ['Ctrl', 'Shift', 'A'] }, { how: 'Media Downloader (sidebar)' }],
   },
   {
-    icon: 'sidebar/keyboard',
-    title: 'You’re all set',
-    body: 'Tap the Chakra shield for full protection in one go. Explore the sidebar for panels, and press ? at any time to see every keyboard shortcut.',
+    icon: 'sidebar/data',
+    title: 'Your data, in the open',
+    body: 'See what each site has stored on your machine and clear it, and read a log of what Dhurta keeps. Lock the browser with a PIN when you step away.',
     tone: 'success',
+    access: [{ how: '⋮ menu → Privacy & Data → My Data Hub / Transparency Log' }, { how: 'Browser Lock (sidebar)' }],
   },
 ]
 
-const TONE: Record<Step['tone'], string> = {
+const TONE: Record<Tone, string> = {
   accent:    'bg-accent/15 text-accent',
   purple:    'bg-purple/15 text-purple',
   secondary: 'bg-secondary/15 text-secondary',
   success:   'bg-success/15 text-success',
+}
+
+function Keys({ keys }: { keys: string[] }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      {keys.map(k => (
+        <kbd key={k} className="rounded border-[0.5px] border-border bg-obsidian px-1.5 py-0.5 font-mono text-[10px] leading-none text-text">{k}</kbd>
+      ))}
+    </span>
+  )
 }
 
 export default function OnboardingModal() {
@@ -60,28 +139,32 @@ export default function OnboardingModal() {
     try {
       if (!localStorage.getItem(STORAGE_KEY)) setVisible(true)
     } catch { /* localStorage unavailable */ }
+    const open = () => { setStep(0); setClosing(false); setVisible(true) }
+    window.addEventListener('dhurta:openTour', open)
+    return () => window.removeEventListener('dhurta:openTour', open)
   }, [])
 
-  const dismiss = () => {
+  const dismiss = useCallback(() => {
     setClosing(true)
     try { localStorage.setItem(STORAGE_KEY, '1') } catch {}
     setTimeout(() => setVisible(false), 200)
-  }
+  }, [])
 
   useEffect(() => {
     if (!visible) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismiss()
+      if (e.key === 'Escape') { e.preventDefault(); dismiss() }
       else if (e.key === 'ArrowRight') setStep(s => Math.min(s + 1, STEPS.length - 1))
       else if (e.key === 'ArrowLeft') setStep(s => Math.max(s - 1, 0))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visible])
+  }, [visible, dismiss])
 
   if (!visible) return null
 
   const current = STEPS[step]
+  const isFirst = step === 0
   const isLast = step === STEPS.length - 1
 
   return (
@@ -89,22 +172,42 @@ export default function OnboardingModal() {
       className={['fixed inset-0 z-[9998] flex items-center justify-center bg-black/70 backdrop-blur-sm transition-opacity duration-200', closing ? 'opacity-0' : 'opacity-100'].join(' ')}
       role="dialog"
       aria-modal="true"
+      aria-label="Feature tour"
       aria-labelledby="onboarding-title"
     >
-      <div className="relative flex max-h-[calc(100vh-32px)] w-[420px] max-w-[90vw] flex-col overflow-y-auto rounded-xl border border-border bg-surface px-6 pb-6 pt-6 shadow-2xl">
-        {/* Progress line */}
-        <div className="h-[2px] w-full overflow-hidden rounded-full bg-border">
-          <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+      <div className="relative flex max-h-[calc(100vh-32px)] w-[460px] max-w-[92vw] flex-col overflow-y-auto rounded-xl border border-border bg-surface px-6 pb-6 pt-6 shadow-2xl">
+        {/* Progress line + always-available skip */}
+        <div className="flex items-center gap-3">
+          <div className="h-[2px] flex-1 overflow-hidden rounded-full bg-border">
+            <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+          </div>
+          <span className="font-mono text-[10px] text-muted">{step + 1}/{STEPS.length}</span>
+          {!isLast && (
+            <button onClick={dismiss} className="text-[11px] text-muted transition-colors hover:text-text">Skip tour</button>
+          )}
         </div>
 
-        <p className="mt-6 font-display text-base font-medium text-text">Dhurta Developer Browser</p>
-
-        <div className={`mt-6 flex h-14 w-14 items-center justify-center rounded-xl ${TONE[current.tone]}`}>
-          <Icon src={current.icon} size={22} />
+        <div className={`mt-6 flex h-14 w-14 items-center justify-center rounded-xl ${current.img ? 'bg-obsidian' : TONE[current.tone]}`}>
+          {current.img
+            ? <img src={current.img} alt="" draggable={false}
+                className={`h-11 w-11 object-contain ${current.tone === 'purple' ? 'drop-shadow-[0_0_8px_rgb(var(--color-purple)/0.8)]' : ''}`} />
+            : <Icon src={current.icon!} size={22} />}
         </div>
 
-        <h2 id="onboarding-title" className="mt-6 font-display text-lg font-medium text-text">{current.title}</h2>
-        <p className="mt-4 min-h-[54px] text-[12px] leading-relaxed text-muted">{current.body}</p>
+        <h2 id="onboarding-title" className="mt-5 font-display text-lg font-medium text-text">{current.title}</h2>
+        <p className="mt-3 text-[12px] leading-relaxed text-muted">{current.body}</p>
+
+        {current.access && (
+          <div className="mt-4 flex flex-col gap-1.5 rounded-lg bg-obsidian px-3 py-2.5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted">How to open</p>
+            {current.access.map(a => (
+              <div key={a.how} className="flex items-center justify-between gap-3 text-[12px] text-text">
+                <span className="min-w-0">{a.how}</span>
+                {a.keys && <Keys keys={a.keys} />}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Step dots */}
         <div className="mt-5 flex items-center gap-1.5">
@@ -122,8 +225,8 @@ export default function OnboardingModal() {
 
         {/* Navigation */}
         <div className="mt-6 flex items-center">
-          {step === 0 ? (
-            <button onClick={dismiss} className="text-[12px] text-muted transition-colors hover:text-text">Skip for now</button>
+          {isFirst ? (
+            <button onClick={dismiss} className="text-[12px] text-muted transition-colors hover:text-text">Skip — I’ll explore</button>
           ) : (
             <button onClick={() => setStep(s => s - 1)} className="text-[12px] text-muted transition-colors hover:text-text">Back</button>
           )}
@@ -131,7 +234,7 @@ export default function OnboardingModal() {
           {isLast ? (
             <Btn variant="primary" onClick={dismiss} className="h-9 px-5 text-[13px]">Start browsing →</Btn>
           ) : (
-            <Btn variant="primary" onClick={() => setStep(s => s + 1)} className="h-9 px-5 text-[13px]">Next →</Btn>
+            <Btn variant="primary" onClick={() => setStep(s => s + 1)} className="h-9 px-5 text-[13px]">{isFirst ? 'Take the tour →' : 'Next →'}</Btn>
           )}
         </div>
       </div>
