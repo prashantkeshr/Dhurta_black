@@ -27,9 +27,8 @@ function fmtDuration(ms: number): string {
 // Shown for the whole time Ghost Mode is on but Tor hasn't finished bootstrapping
 // yet — a one-time cost per session (subsequent Ghost tabs reuse the same Tor
 // process once it's up). Deliberately has NO dismiss button: the user explicitly
-// wants this to stay visible until bootstrap genuinely completes, since ghost
-// tabs are riding the (weaker, single-hop) fast proxy rail the whole time this
-// banner is up, and silently letting them forget that would be the wrong default.
+// wants this to stay visible until bootstrap genuinely completes, since
+// Ghost pages don't load until then.
 export default function GhostBootstrapBanner({ ghostMode, torActive }: Props) {
   const [progress, setProgress] = useState<BootstrapProgress | null>(null)
 
@@ -70,7 +69,7 @@ export default function GhostBootstrapBanner({ ghostMode, torActive }: Props) {
   return (
     <Banner tone="purple" icon="🧅">
       <span className="font-medium">Connecting to Tor onion routing…</span>
-      <span className="text-text-dim"> one-time setup for this session. Your Ghost tab is already protected by a temporary proxy while this finishes.</span>
+      <span className="text-text-dim"> Ghost pages load by themselves when this finishes. Nothing is sent before then.</span>
       <span className="ml-2 inline-flex items-center gap-2 align-middle">
         <BannerProgress tone="purple" percent={Math.max(3, percent)} />
         <span className="font-mono text-[11px]">{percent}%</span>

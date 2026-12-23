@@ -1,3 +1,4 @@
+import { lockWaitText } from '../LockScreen'
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { GRADIENT_THEMES, WALLPAPER_THEMES, WIDGET_LABELS, parseLayout, type WidgetConfig, type WidgetAlign } from '../NewTabPage'
 import { useNtpSettings, SENSES_TOPICS, type NtpBackground } from '../../hooks/useNtpSettings'
@@ -183,17 +184,19 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
   }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // MCP server (Developer section)
-  const [mcp, setMcp] = useState<{ running: boolean; port: number | null }>({ running: false, port: null })
+  const [mcp, setMcp] = useState<{ running: boolean; port: number | null; token: string | null }>({ running: false, port: null, token: null })
   const [mcpBusy, setMcpBusy] = useState(false)
+  const [mcpCopied, setMcpCopied] = useState(false)
   useEffect(() => {
     if (!isElectron) return
     api().mcpServerStatus().then(setMcp).catch(() => {})
   }, [])
   const toggleMcp = async (on: boolean) => {
     setMcpBusy(true)
+    setMcpCopied(false)
     try {
-      if (on) { const r = await api().mcpServerStart(); setMcp({ running: true, port: r.port }) }
-      else { await api().mcpServerStop(); setMcp(m => ({ running: false, port: m.port })) }
+      if (on) await api().mcpServerStart()
+      else await api().mcpServerStop()
     } catch { /* status refresh below */ } finally {
       setMcpBusy(false)
       api().mcpServerStatus().then(setMcp).catch(() => {})
@@ -217,7 +220,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
           setLockRemoveMode('none')
           setLockRemoveInput('')
         } else {
-          setLockRemoveErr('Incorrect PIN. Try again.')
+          setLockRemoveErr(r.waitMs ? lockWaitText(r.waitMs) : 'Incorrect PIN. Try again.')
         }
       } else {
         // Recovery phrase — appLockRecover also calls clearPin() internally
@@ -287,10 +290,15 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
           <>
             <PageTitle>Developer settings</PageTitle>
             <SettingGroup title="MCP server">
-              <SettingRow label="Enable MCP server" desc="Lets local AI agents drive this browser over the Model Context Protocol. Listens on localhost only.">
+              <SettingRow label="Enable MCP server" desc="Lets tools on this PC see the current page and open links. They need the token below, which changes each time you turn this on.">
                 <Toggle value={mcp.running} onChange={toggleMcp} disabled={mcpBusy || !isElectron} />
               </SettingRow>
               <ValueRow label="Port" value={mcp.port ? String(mcp.port) : '—'} />
+              {mcp.token && (
+                <SettingRow label="Token" desc="Send it as: Authorization: Bearer <token>">
+                  <Btn variant="secondary" onClick={() => { navigator.clipboard.writeText(mcp.token!).then(() => setMcpCopied(true)).catch(() => {}) }}>{mcpCopied ? 'Copied ✓' : 'Copy token'}</Btn>
+                </SettingRow>
+              )}
               <ValueRow
                 label="Status"
                 value={mcpBusy ? 'Working…' : mcp.running ? '● Listening on localhost' : '○ Stopped'}
@@ -772,10 +780,10 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
           <>
             <PageTitle>Privacy</PageTitle>
             <SettingGroup title="Tracking Protection">
-              <SettingRow label="Cookie Guard" desc="Block third-party cookies and auto-delete first-party every 60 min.">
+              <SettingRow label="Cookie Guard" desc="Blocks cookies from other companies inside the pages you visit. If a site won’t let you sign in, turn this off and try again.">
                 <Toggle value={cookieGuard} onChange={v => { setCookieGuard(v); api().setSetting('security_cookieGuard', String(v)) }} />
               </SettingRow>
-              <SettingRow label="Ad & Tracker Blocker" desc="Native EasyList-based ad and tracker blocking.">
+              <SettingRow label="Ad & Tracker Blocker" desc="Blocks ads and trackers in all tabs. YouTube is left alone, because it stops playing when ads are blocked.">
                 <Toggle value={adBlocker} onChange={v => { setAdBlocker(v); api().setSetting('security_adBlocker', String(v)) }} />
               </SettingRow>
             </SettingGroup>
@@ -783,7 +791,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
             <SettingGroup title="Connection">
               <SettingRow
                 label="HTTPS-Only Mode"
-                desc="Automatically upgrade http:// navigations to https://. HTTP-only sites will show a connection error."
+                desc="Opens http:// addresses as https://. Sites without https show a connection error. Local addresses are not changed."
               >
                 <Toggle value={httpsOnly} onChange={v => { setHttpsOnly(v); saveAndNotify('security_httpsOnly', String(v)) }} />
               </SettingRow>
@@ -986,7 +994,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                     lines: [
                       'Click the ghost icon in the sidebar to enable.',
                       'Opens a new tab in a fully isolated, memory-only session.',
-                      'Traffic and DNS go through the bundled Tor network — no VPN account needed. Tor takes about 15–25 s to start; until then Ghost tabs use a faster single-hop proxy and a banner says so.',
+                      'Traffic and DNS go through the bundled Tor network — no VPN account needed. Tor takes about 15–25 s to start; pages wait until it is ready, and nothing is sent before then.',
                       'Canvas, WebGL, Audio fingerprints are spoofed. WebRTC is blocked. UA rotates every 5 min.',
                       'Cookies, history and cache live in memory only and are gone when the Ghost tab closes.',
                     ],

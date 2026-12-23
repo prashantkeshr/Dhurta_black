@@ -12,6 +12,11 @@ interface Props {
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 const api = () => window.dhurta
 
+export function lockWaitText(ms: number) {
+  const s = Math.ceil(ms / 1000)
+  return `Too many tries. Wait ${s < 60 ? `${s} seconds` : `${Math.ceil(s / 60)} min`}.`
+}
+
 export default function LockScreen({ hasPin, onUnlocked }: Props) {
   const [mode,      setMode]      = useState<Mode>(hasPin ? 'enter-pin' : 'setup-pin')
   const [pin,       setPin]       = useState('')
@@ -30,11 +35,18 @@ export default function LockScreen({ hasPin, onUnlocked }: Props) {
     setTimeout(() => pinRef.current?.focus(), 80)
   }, [mode])
 
+  // Web pages are drawn above this window's content; hide them while this is up.
+  useEffect(() => {
+    if (!isElectron) return
+    api().appLockScreen(true).catch(() => {})
+    return () => { api().appLockScreen(false).catch(() => {}) }
+  }, [])
+
   const handleUnlock = useCallback(async () => {
     if (!pin.trim()) return
     const r = await api().appLockUnlock(pin)
     if (r.ok) { onUnlocked(); return }
-    setError('Incorrect PIN. Try again.')
+    setError(r.waitMs ? lockWaitText(r.waitMs) : 'Incorrect PIN. Try again.')
     setPin('')
     setTimeout(() => pinRef.current?.focus(), 50)
   }, [pin, onUnlocked])
@@ -56,7 +68,7 @@ export default function LockScreen({ hasPin, onUnlocked }: Props) {
       setMode('setup-pin')
       setPin(''); setConfirm(''); setError('')
     } else {
-      setError('Recovery phrase is incorrect.')
+      setError(r.waitMs ? lockWaitText(r.waitMs) : 'Recovery phrase is incorrect.')
     }
   }, [recoveryInput])
 

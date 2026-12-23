@@ -21,10 +21,10 @@ import { getDb, nukeDatabase, runIncinerate } from './db'
 import { getMainWindow } from './main'
 import {
   registerNetworkLayer, restoreVpnOnStartup, netContext,
-  openGhostSession, hardenNormalSession, webRTCPolicyFor,
+  openGhostSession, ensureTor, isTorReady, hardenNormalSession, webRTCPolicyFor,
   type NetHostDeps,
 } from './net'
-import { enableAdBlocker, getBlockedCount, getBlockedLog } from './adBlocker'
+import { getBlockedCount, getBlockedLog } from './adBlocker'
 import { isLockEnabled, verifyPin, verifyRecovery, setupPin, changePin, clearPin } from './appLock'
 import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
@@ -33,12 +33,13 @@ import { registerSensesIpc } from './senses'
 import { unpackExtension, downloadWebStoreCrx, httpsGetFollow, stripReservedEntries, friendlyLoadError, ExtInstallError } from './extInstall'
 import {
   dbGetContainers, dbCreateContainer, dbUpdateContainer, dbDeleteContainer,
-  clearContainerData, partitionForContainer, touchContainerSession,
+  clearContainerData, getContainerSession, partitionForContainer, touchContainerSession,
 } from './containers'
 import { installIpcGuard, markAsPage } from './ipcGuard'
 import { installPermissionPolicy, answerPermission, dropPermissionRequests, storedKey, type PermissionDeps, type PromptKind } from './permissions'
 import { armPlayer, playerWindowFor, takeArmedPlayer, attachPlayerWindow, openPlayer, closePlayer, isPlayerOpen, onPlayerMessage } from './playerWindow'
 import { startMcpServer, stopMcpServer, getMcpStatus } from './mcp-server'
+import { httpsUpgrade } from './net/requestPolicy'
 import { getProfiles, createProfile, deleteProfile, switchProfile } from './profiles'
 
 // ── App Lock — session state ──────────────────────────────────────────────────
@@ -700,6 +701,8 @@ interface DownloadRecord {
 // for the same tab+URL only triggers the offline-page swap once.
 const _lastFailShown = new Map<number, { url: string; at: number }>()
 const FAIL_DEBOUNCE_MS = 1500
+// Ghost tabs on the waiting page → the address to load once Tor is up.
+const _waitingForTor = new Map<number, string>()
 
 const downloads    = new Map<string, DownloadRecord>()
 const downloadItems = new Map<string, DownloadItem>()  // live item refs for pause/resume/cancel
@@ -855,11 +858,36 @@ async function setChromeOverlay(open: boolean): Promise<string | null> {
   if (!overlayOpen) return null
   overlayOpen = false
   if (isWebPage && popoutTab?.id !== tab!.id && !win.getBrowserViews().includes(tab!.view)) {
-    win.addBrowserView(tab!.view)
-    tab!.view.setBounds(getTabBounds(win))
-    tab!.view.setAutoResize({ width: true, height: true })
+    attachTabView(win, tab!)
   }
   return null
+}
+
+/**
+ * Pages are native views drawn above the React interface, so an attached page
+ * would cover the lock screen. This is the only place that puts one in the main
+ * window, and it refuses while the lock screen is up.
+ */
+let lockScreenUp = false
+const isLocked = () => isLockEnabled() && !_sessionUnlocked
+function attachTabView(win: BrowserWindow, tab: Tab): void {
+  if (lockScreenUp || isLocked()) return
+  win.addBrowserView(tab.view)
+  tab.view.setBounds(getTabBounds(win))
+  tab.view.setAutoResize({ width: true, height: true })
+}
+function setLockScreen(up: boolean): void {
+  lockScreenUp = up
+  const win = getMainWindow()
+  if (!win || win.isDestroyed()) return
+  if (up) {
+    playerWindowFor()?.close()
+    if (popoutWin && !popoutWin.isDestroyed()) popoutWin.close()
+    for (const v of win.getBrowserViews()) win.removeBrowserView(v)
+    win.webContents.focus()
+  } else if (!isLocked()) {
+    showTab(activeTabId)
+  }
 }
 
 function getTabBounds(win: BrowserWindow) {
@@ -933,16 +961,7 @@ function codeToPort(code: string): number {
 }
 
 
-interface CreatedView {
-  view: BrowserView
-  // Only meaningful for ghost tabs: which rail the session ended up on. 'pending'
-  // means neither a cached VPN proxy nor a fresh free-proxy fetch was available,
-  // so the session fails closed on the (not-yet-live) Tor rule — the one case
-  // where the tab genuinely cannot load anything until Tor finishes bootstrapping.
-  ghostRail?: 'tor' | 'proxy' | 'pending'
-}
-
-async function createBrowserView(ghost: boolean, containerId: number | null = null): Promise<CreatedView> {
+async function createBrowserView(ghost: boolean, containerId: number | null = null): Promise<{ view: BrowserView }> {
   // Ghost = isolated in-memory session (nothing persists to disk), routed through
   // the bundled Tor binary so traffic — including DNS, via SOCKS5 remote resolution —
   // exits via the Tor network instead of the real ISP connection.
@@ -956,17 +975,13 @@ async function createBrowserView(ghost: boolean, containerId: number | null = nu
   const blockWebRTC = ghost || getSecurityFlag('security_blockWebRTC')
 
   // Session hardening is owned by the net layer (net/sessions.ts / net/index.ts).
-  // Ghost sessions open on the fastest available rail — an already-active VPN
-  // proxy or a fresh free-proxy fetch — instead of blocking on Tor's ~15-25s
-  // bootstrap, then silently upgrade to real Tor onion routing the moment it's
-  // ready (see openGhostSession). Normal sessions get anti-fingerprint hardening
+  // Ghost sessions only ever use Tor; their requests wait until it is up. Normal sessions get anti-fingerprint hardening
   // + VPN/direct proxy per current settings. MUST be awaited — setProxy hands off
   // to the network service asynchronously, and a caller that navigates immediately
   // (tab:duplicate) would otherwise fire the first request before the proxy is
   // wired up, leaking the real IP/DNS.
   const ctx = netContext()
-  let ghostRail: CreatedView['ghostRail']
-  if (ghost) ghostRail = (await openGhostSession(ctx, sess)).rail
+  if (ghost) await openGhostSession(ctx, sess)
   else       await hardenNormalSession(ctx, sess)
 
   sess.cookies.on('changed', (_e, _cookie, _cause, _removed) => {})
@@ -1001,7 +1016,7 @@ async function createBrowserView(ghost: boolean, containerId: number | null = nu
   }
 
   markAsPage(view.webContents)
-  return { view, ghostRail }
+  return { view }
 }
 
 // Guards win.webContents.send() against "Object has been destroyed" crashes.
@@ -1083,7 +1098,8 @@ function attachViewEvents(tab: Tab) {
 
   wc.on('did-stop-loading', () => {
     tab.loading = false
-    tab.url = wc.getURL()
+    const waitingFor = wc.getURL().includes('torConnecting.html') ? _waitingForTor.get(tab.id) : undefined
+    tab.url = waitingFor ?? wc.getURL()
     tab.title = wc.getTitle()
 
     // Electron's BrowserView has a race between setBounds (compositor path) and
@@ -1339,6 +1355,19 @@ function attachViewEvents(tab: Tab) {
     // isMainFrame=false = sub-resource (ad/tracker blocked by ad-blocker) — not a page error.
     if (code === -3 || !isMainFrame) return
     if (wc.isDestroyed()) return
+    // Ghost page asked for before Tor was up: wait here, then load it.
+    if (tab.ghost && code === -20 && !isTorReady()) {
+      _waitingForTor.set(tab.id, url)
+      wc.loadFile(path.join(__dirname, 'torConnecting.html')).catch(() => {})
+      ensureTor().then(ready => {
+        if (_waitingForTor.get(tab.id) !== url) return
+        _waitingForTor.delete(tab.id)
+        if (wc.isDestroyed() || !wc.getURL().includes('torConnecting.html')) return
+        if (ready) wc.loadURL(url).catch(() => {})
+        else wc.loadFile(path.join(__dirname, 'offline.html'), { query: { code: '-130', url } }).catch(() => {})
+      })
+      return
+    }
     safeSend(win, 'tab:loadError', { id: tab.id, code, desc, url })
 
     // A dead proxy makes Chromium retry the same navigation several times a
@@ -1485,10 +1514,8 @@ function attachViewEvents(tab: Tab) {
 
   // HTTPS-only: intercept in-page link clicks / JS-initiated navigations
   wc.on('will-navigate', (event, navUrl) => {
-    if (getSecurityFlag('security_httpsOnly') && navUrl.startsWith('http://')) {
-      event.preventDefault()
-      wc.loadURL(navUrl.replace(/^http:\/\//, 'https://'))
-    }
+    const secure = getSecurityFlag('security_httpsOnly') ? httpsUpgrade(navUrl) : null
+    if (secure) { event.preventDefault(); wc.loadURL(secure) }
   })
 
   // HTML5 fullscreen via preload's fullscreenchange listener (more reliable than
@@ -1739,11 +1766,7 @@ function showTab(id: number) {
 
   activeTabId = id
 
-  if (!isNewTabUrl(tab.url)) {
-    win.addBrowserView(tab.view)
-    tab.view.setBounds(getTabBounds(win))
-    tab.view.setAutoResize({ width: true, height: true })
-  }
+  if (!isNewTabUrl(tab.url)) attachTabView(win, tab)
 }
 
 const POPOUT_BAR_HEIGHT = 36
@@ -1855,6 +1878,23 @@ function returnPoppedTab() {
     safeSend(win, 'tab:attached', { id: tab.id })
     if (win.isMinimized()) win.restore()
   }
+}
+
+// Tabs live in persist:default and, for containers, persist:container_<id>.
+// session.defaultSession only holds Dhurta's own interface and extension popups,
+// so clearing that alone leaves every website's data in place.
+async function clearBrowsingData(scope: 'cookies' | 'everything', containers: boolean): Promise<void> {
+  const targets = [session.defaultSession, session.fromPartition('persist:default')]
+  if (containers) targets.push(...dbGetContainers().map(c => getContainerSession(c.id)))
+  await Promise.all(targets.map(async s => {
+    if (scope === 'cookies') await s.clearStorageData({ storages: ['cookies'] })
+    else {
+      await s.clearStorageData()
+      await Promise.all([s.clearCache(), s.clearAuthCache(), s.clearHostResolverCache(), s.clearCodeCaches({})])
+    }
+    s.flushStorageData()
+    await s.cookies.flushStore()
+  }))
 }
 
 // Every non-ghost session that VPN/kill-switch proxy changes must reach:
@@ -2217,20 +2257,6 @@ export function registerIpcHandlers() {
     setSetting: (key: string, value: string) => {
       getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value)
     },
-    enableAdBlocker,
-    onGhostSessionsUpgraded: (sessions) => {
-      // A session's proxy swap (fast rail → real Tor) doesn't retroactively
-      // re-route content already rendered — reload each open ghost tab backed
-      // by one of these sessions so the user actually SEES it now going through
-      // Tor, instead of a stale fast-rail page with no visible change.
-      const upgraded = new Set(sessions)
-      for (const [, tab] of tabs) {
-        if (!tab.ghost || !upgraded.has(tab.view.webContents.session)) continue
-        if (isNewTabUrl(tab.url)) continue // nothing rendered yet — no need to reload
-        if (tab.view.webContents.isDestroyed()) continue
-        tab.view.webContents.reload()
-      }
-    },
   }
   registerNetworkLayer(netDeps)
 
@@ -2442,9 +2468,9 @@ export function registerIpcHandlers() {
   ipcMain.handle('tab:create', async (_e, url?: string, ghost = false, rawContainerId?: number | null) => {
     const id = tabIdCounter++
     const containerId = ghost ? null : resolveContainerId(rawContainerId)
-    // Await so the session's proxy (Tor/fast-rail for ghost, VPN/direct otherwise)
+    // Await so the session's proxy (Tor for ghost, VPN/direct otherwise)
     // is fully applied before anything below can navigate — see createBrowserView.
-    const { view, ghostRail } = await createBrowserView(ghost, containerId)
+    const { view } = await createBrowserView(ghost, containerId)
     const internalMeta = url ? INTERNAL_PAGE_META[url] : undefined
     const tab: Tab = {
       id,
@@ -2472,24 +2498,7 @@ export function registerIpcHandlers() {
       _attachMediaSniffSession(view.webContents.session)
     }
     showTab(id)
-    if (ghost && ghostRail === 'pending') {
-      // Neither an active VPN proxy nor a fresh free-proxy fetch was available,
-      // so the session fails closed on the (not-yet-live) Tor rule — this is the
-      // one case where the tab genuinely can't load anything yet. Every other
-      // ghost tab opens instantly on a proxy rail (see openGhostSession) and
-      // silently upgrades to Tor in the background, so it never hits this page.
-      // Uses loadFile + query params (same pattern as offline.html), NOT an
-      // inline data: URL — an earlier version built this page as a giant
-      // encodeURIComponent'd data: URL and it rendered as raw, corrupted
-      // encoded text instead of HTML once actually exercised (confirmed live:
-      // a fresh cold start with no cached VPN proxy hit this exact path and
-      // showed garbled quoted-printable-looking text instead of the page).
-      const logPath = path.join(app.getPath('userData'), 'crash-log.json')
-      view.webContents.loadFile(
-        path.join(__dirname, 'torConnecting.html'),
-        { query: { logPath } }
-      ).catch(() => {})
-    } else if (url && !DHURTA_INTERNAL_PAGES.has(url)) {
+    if (url && !DHURTA_INTERNAL_PAGES.has(url)) {
       view.webContents.loadURL(url)
     }
     return { id, url: tab.url, title: tab.title, ghost, containerId }
@@ -2521,6 +2530,7 @@ export function registerIpcHandlers() {
     ;(tab.view.webContents as any).close?.()
     tabs.delete(id)
     _lastFailShown.delete(id)
+    _waitingForTor.delete(id)
 
     if (activeTabId === id) {
       const remaining = [...tabs.keys()]
@@ -2796,9 +2806,7 @@ export function registerIpcHandlers() {
       const win = getMainWindow()
       if (win) {
         for (const [, t] of tabs) win.removeBrowserView(t.view)
-        win.addBrowserView(tab.view)
-        tab.view.setBounds(getTabBounds(win))
-        tab.view.setAutoResize({ width: true, height: true })
+        attachTabView(win, tab)
       }
       tab.view.webContents.loadURL(resolved)
       return
@@ -2817,9 +2825,7 @@ export function registerIpcHandlers() {
       }
     }
     // HTTPS-only: upgrade http:// → https:// on explicit user navigation
-    if (getSecurityFlag('security_httpsOnly') && resolved.startsWith('http://')) {
-      resolved = resolved.replace(/^http:\/\//, 'https://')
-    }
+    if (getSecurityFlag('security_httpsOnly')) resolved = httpsUpgrade(resolved) ?? resolved
     // dhurta:// internal pages render in React — hide BrowserView, don't loadURL.
     if (DHURTA_INTERNAL_PAGES.has(resolved)) {
       tab.url = resolved
@@ -2841,9 +2847,7 @@ export function registerIpcHandlers() {
     const win = getMainWindow()
     if (win) {
       for (const [, t] of tabs) win.removeBrowserView(t.view)
-      win.addBrowserView(tab.view)
-      tab.view.setBounds(getTabBounds(win))
-      tab.view.setAutoResize({ width: true, height: true })
+      attachTabView(win, tab)
     }
 
     tab.view.webContents.loadURL(resolved)
@@ -2922,9 +2926,7 @@ export function registerIpcHandlers() {
     return tab.jsDisabled
   })
 
-  ipcMain.handle('privacy:clearCookies', async () => {
-    await session.defaultSession.clearStorageData({ storages: ['cookies'] })
-  })
+  ipcMain.handle('privacy:clearCookies', () => clearBrowsingData('cookies', false))
 
   ipcMain.handle('privacy:nuclearWipe', async () => {
     const win = getMainWindow()
@@ -2933,8 +2935,7 @@ export function registerIpcHandlers() {
       ;(t.view.webContents as any).close?.()
     }
     tabs.clear()
-    await session.defaultSession.clearStorageData()
-    await session.defaultSession.clearCache()
+    await clearBrowsingData('everything', true)
     nukeDatabase()
     app.exit(0)
   })
@@ -3753,40 +3754,41 @@ export function registerIpcHandlers() {
     hasPin: isLockEnabled(),
   }))
 
-  ipcMain.handle('appLock:setup', (_e, pin: string) => {
-    const recovery = setupPin(pin)
+  // The lock screen says when it appears and goes, including while setting a PIN.
+  ipcMain.handle('appLock:screen', (_e, up: boolean) => setLockScreen(up === true))
+
+  ipcMain.handle('appLock:setup', async (_e, pin: string) => {
+    const recovery = await setupPin(pin)
     _sessionUnlocked = true
     return { recovery }
   })
 
-  ipcMain.handle('appLock:unlock', (_e, pin: string) => {
-    const ok = verifyPin(pin)
-    if (ok) _sessionUnlocked = true
-    return { ok }
+  ipcMain.handle('appLock:unlock', async (_e, pin: string) => {
+    const r = await verifyPin(pin)
+    if (r.ok) _sessionUnlocked = true
+    return r
   })
 
   ipcMain.handle('appLock:lock', () => {
     _sessionUnlocked = false
+    setLockScreen(true)
     const win = getMainWindow()
     if (win) win.webContents.send('appLock:locked')
     return true
   })
 
-  ipcMain.handle('appLock:clear', (_e, pin: string) => {
-    if (!verifyPin(pin)) return { ok: false }
-    clearPin()
-    return { ok: true }
+  ipcMain.handle('appLock:clear', async (_e, pin: string) => {
+    const r = await verifyPin(pin)
+    if (r.ok) clearPin()
+    return r
   })
 
-  ipcMain.handle('appLock:changePin', (_e, oldPin: string, newPin: string) => {
-    return { ok: changePin(oldPin, newPin) }
-  })
+  ipcMain.handle('appLock:changePin', (_e, oldPin: string, newPin: string) => changePin(oldPin, newPin))
 
-  ipcMain.handle('appLock:recover', (_e, phrase: string) => {
-    if (!verifyRecovery(phrase)) return { ok: false }
-    clearPin()
-    _sessionUnlocked = true
-    return { ok: true }
+  ipcMain.handle('appLock:recover', async (_e, phrase: string) => {
+    const r = await verifyRecovery(phrase)
+    if (r.ok) { clearPin(); _sessionUnlocked = true }
+    return r
   })
 
   // Native three-dot menu — renders at OS level so it appears ABOVE BrowserViews
@@ -4220,16 +4222,6 @@ export function registerIpcHandlers() {
     })
   })
 
-  // Cookie auto-purge every 60 minutes
-  setInterval(async () => {
-    await session.defaultSession.clearStorageData({ storages: ['cookies'] })
-  }, 60 * 60 * 1000)
-
-  // Note: ghost tabs get their Tor proxy at creation time (openGhostSession).
-  // The proxy rule (socks5://127.0.0.1:19050) is static, so once Tor bootstraps
-  // Chromium's SOCKS retries succeed automatically — no retroactive reapply
-  // needed. Tor-crash notification to the renderer is wired in the net layer.
-
   // Search suggestions — fetched server-side so CORS never blocks the renderer.
   // Returns up to 8 suggestion strings in OpenSearch list format.
   ipcMain.handle('suggest:fetch', async (_e, engine: string, query: string) => {
@@ -4523,7 +4515,10 @@ export function setupWindowListeners() {
   })
 
   // ── Dhurta Black: MCP Server ──────────────────────────────────────────────
-  ipcMain.handle('mcp:start',  async () => { const port = await startMcpServer(); return { port } })
+  ipcMain.handle('mcp:start', () => startMcpServer({
+    state: () => { const t = tabs.get(activeTabId); return { url: t?.url ?? '', title: t?.title ?? '', tabCount: tabs.size } },
+    open: url => { const w = getMainWindow(); if (w) safeSend(w, 'tab:openUrl', { url, ghost: false, containerId: null }) },
+  }))
   ipcMain.handle('mcp:stop',   async () => { await stopMcpServer() })
   ipcMain.handle('mcp:status', () => getMcpStatus())
 
@@ -4574,8 +4569,5 @@ export function setupWindowListeners() {
   ipcMain.handle('profiles:create', (_e, name: string) => createProfile(name))
   ipcMain.handle('profiles:delete', (_e, id: string) => deleteProfile(id))
   ipcMain.handle('profiles:switch', (_e, id: string) => switchProfile(id))
-  ipcMain.handle('profiles:burn',   async () => {
-    await session.defaultSession.clearStorageData()
-    await session.defaultSession.clearCache()
-  })
+  ipcMain.handle('profiles:burn',   () => clearBrowsingData('everything', true))
 }

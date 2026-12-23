@@ -336,11 +336,12 @@ export interface DhurtaAPI {
   focusChrome(): Promise<void>
   appLockStatus(): Promise<LockStatus>
   appLockSetup(pin: string): Promise<{ recovery: string }>
-  appLockUnlock(pin: string): Promise<{ ok: boolean }>
+  appLockScreen(up: boolean): Promise<void>
+  appLockUnlock(pin: string): Promise<{ ok: boolean; waitMs?: number }>
   appLockLock(): Promise<boolean>
-  appLockClear(pin: string): Promise<{ ok: boolean }>
-  appLockChangePin(oldPin: string, newPin: string): Promise<{ ok: boolean }>
-  appLockRecover(phrase: string): Promise<{ ok: boolean }>
+  appLockClear(pin: string): Promise<{ ok: boolean; waitMs?: number }>
+  appLockChangePin(oldPin: string, newPin: string): Promise<{ ok: boolean; waitMs?: number }>
+  appLockRecover(phrase: string): Promise<{ ok: boolean; waitMs?: number }>
   getTransparencyData(): Promise<TransparencyData>
   exportMyData(): Promise<string>
   sendCrashReport(): Promise<{ success: boolean; url?: string; error?: string }>
@@ -374,9 +375,9 @@ export interface DhurtaAPI {
   reorderProxyRules(orderedIds: number[]): Promise<void>
 
   // ── MCP server (Phase 7) ──
-  mcpServerStart(): Promise<{ port: number }>
+  mcpServerStart(): Promise<{ running: boolean; port: number | null; token: string | null }>
   mcpServerStop(): Promise<void>
-  mcpServerStatus(): Promise<{ running: boolean; port: number | null }>
+  mcpServerStatus(): Promise<{ running: boolean; port: number | null; token: string | null }>
 
   // ── Code sandbox (Phase 8) ──
   executeInTab(tabId: number, code: string): Promise<{ result?: unknown; error?: string; logs: string[] }>

@@ -1,6 +1,6 @@
 {
   "name": "dhurta-black",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Dhurta Black — developer and advanced privacy browser by Dhurta.inc.",
   "main": "dist-electron/main.js",
   "author": {
@@ -27,11 +27,13 @@
     "build": "vite build && npm run build:electron && electron-builder",
     "build:renderer": "vite build",
     "build:core": "npm run build -w @dhurta/core",
-    "build:electron": "npm run build:core && tsc -p tsconfig.electron.json && node electron/scripts/genInjection.cjs && node -e \"const fs=require('fs');fs.copyFileSync('electron/offline.html','dist-electron/offline.html');fs.copyFileSync('electron/popupPreload.js','dist-electron/popupPreload.js');fs.copyFileSync('electron/downloadPopup.html','dist-electron/downloadPopup.html');fs.copyFileSync('electron/warmthPopup.html','dist-electron/warmthPopup.html');fs.copyFileSync('electron/appsPopup.html','dist-electron/appsPopup.html');fs.copyFileSync('electron/sitePopup.html','dist-electron/sitePopup.html');fs.copyFileSync('electron/connectionTroublePopup.html','dist-electron/connectionTroublePopup.html');fs.copyFileSync('electron/torConnecting.html','dist-electron/torConnecting.html');fs.copyFileSync('electron/popoutPreload.js','dist-electron/popoutPreload.js');try{fs.copyFileSync('electron/browser-polyfill.min.js','dist-electron/browser-polyfill.min.js')}catch(_){}\"",
+    "build:electron": "npm run build:core && tsc -p tsconfig.electron.json && node electron/scripts/genInjection.cjs && node -e \"const fs=require('fs');fs.copyFileSync('electron/offline.html','dist-electron/offline.html');fs.copyFileSync('electron/torConnecting.html','dist-electron/torConnecting.html');fs.copyFileSync('electron/popupPreload.js','dist-electron/popupPreload.js');fs.copyFileSync('electron/downloadPopup.html','dist-electron/downloadPopup.html');fs.copyFileSync('electron/warmthPopup.html','dist-electron/warmthPopup.html');fs.copyFileSync('electron/appsPopup.html','dist-electron/appsPopup.html');fs.copyFileSync('electron/sitePopup.html','dist-electron/sitePopup.html');fs.copyFileSync('electron/connectionTroublePopup.html','dist-electron/connectionTroublePopup.html');fs.copyFileSync('electron/popoutPreload.js','dist-electron/popoutPreload.js');try{fs.copyFileSync('electron/browser-polyfill.min.js','dist-electron/browser-polyfill.min.js')}catch(_){}\"",
     "preview": "vite preview",
+    "test:privacy": "electron test/privacy.cjs",
     "postinstall": "node scripts/postinstall.cjs"
   },
   "dependencies": {
+    "@cliqz/adblocker": "^1.34.0",
     "@cliqz/adblocker-electron": "^1.27.0",
     "@fontsource-variable/inter": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
@@ -41,7 +43,8 @@
     "cross-fetch": "^4.0.0",
     "electron-updater": "^6.3.9",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "tldts-experimental": "^6.1.86"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.8",
@@ -128,7 +131,6 @@
       ],
       "icon": "build/icon.ico",
       "requestedExecutionLevel": "asInvoker",
-      "publisherName": "Dhurta.org",
       "signingHashAlgorithms": [
         "sha256"
       ],

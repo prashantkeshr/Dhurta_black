@@ -407,7 +407,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
       if (mode === 'normal') await api().netRelease().catch(() => {})
       if (mode === 'chakra') await enableChakra()               // vpnConnect re-seals then applies the proxy
       if (mode === 'ghost') {
-        await enableGhostMode()                                 // ghost tabs start on the fast proxy, then upgrade to Tor
+        await enableGhostMode()                                 // ghost tabs wait for Tor
         await api().netRelease().catch(() => {})                // normal-tab sessions return to their direct baseline
       }
       checkIp()
@@ -421,14 +421,14 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
       id: 'ghost',
       icon: '👻',
       title: 'Ghost Mode — Tor Routing',
-      desc: 'In-memory session, fingerprint spoofed, WebRTC blocked, traffic routed through Tor (a single-hop proxy covers the first few seconds while Tor starts).',
+      desc: 'In-memory session, fingerprint spoofed, WebRTC blocked, traffic routed through Tor.',
       active: ghostMode,
       enableLabel: ghostMode ? 'Disable' : 'Enable Ghost Mode',
       onEnable: toggleGhost,
       steps: [
         'Click the 👻 Ghost Mode icon near the bottom of the sidebar.',
-        'A Ghost tab opens right away on a single-hop proxy while Tor starts.',
-        'When the banner clears (about 15–25 s), the tab is on Tor.',
+        'A Ghost tab opens right away. Its pages wait while Tor starts (about 15–25 s).',
+        'When the banner clears, pages load through Tor.',
       ],
     },
     {

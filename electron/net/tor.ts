@@ -114,6 +114,11 @@ export function isTorReady(): boolean {
   return torReady
 }
 
+/** True while a Tor process exists, whether or not it has finished connecting. */
+export function isTorRunning(): boolean {
+  return torProcess !== null
+}
+
 /** Proxy rules string for Electron's session.setProxy(). Uses socks5, NOT
  *  socks5h: "socks5h" is a curl-specific scheme name for "resolve hostnames
  *  through the proxy" — Chromium's proxy-config parser doesn't recognize it as

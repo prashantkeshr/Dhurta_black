@@ -13,41 +13,20 @@
 import type { Session } from 'electron'
 import { PORTS, SETTINGS, NetContext } from './types'
 import { BROWSER_UA, GHOST_UA } from '../userAgent'
+import { installRequestPolicy } from './requestPolicy'
+import { isTorReady } from './tor'
 
-// Privacy-relevant request-header normalization shared by ghost tabs and
-// anti-fingerprint normal tabs. Applied on EVERY outbound request:
-//   DNT / Sec-GPC     — assert "do not track" / "global privacy control" so
-//                       compliant sites (and the law, in some regions) must honor it.
-//   Accept-Language   — pinned to en-US to MATCH the JS-side navigator.language
-//                       spoof. Without this the header still carries the real OS
-//                       locale, which is both a standalone leak AND a contradiction
-//                       with the spoofed navigator.language — the mismatch itself
-//                       fingerprints the session as "a spoofed browser".
-function normalizePrivacyHeaders(sess: Session): void {
-  sess.webRequest.onBeforeSendHeaders((details, callback) => {
-    details.requestHeaders['DNT'] = '1'
-    details.requestHeaders['Sec-GPC'] = '1'
-    details.requestHeaders['Accept-Language'] = 'en-US,en;q=0.9'
-    callback({ requestHeaders: details.requestHeaders })
-  })
-}
 
 // ── Ghost (Tor) session hardening ────────────────────────────────────────────
 // A ghost tab lives in its own in-memory partition and must exit exclusively via
 // Tor. Everything here is fail-closed: if any step can't be satisfied the tab
 // should get an error, never a direct-to-ISP connection.
 //
-// Split into two pieces so the orchestrator (net/index.ts) can compose a
-// "progressive" variant: apply the non-proxy hardening once, then choose which
-// proxy rule to install (an instant fast-proxy rail while Tor is still
-// bootstrapping, upgrading to the real Tor rule the moment it's ready) instead
-// of blocking tab creation on a ~20s Tor bootstrap. hardenGhostSession itself is
-// unchanged behaviorally — always-Tor, fail-closed — for any caller that wants
-// the simple, non-progressive version.
+// Until Tor is up the request policy refuses every request, so a Ghost tab never
+// uses any other route.
+export async function hardenGhostSession(ctx: NetContext, sess: Session): Promise<void> {
+  await applyTorProxyRule(sess)
 
-// Non-proxy ghost hardening: permissions, ad blocker, header normalization, UA.
-// Exported so the orchestrator can apply it once and layer proxy selection on top.
-export function applyGhostPermissionsAndHeaders(ctx: NetContext, sess: Session): void {
   // Deny the two permissions that defeat network-level anonymity outright:
   //   media       — camera/mic can expose the real user; also device enumeration.
   //   geolocation — reveals a precise real-world position regardless of proxying.
@@ -57,14 +36,12 @@ export function applyGhostPermissionsAndHeaders(ctx: NetContext, sess: Session):
     else cb(true)
   })
 
-  // Each ghost tab gets its own unique memory: partition, so the ad/tracker
-  // blocker (registered once for persist:default) must be enabled per-session
-  // here. Wrapped in try/catch: a blocker failure must not abort hardening and
-  // leave the tab in a half-configured state.
-  try { ctx.enableAdBlocker(sess) } catch (_) {}
-
-  // Pin privacy headers so they match the JS-side spoof (see helper comment).
-  normalizePrivacyHeaders(sess)
+  // Blocking, third-party cookies and privacy headers are always on in Ghost.
+  installRequestPolicy(sess, {
+    ghost: true,
+    flag: key => ctx.getSetting(key) === 'true',
+    torReady: isTorReady,
+  })
 
   // Strip "Electron/x.x" from the UA — sites that detect Electron render broken,
   // and a unique Electron UA is itself a fingerprint. Present as plain Chrome.
@@ -94,26 +71,14 @@ export async function applyTorProxyRule(sess: Session): Promise<void> {
   await sess.setProxy({ proxyRules: 'socks5://127.0.0.1:' + PORTS.torSocks, proxyBypassRules: '' })
 }
 
-export async function hardenGhostSession(ctx: NetContext, sess: Session): Promise<void> {
-  applyGhostPermissionsAndHeaders(ctx, sess)
-  await applyTorProxyRule(sess)
-}
-
 // ── Normal session hardening ─────────────────────────────────────────────────
 // A normal tab persists to disk and exits directly unless the user has turned on
 // IP rotation (a VPN/free-proxy). Hardening is opt-in via the security settings,
 // but proxy handling always runs so we never clobber an active VPN.
 export async function hardenNormalSession(ctx: NetContext, sess: Session): Promise<void> {
-  const antiFingerprint = ctx.getSetting(SETTINGS.antiFingerprint) === 'true'
   const ipRotation = ctx.getSetting(SETTINGS.ipRotation) === 'true'
 
-  if (antiFingerprint) {
-    // Location is refused for these sessions by the policy in permissions.ts.
-    // Same header normalization as ghost mode — without it the anti-fingerprint
-    // JS spoof of navigator.language is contradicted by the real-locale
-    // Accept-Language header, and that contradiction fingerprints the session.
-    normalizePrivacyHeaders(sess)
-  }
+  installRequestPolicy(sess, { ghost: false, flag: key => ctx.getSetting(key) === 'true' })
 
   // Proxy application always runs. If IP rotation is on and we have an active
   // proxy, route through it; otherwise go direct. We must NEVER blindly clobber

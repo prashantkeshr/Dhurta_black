@@ -1042,6 +1042,7 @@ ${bookmark.url}`}
             <SmartFavicon
               url={bookmark.url}
               name={label}
+              icon={bookmark.favicon}
               size={30}
               className="h-[30px] w-[30px] shrink-0 rounded-md object-contain"
               letterClassName="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg bg-obsidian font-display text-[16px] font-semibold text-accent"
@@ -1058,6 +1059,7 @@ ${bookmark.url}`}
           <SmartFavicon
             url={bookmark.url}
             name={label}
+            icon={bookmark.favicon}
             size={24}
             className="h-6 w-6 shrink-0 object-contain"
             letterClassName="flex h-6 w-6 shrink-0 items-center justify-center font-mono text-[18px] font-medium text-secondary"

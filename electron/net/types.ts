@@ -102,8 +102,6 @@ export interface NetContext {
   setSetting(key: string, value: string): void
   /** Fire an event to the renderer — MUST be crash-safe (isDestroyed guarded). */
   sendToRenderer(channel: string, ...args: unknown[]): void
-  /** Enable the ad/tracker blocker on a session (ghost tabs need it per-session). */
-  enableAdBlocker(sess: Session): void
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

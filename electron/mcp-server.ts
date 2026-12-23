@@ -1,85 +1,80 @@
 import http from 'http'
-import { getMainWindow } from './main'
+import crypto from 'crypto'
+
+// Small local control server for tools on this PC. Every call needs the token
+// shown in Settings → Developer, which changes each time the server starts.
+
+export interface McpHost {
+  state(): { url: string; title: string; tabCount: number }
+  open(url: string): void
+}
+export interface McpStatus { running: boolean; port: number | null; token: string | null }
 
 let server: http.Server | null = null
-let currentPort: number | null = null
-
-function getBrowserState() {
-  const win = getMainWindow()
-  if (!win) return { url: '', title: '', tabCount: 0 }
-  return { url: win.webContents.getURL(), title: win.getTitle(), tabCount: 1 }
-}
+let port: number | null = null
+let token: string | null = null
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown) {
-  const json = JSON.stringify(body)
   res.writeHead(status, { 'Content-Type': 'application/json' })
-  res.end(json)
+  res.end(JSON.stringify(body))
 }
 
-export function startMcpServer(): Promise<{ port: number }> {
+function authorized(header: string | undefined): boolean {
+  const want = Buffer.from(`Bearer ${token}`), got = Buffer.from(header ?? '')
+  return want.length === got.length && crypto.timingSafeEqual(want, got)
+}
+
+export function startMcpServer(host: McpHost): Promise<McpStatus> {
   return new Promise((resolve, reject) => {
-    if (server) { resolve({ port: currentPort! }); return }
+    if (server) { resolve(getMcpStatus()); return }
 
     const s = http.createServer((req, res) => {
-      // For local tools only. Browsers always send Origin on cross-site calls, and
-      // a rebound DNS name shows up in Host, so web pages are turned away here.
+      // Browsers always send Origin on cross-site calls, and a rebound DNS name
+      // shows up in Host, so web pages are turned away here.
       if (req.headers.origin || !/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) {
-        res.writeHead(403); res.end(); return
+        req.resume(); res.writeHead(403); res.end(); return
       }
+      if (!authorized(req.headers.authorization)) { req.resume(); sendJson(res, 401, { error: 'Missing or wrong token' }); return }
 
-      const url = new URL(req.url ?? '/', `http://localhost`)
+      const { pathname } = new URL(req.url ?? '/', 'http://localhost')
+      if (req.method === 'GET' && pathname === '/state') { req.resume(); sendJson(res, 200, host.state()); return }
 
-      if (req.method === 'GET' && url.pathname === '/state') {
-        sendJson(res, 200, getBrowserState()); return
-      }
-
-      if (req.method === 'POST' && url.pathname === '/navigate') {
+      if (req.method === 'POST' && pathname === '/navigate') {
         let body = ''
-        req.on('data', c => { body += c })
+        req.on('data', c => { body += c; if (body.length > 16_384) req.destroy() })
         req.on('end', () => {
-          try {
-            const { url: navUrl } = JSON.parse(body)
-            const win = getMainWindow()
-            if (win && navUrl) win.webContents.send('mcp:navigate', navUrl)
-            sendJson(res, 200, { ok: true })
-          } catch (e) { sendJson(res, 400, { error: String(e) }) }
-        }); return
+          let url: unknown
+          try { url = JSON.parse(body).url } catch { /* reported below */ }
+          if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) { sendJson(res, 400, { error: 'Send {"url":"https://…"}' }); return }
+          host.open(url)
+          sendJson(res, 200, { ok: true })
+        })
+        return
       }
-
-      if (req.method === 'POST' && url.pathname === '/eval') {
-        let body = ''
-        req.on('data', c => { body += c })
-        req.on('end', () => {
-          try {
-            const { code } = JSON.parse(body)
-            const win = getMainWindow()
-            if (win && code) win.webContents.send('mcp:eval', code)
-            sendJson(res, 200, { ok: true, note: 'eval queued' })
-          } catch (e) { sendJson(res, 400, { error: String(e) }) }
-        }); return
-      }
-
+      req.resume()
       sendJson(res, 404, { error: 'Not found' })
     })
 
-    s.listen(0, '127.0.0.1', () => {
-      const addr = s.address() as { port: number }
-      currentPort = addr.port
-      server = s
-      console.log('[MCP] HTTP server listening on port', currentPort)
-      resolve({ port: currentPort })
-    })
     s.on('error', reject)
+    s.listen(0, '127.0.0.1', () => {
+      server = s
+      port = (s.address() as { port: number }).port
+      token = crypto.randomBytes(24).toString('hex')
+      resolve(getMcpStatus())
+    })
   })
 }
 
 export function stopMcpServer(): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     if (!server) { resolve(); return }
-    server.close(() => { server = null; currentPort = null; console.log('[MCP] Server stopped'); resolve() })
+    const s = server
+    server = null; port = null; token = null
+    s.close(() => resolve())
+    s.closeAllConnections()
   })
 }
 
-export function getMcpStatus() {
-  return { running: !!server, port: currentPort }
+export function getMcpStatus(): McpStatus {
+  return { running: !!server, port, token }
 }

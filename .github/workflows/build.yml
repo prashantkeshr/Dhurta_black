@@ -530,6 +530,27 @@ jobs:
             logcat.txt
           if-no-files-found: warn
 
+  # ── Privacy switches: run the real app and check each one does its job ──
+  # Main pushes and manual runs only, so it can't hold up a tagged release.
+  privacy-test:
+    needs: core
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --legacy-peer-deps
+      - run: npx electron-builder install-app-deps
+      - run: npm run build:renderer
+      - run: npm run build:electron
+      - run: npm run test:privacy
+
   # ── iOS: WebKit host via xcodebuild (requires macOS runner + provisioning) ──
   # Expansion scope, OPT-IN. Deferred: packages/ios currently has loose Swift
   # files but no Xcode project, so this job cannot build yet. Gated behind the

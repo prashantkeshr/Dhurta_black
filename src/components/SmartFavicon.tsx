@@ -3,6 +3,8 @@ import React, { useState, useMemo, useEffect } from 'react'
 interface Props {
   url: string
   name: string
+  /** The icon the site gave when it was visited, if known. */
+  icon?: string
   size?: number
   className?: string
   letterClassName?: string
@@ -16,7 +18,7 @@ const TOOL_ICONS: Record<string, string> = {
   bridge: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="10" width="10" height="12" rx="1" fill="none" stroke="#BEDE91" stroke-width="2"/><rect x="18" y="10" width="10" height="12" rx="1" fill="none" stroke="#BEDE91" stroke-width="2"/><path d="M14 16h4" stroke="#BEDE91" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 2"/></svg>`,
 }
 
-export default function SmartFavicon({ url, name, size = 20, className = '', letterClassName = '' }: Props) {
+export default function SmartFavicon({ url, name, icon, size = 20, className = '', letterClassName = '' }: Props) {
   const [srcIdx, setSrcIdx] = useState(0)
   useEffect(() => { setSrcIdx(0) }, [url])
 
@@ -34,17 +36,15 @@ export default function SmartFavicon({ url, name, size = 20, className = '', let
     catch { return '' }
   }, [url])
 
-  // Large tiles try the site's own high-res touch icon first. Google's s2 service
-  // answers unknown sites with a 16px globe, which we treat as a miss.
+  // Icons come from the site itself, never from a lookup service that would
+  // learn which sites you use. Large tiles try the high-res touch icon first.
   const sources = useMemo(() => {
     if (!domain) return []
-    const list = [
-      `https://www.google.com/s2/favicons?domain=${domain}&sz=64`,
-      `https://${domain}/favicon.ico`,
-    ]
+    const list = [`https://${domain}/favicon.ico`]
+    if (icon && /^(https:|data:image\/)/.test(icon)) list.unshift(icon)
     if (size >= 28) list.unshift(`https://${domain}/apple-touch-icon.png`)
     return list
-  }, [domain, size])
+  }, [domain, size, icon])
 
   const letter = (name || domain || '?')[0]?.toUpperCase() ?? '?'
 
@@ -78,8 +78,7 @@ export default function SmartFavicon({ url, name, size = 20, className = '', let
       onError={() => setSrcIdx(i => i + 1)}
       onLoad={e => {
         const img = e.currentTarget
-        const isS2 = sources[srcIdx].includes('/s2/favicons')
-        if (img.naturalWidth < 8 || (isS2 && img.naturalWidth <= 16 && srcIdx < sources.length - 1)) setSrcIdx(i => i + 1)
+        if (img.naturalWidth < 8) setSrcIdx(i => i + 1)
       }}
     />
   )

@@ -12,7 +12,7 @@ import {
 import path from 'path'
 import fs from 'fs'
 import { initDatabase } from './db'
-import { setupAdBlocker } from './adBlocker'
+import { loadAdBlocker } from './adBlocker'
 import { registerIpcHandlers, saveSession, loadInstalledExtensions, setupWindowListeners } from './ipc'
 import { shutdownAllTools } from './tools'
 import { setupAutoUpdater } from './updater'
@@ -200,11 +200,7 @@ app.whenReady().then(async () => {
     console.error('[Dhurta] DB init failed:', e)
   }
 
-  try {
-    await setupAdBlocker(session.defaultSession)
-  } catch (e) {
-    console.error('[Dhurta] AdBlocker failed:', e)
-  }
+  loadAdBlocker().catch(e => console.error('[Dhurta] AdBlocker failed:', e))
 
   // Site permissions are decided in electron/permissions.ts. Until a tab installs
   // that policy on its session, refuse everything.
