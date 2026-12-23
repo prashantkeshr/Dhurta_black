@@ -132,7 +132,7 @@ export interface LockStatus {
 }
 
 export interface TransparencyData {
-  history:     { count: number; oldestDate: string | null; newestDate: string | null }
+  history:     { sealed: boolean; count: number; oldestDate: string | null; newestDate: string | null }
   bookmarks:   { count: number }
   extensions:  { count: number; names: string[] }
   settings:    Record<string, string>
@@ -245,6 +245,10 @@ export interface DhurtaAPI {
     city?: string; region?: string; lat?: number; lon?: number; org?: string; error?: string
   }>
   getBlockedCount(): Promise<number>
+  adBlockStatus(): Promise<AdBlockStatus>
+  setAdBlock(on: boolean): Promise<void>
+  /** Also reloads the page in front if it belongs to that site. */
+  setAdBlockForSite(site: string, on: boolean): Promise<void>
   getBlockedLog(): Promise<{ url: string; type: string; timestamp: number }[]>
   siteGetInfo(tabId: number): Promise<{ url: string; domain: string; isHttps: boolean; origin: string; cookieCount: number } | null>
   getCookieDomains(): Promise<{ domain: string; cookies: number }[]>
@@ -397,10 +401,15 @@ export interface DhurtaAPI {
   deleteSnippet(id: number): Promise<boolean>
 
   // ── Profiles (Phase 10) ──
-  getProfiles(): Promise<{ id: string; name: string; createdAt: number }[]>
-  createProfile(name: string): Promise<{ id: string; name: string; createdAt: number }>
-  switchProfile(id: string): Promise<void>
-  deleteProfile(id: string): Promise<boolean>
+  /** True in every profile but the first. */
+  isExtraProfile: boolean
+  getProfiles(): Promise<BrowserProfile[]>
+  createProfile(name: string): Promise<BrowserProfile>
+  renameProfile(id: string, name: string): Promise<boolean>
+  /** Opens the profile in its own window, or brings that window forward. */
+  openProfile(id: string): Promise<boolean>
+  showProfileMenu(x: number, y: number): Promise<void>
+  deleteProfile(id: string): Promise<{ ok: boolean; error?: string }>
   burnSession(): Promise<void>
 
   // ── New Tab backgrounds (senses.dhurta.org) ──
@@ -428,3 +437,8 @@ declare global {
     dhurta: DhurtaAPI
   }
 }
+
+export interface BrowserProfile { id: string; name: string; createdAt: number; color: string; running: boolean; current: boolean }
+
+/** For the tab in front. `site` is '' when it isn't a web page. */
+export interface AdBlockStatus { on: boolean; ghost: boolean; site: string; siteOff: boolean; neverHere: boolean; blocked: number; sites: string[] }

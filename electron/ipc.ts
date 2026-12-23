@@ -25,6 +25,9 @@ import {
   type NetHostDeps,
 } from './net'
 import { getBlockedCount, getBlockedLog } from './adBlocker'
+import { adsOffSites, answerAdCard, blockedOnPage, closeAdCard, isAdsOff, setAdsOff, watchAdTrouble } from './adGuide'
+import { applyDnsProvider } from './net/dns'
+import { NO_AD_BLOCKING, siteOf } from './net/requestPolicy'
 import { isLockEnabled, verifyPin, verifyRecovery, setupPin, changePin, clearPin } from './appLock'
 import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
@@ -43,7 +46,9 @@ import { unpark, armPlayer, playerWindowFor, takeArmedPlayer, attachPlayerWindow
 import { startMcpServer, stopMcpServer, getMcpStatus } from './mcp-server'
 import { httpsUpgrade } from './net/requestPolicy'
 import { forceUtc } from './net/ghostTimezone'
-import { getProfiles, createProfile, deleteProfile, switchProfile } from './profiles'
+import { getProfiles, createProfile, deleteProfile, renameProfile, openProfile, dot } from './profiles'
+import { addHistory, getHistory, deleteHistory, deleteHistoryOf, forgetHistoryCache } from './history'
+import { decrypt, encrypt, isEncrypted, isSealedByOs } from './vault'
 
 // ── App Lock — session state ──────────────────────────────────────────────────
 let _sessionUnlocked = false
@@ -1069,6 +1074,33 @@ async function createBrowserView(ghost: boolean, containerId: number | null = nu
 // Guards win.webContents.send() against "Object has been destroyed" crashes.
 // The main window captured at attachViewEvents() time can be destroyed later
 // (e.g. app closing while a tab is still loading), so always check first.
+/** Tell the window's own switches that ad blocking was changed elsewhere. */
+function adsChanged(): void {
+  const win = getMainWindow()
+  if (win) safeSend(win, 'ads:changed')
+}
+function setAdBlock(on: boolean): void {
+  getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('security_adBlocker', String(on))
+  adsChanged()
+}
+/** Switch blocking for one site and reload the tab in front if it shows it. */
+function setAdBlockForSite(site: string, on: boolean): void {
+  const tab = tabs.get(activeTabId)
+  setAdsOff(site, !on, !!tab?.ghost)
+  closeAdCard()
+  adsChanged()
+  if (tab && siteOf(tab.url) === site) setTimeout(() => { if (!tab.view.webContents.isDestroyed()) tab.view.webContents.reload() }, 50)
+}
+function adBlockStatus() {
+  const tab = tabs.get(activeTabId)
+  const site = tab ? siteOf(tab.url) : ''
+  const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get('security_adBlocker') as { value: string } | undefined
+  return {
+    on: row?.value === 'true', ghost: !!tab?.ghost, site, siteOff: isAdsOff(site, !!tab?.ghost),
+    neverHere: NO_AD_BLOCKING.test(site), blocked: tab && site ? blockedOnPage(tab.view.webContents) : 0, sites: adsOffSites(),
+  }
+}
+
 function safeSend(win: BrowserWindow, channel: string, ...args: unknown[]): void {
   if (!win.isDestroyed()) win.webContents.send(channel, ...args)
 }
@@ -1188,13 +1220,18 @@ function attachViewEvents(tab: Tab) {
     })
 
     if (!tab.ghost && tab.url && !tab.url.startsWith('dhurta://')) {
-      getDb()
-        .prepare('INSERT INTO history (url, title, favicon) VALUES (?, ?, ?)')
-        .run(tab.url, tab.title, tab.favicon)
+      addHistory(tab.url, tab.title, tab.favicon)
     }
   })
 
   attachStoreButtons(wc)
+  watchAdTrouble(wc, {
+    ghost: tab.ghost,
+    isActive: () => activeTabId === tab.id && tabs.has(tab.id),
+    show: card => showConnTroublePopup({ ...card }),
+    hide: () => { if (_connTroublePopupData?.kind === 'ads') hideConnTroublePopup() },
+    changed: adsChanged,
+  })
 
 
 
@@ -1649,6 +1686,7 @@ function showTab(id: number) {
   const tab = tabs.get(id)
   if (!tab) return
 
+  if (activeTabId !== id) closeAdCard()
   activeTabId = id
 
   if (!isNewTabUrl(tab.url)) attachTabView(win, tab)
@@ -2112,7 +2150,7 @@ export function saveSession() {
       .map((t) => ({ url: t.url, title: t.title, containerId: t.containerId }))
     getDb()
       .prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
-      .run('sessionTabs', JSON.stringify(tabsToSave))
+      .run('sessionTabs', encrypt(JSON.stringify(tabsToSave)))
   } catch (e) {
     console.error('[Dhurta] Failed to save session:', e)
   }
@@ -2235,7 +2273,7 @@ export function registerIpcHandlers() {
     }
     const isDhurtaPage = !url || url.startsWith('dhurta://') || url === 'about:blank'
     _sitePopupWin = _createPopup(
-      win, path.join(__dirname, 'sitePopup.html'), 288, isDhurtaPage ? 130 : 440, pos.x, pos.y,
+      win, path.join(__dirname, 'sitePopup.html'), 288, isDhurtaPage ? 130 : 540, pos.x, pos.y,
       { tabId: String(tabId), url: url || '' }
     )
     _sitePopupWin.on('closed', () => { _sitePopupWin = null })
@@ -2813,24 +2851,13 @@ export function registerIpcHandlers() {
 
   // History
   ipcMain.handle('history:add', (_e, entry: { url: string; title: string; favicon?: string }) => {
-    getDb()
-      .prepare('INSERT INTO history (url, title, favicon) VALUES (?, ?, ?)')
-      .run(entry.url, entry.title, entry.favicon ?? '')
+    addHistory(entry.url, entry.title, entry.favicon ?? '')
   })
 
-  ipcMain.handle('history:get', (_e, query?: string, limit = 200) => {
-    if (query) {
-      return getDb()
-        .prepare('SELECT * FROM history WHERE url LIKE ? OR title LIKE ? ORDER BY visited_at DESC LIMIT ?')
-        .all(`%${query}%`, `%${query}%`, limit)
-    }
-    return getDb()
-      .prepare('SELECT * FROM history ORDER BY visited_at DESC LIMIT ?')
-      .all(limit)
-  })
+  ipcMain.handle('history:get', (_e, query?: string, limit = 200) => getHistory(query, limit))
 
   ipcMain.handle('history:delete', (_e, id: number) => {
-    getDb().prepare('DELETE FROM history WHERE id = ?').run(id)
+    deleteHistory(id)
   })
 
   ipcMain.handle('history:setIncinerate', (_e, days: number) => {
@@ -2838,6 +2865,7 @@ export function registerIpcHandlers() {
       .prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
       .run('incinerateDays', String(days))
     runIncinerate()
+    forgetHistoryCache()
   })
 
   // Bookmarks
@@ -2887,13 +2915,14 @@ export function registerIpcHandlers() {
     const row = getDb()
       .prepare('SELECT value FROM settings WHERE key = ?')
       .get(key) as { value: string } | undefined
-    return row?.value
+    return decrypt(row?.value) ?? undefined // the saved tabs are encrypted
   })
   ipcMain.handle('settings:set', (_e, key: string, value: string) => {
     getDb()
       .prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
       .run(key, value)
     // Keep gesture caches in sync so input-event handlers don't need to hit the DB
+    if (key === 'doh_url') applyDnsProvider(String(value))
     if (key === 'gesturePinchZoom') gesturePinchZoom = value !== 'false'
     if (key === 'gestureSwipe')     gestureSwipe     = value !== 'false'
   })
@@ -2931,7 +2960,7 @@ export function registerIpcHandlers() {
   ipcMain.handle('sidebar:menu', (_e, opts: unknown) => new Promise(resolve => {
     const win = getMainWindow()
     if (!win || !opts || typeof opts !== 'object') return resolve(null)
-    const o = opts as { target?: { id?: unknown; label?: unknown; locked?: unknown }; groups?: unknown }
+    const o = opts as { target?: { id?: unknown; label?: unknown; locked?: unknown }; link?: { label?: unknown; first?: unknown; last?: unknown }; page?: unknown; groups?: unknown }
     const str = (v: unknown, n = 60) => typeof v === 'string' ? v.slice(0, n) : ''
     let done = false
     const finish = (v: unknown) => { if (!done) { done = true; resolve(v) } }
@@ -2940,10 +2969,22 @@ export function registerIpcHandlers() {
     if (t && str(t.id) && !t.locked) {
       tpl.push({ label: `Hide “${str(t.label)}”`, click: () => finish({ action: 'hide', id: str(t.id) }) }, { type: 'separator' })
     }
+    const link = o.link
+    if (link && str(link.label)) {
+      tpl.push(
+        { label: `Remove “${str(link.label)}”`, click: () => finish({ action: 'linkRemove' }) },
+        { label: 'Move Up', enabled: !link.first, click: () => finish({ action: 'linkUp' }) },
+        { label: 'Move Down', enabled: !link.last, click: () => finish({ action: 'linkDown' }) },
+        { type: 'separator' })
+    }
+    if (str(o.page)) tpl.push({ label: `Add This Page (${str(o.page)})`, click: () => {
+      const tab = tabs.get(activeTabId)
+      finish({ action: 'addPage', title: tab?.view.webContents.getTitle(), icon: tab?.favicon })
+    } })
+    tpl.push({ label: 'Add a Site…', click: () => finish({ action: 'addSite' }) })
     const groups = Array.isArray(o.groups) ? o.groups.slice(0, 8) : []
-    groups.forEach((g: any, gi: number) => {
-      if (gi > 0) tpl.push({ type: 'separator' })
-      tpl.push({ label: str(g?.label), enabled: false })
+    groups.forEach((g: any) => {
+      tpl.push({ type: 'separator' }, { label: str(g?.label), enabled: false })
       const items = Array.isArray(g?.items) ? g.items.slice(0, 40) : []
       for (const it of items) {
         const id = str(it?.id)
@@ -2951,7 +2992,7 @@ export function registerIpcHandlers() {
         tpl.push({ label: str(it.label), type: 'checkbox', checked: !!it.checked, enabled: !it.locked, click: () => finish({ action: 'toggle', id }) })
       }
     })
-    tpl.push({ type: 'separator' },
+    if (groups.length) tpl.push({ type: 'separator' },
       { label: 'Reset sidebar', click: () => finish({ action: 'reset' }) },
       { label: 'Sidebar settings…', click: () => finish({ action: 'settings' }) })
     Menu.buildFromTemplate(tpl).popup({ window: win, callback: () => setTimeout(() => finish(null), 50) })
@@ -2991,7 +3032,7 @@ export function registerIpcHandlers() {
     showConnTroublePopup(data)
   })
   ipcMain.handle('connTrouble:hide', () => {
-    hideConnTroublePopup()
+    if (_connTroublePopupData?.kind !== 'ads') hideConnTroublePopup() // not the ad blocker's card
   })
   // The popup's own HTML calls this once on load to pick up whatever data was
   // already current at creation time (avoids a blank flash before the first
@@ -3001,6 +3042,7 @@ export function registerIpcHandlers() {
   // owns the actual retry/dismiss logic (torNewnym/vpnRotate/loadURL calls) —
   // the popup itself is presentation-only, no duplicated logic.
   ipcMain.handle('connTrouble:action', (_e, action: string) => {
+    if (_connTroublePopupData?.kind === 'ads') { answerAdCard(action); return }
     const win = getMainWindow()
     win?.webContents.send('connTrouble:action', action)
   })
@@ -3593,7 +3635,7 @@ export function registerIpcHandlers() {
     const exts       = extSession().extensions.getAllExtensions()
     const settingRows = db.prepare('SELECT key, value FROM settings').all() as any[]
     const settingsMap: Record<string, string> = {}
-    settingRows.forEach((r: any) => { settingsMap[r.key] = r.value })
+    settingRows.forEach((r: any) => { settingsMap[r.key] = isEncrypted(r.value) ? '(encrypted)' : r.value })
     const dbPath = path.join(app.getPath('userData'), 'dhurta.db')
     let dbSizeKb = 0
     try { dbSizeKb = Math.round(fs.statSync(dbPath).size / 1024) } catch (_) {}
@@ -3602,7 +3644,7 @@ export function registerIpcHandlers() {
     try { crashLogs = (JSON.parse(fs.readFileSync(crashPath, 'utf8')) as any[]).length } catch (_) {}
     const fmt = (ts: number | null) => ts ? new Date(ts * 1000).toLocaleDateString() : null
     return {
-      history:    { count: histCount, oldestDate: fmt(histRange?.oldest), newestDate: fmt(histRange?.newest) },
+      history:    { count: histCount, sealed: isSealedByOs(), oldestDate: fmt(histRange?.oldest), newestDate: fmt(histRange?.newest) },
       bookmarks:  { count: bmCount },
       extensions: { count: exts.length, names: exts.map((e: any) => e.name) },
       settings:   settingsMap,
@@ -3613,9 +3655,9 @@ export function registerIpcHandlers() {
 
   ipcMain.handle('transparency:export', () => {
     const db = getDb()
-    const history   = db.prepare('SELECT url, title, visited_at FROM history ORDER BY visited_at DESC').all()
+    const history   = getHistory(undefined, Infinity).map(({ url, title, visited_at }) => ({ url, title, visited_at }))
     const bookmarks = db.prepare('SELECT url, title, created_at FROM bookmarks ORDER BY created_at DESC').all()
-    const settings  = db.prepare('SELECT key, value FROM settings').all()
+    const settings  = db.prepare("SELECT key, value FROM settings WHERE value NOT LIKE 'enc1:%'").all()
     const exts      = extSession().extensions.getAllExtensions().map((e: any) => ({ id: e.id, name: e.name, version: e.version }))
     return JSON.stringify({ history, bookmarks, settings, extensions: exts, exportedAt: new Date().toISOString() }, null, 2)
   })
@@ -3719,6 +3761,13 @@ export function registerIpcHandlers() {
         { label: 'Transparency Log',   click: () => send('panel', { panel: 'transparency' }) },
         { label: 'Privacy Report',     click: () => send('navigate', { url: 'dhurta://privacy' }) },
       ]},
+      { label: 'Ad Blocker', submenu: (() => {
+        const ads = adBlockStatus()
+        return [
+          { label: 'Block Ads', type: 'checkbox' as const, checked: ads.on, click: () => setAdBlock(!ads.on) },
+          ...(ads.site && !ads.neverHere ? [{ label: `Block Ads on ${ads.site}`, type: 'checkbox' as const, checked: !ads.siteOff && (ads.on || ads.ghost), enabled: ads.on || ads.ghost, click: () => setAdBlockForSite(ads.site, ads.siteOff) }] : []),
+        ]
+      })() },
       { label: 'Command Palette…', accelerator: 'CmdOrCtrl+K', registerAccelerator: false, click: () => send('commandPalette') },
       { type: 'separator' },
       // ── Page tools ────────────────────────────────────────────────────────
@@ -4003,6 +4052,9 @@ export function registerIpcHandlers() {
 
   // Ad/tracker blocking counter — concrete "here's what was stopped" stat.
   ipcMain.handle('omni:getBlockedCount', () => getBlockedCount())
+  ipcMain.handle('ads:status', () => adBlockStatus())
+  ipcMain.handle('ads:set', (_e, on: boolean) => setAdBlock(!!on))
+  ipcMain.handle('ads:setSite', (_e, site: string, on: boolean) => setAdBlockForSite(String(site), !!on))
   ipcMain.handle('omni:getBlockedLog', () => getBlockedLog())
 
   // Live fingerprint scan of the active tab — reads the ACTUAL values a real
@@ -4190,8 +4242,7 @@ export function registerIpcHandlers() {
   // Clear site from history by domain
   ipcMain.handle('site:clearHistory', async (_e, domain: string) => {
     if (!domain) return
-    const db = getDb()
-    db.prepare("DELETE FROM history WHERE url LIKE ?").run(`%${domain}%`)
+    deleteHistoryOf(domain)
   })
 
   // Data Hub — cookie counts per site in the normal (persistent) session
@@ -4469,7 +4520,23 @@ export function setupWindowListeners() {
   // ── Dhurta Black: Profiles ────────────────────────────────────────────────
   ipcMain.handle('profiles:get',    () => getProfiles())
   ipcMain.handle('profiles:create', (_e, name: string) => createProfile(name))
+  ipcMain.handle('profiles:rename', (_e, id: string, name: string) => renameProfile(id, name))
   ipcMain.handle('profiles:delete', (_e, id: string) => deleteProfile(id))
-  ipcMain.handle('profiles:switch', (_e, id: string) => switchProfile(id))
+  ipcMain.handle('profiles:open',   (_e, id: string) => openProfile(id))
+  // The avatar in the title bar. A native menu, so it shows above web pages.
+  ipcMain.handle('profiles:menu', (_e, x: number, y: number) => {
+    const win = getMainWindow()
+    if (!win) return
+    const panel = (create: boolean) => () => safeSend(win, 'menu:action', { action: 'panel', panel: 'profiles', create })
+    Menu.buildFromTemplate([
+      ...getProfiles().map(p => ({
+        label: p.name.replace(/&/g, '&&') + (p.current ? '  (this window)' : p.running ? '  (open)' : ''),
+        icon: dot(p.color, 16), enabled: !p.current, click: () => { openProfile(p.id) },
+      })),
+      { type: 'separator' },
+      { label: 'Add Profile…', click: panel(true) },
+      { label: 'Manage Profiles…', click: panel(false) },
+    ]).popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) })
+  })
   ipcMain.handle('profiles:burn',   () => clearBrowsingData('everything', true))
 }

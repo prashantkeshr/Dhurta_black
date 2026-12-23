@@ -127,22 +127,24 @@ export function ItemRow({ title, meta, leading, trailing, onClick, active, inden
 }
 
 /** 24px icon button shown on hover in rows / headers. */
-export function IconBtn({ label, onClick, children, tone = 'default', className = '', active }: {
+export function IconBtn({ label, onClick, children, tone = 'default', className = '', active, disabled }: {
   label: string
   onClick: () => void
   children: React.ReactNode
   tone?: 'default' | 'danger'
   className?: string
   active?: boolean
+  disabled?: boolean
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       title={label}
       aria-label={label}
       onClick={e => { e.stopPropagation(); onClick() }}
       className={[
-        'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[13px] leading-none transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+        'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[13px] leading-none disabled:pointer-events-none disabled:opacity-30 transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
         active ? 'bg-secondary-tint text-secondary' : 'text-muted hover:bg-hover',
         tone === 'danger' ? 'hover:text-danger' : 'hover:text-text',
         className,
@@ -264,13 +266,14 @@ export function EmptyState({ title, hint, action }: { title: string; hint?: stri
   )
 }
 
-export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+export const TextInput = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function TextInput(props, ref) {
   const { className = '', ...rest } = props
   return (
     <input
+      ref={ref}
       spellCheck={false}
       {...rest}
       className={`h-8 min-w-0 rounded-lg border-[0.5px] border-border bg-obsidian px-2.5 text-[12px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent ${className}`}
     />
   )
-}
+})

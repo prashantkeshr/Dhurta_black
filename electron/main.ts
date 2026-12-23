@@ -7,14 +7,25 @@ import {
 } from 'electron'
 import path from 'path'
 import fs from 'fs'
-import { initDatabase } from './db'
+import { initDatabase, getSettingSync } from './db'
 import { loadAdBlocker } from './adBlocker'
 import { registerIpcHandlers, saveSession, loadInstalledExtensions, setupWindowListeners } from './ipc'
 import { shutdownAllTools } from './tools'
 import { setupAutoUpdater } from './updater'
 import { BROWSER_UA } from './userAgent'
+import { applyDnsProvider } from './net/dns'
+import { currentProfileId, DEFAULT_PROFILE, initProfile, markWindow } from './profiles'
 
+let mainWindow: BrowserWindow | null = null
 const isDev = !app.isPackaged
+
+// First, because everything below reads the profile's data folder.
+const profileReady = initProfile(() => {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+})
 
 // Enable Chromium's native two-finger horizontal-swipe navigation (overscroll → back/forward).
 // NOTE: StoragePartitioning (FPI) was removed — it breaks YouTube/Google service workers,
@@ -53,17 +64,6 @@ app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_pro
 // Disable WebRTC multiple routes to prevent enumeration of network interfaces
 app.commandLine.appendSwitch('enforce-webrtc-ip-permission-check', 'true')
 
-// DNS-over-HTTPS — apply stored provider before app.ready so Chromium picks it up
-// The renderer saves doh_url to the settings table; we read it synchronously here.
-try {
-  const { getSettingSync } = require('./db') as typeof import('./db')
-  const dohUrl = typeof getSettingSync === 'function' ? getSettingSync('doh_url') : ''
-  if (dohUrl && typeof dohUrl === 'string' && dohUrl.startsWith('https://')) {
-    app.commandLine.appendSwitch('enable-features', 'DnsOverHttps')
-    app.commandLine.appendSwitch('dns-over-https-servers', dohUrl)
-  }
-} catch (_) {}
-
 // Catch any main-process crash and log it before the process dies
 function appendCrashLog(type: string, detail: string) {
   try {
@@ -92,17 +92,19 @@ const BLOCKED_HOSTS = [
   'safebrowsing.googleapis.com',
 ]
 
-let mainWindow: BrowserWindow | null = null
 
 export function getMainWindow() {
   return mainWindow
 }
 
 function createWindow() {
+  // The .ico holds a sharp picture for each taskbar size; Windows shrinks a single
+  // big .png badly.
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
   // Resolve the logo path — works both in dev (project root) and packaged (resources/)
   const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'build', 'icon.png')
-    : path.join(__dirname, '..', 'build', 'icon.png')
+    ? path.join(process.resourcesPath, 'build', iconFile)
+    : path.join(__dirname, '..', 'build', iconFile)
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -122,10 +124,12 @@ function createWindow() {
       webviewTag: false,
       sandbox: false,
       navigateOnDragDrop: false,
+      additionalArguments: currentProfileId() === DEFAULT_PROFILE ? [] : ['--dhurta-extra-profile'],
     },
   })
 
   Menu.setApplicationMenu(null)
+  markWindow(mainWindow)
 
   // Force window to front — stays on top briefly then releases
   mainWindow.setAlwaysOnTop(true)
@@ -164,6 +168,7 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  if (!profileReady) return
   nativeTheme.themeSource = 'system'
 
   // Security: disable eval in renderer via Content Security Policy
@@ -192,6 +197,8 @@ app.whenReady().then(async () => {
 
   try {
     await initDatabase()
+    const dns = getSettingSync('doh_url')
+    if (dns) applyDnsProvider(dns)
   } catch (e) {
     console.error('[Dhurta] DB init failed:', e)
   }

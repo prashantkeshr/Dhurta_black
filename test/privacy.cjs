@@ -32,7 +32,13 @@ const server = http.createServer((req, res) => {
   res.setHeader('cache-control', 'no-store')
   res.setHeader('set-cookie', `id=${host}; Max-Age=9999; Path=/${host.endsWith('.localhost') ? '; Secure; SameSite=None' : ''}`)
   res.setHeader('content-type', 'text/html')
-  res.end('<!doctype html><title>page</title>ok')
+  // Pages that break when ads are blocked, one per host.
+  const ad = '<script>fetch("http://ads.example:' + req.socket.localPort + '/x").then(() => document.body.innerHTML = "All good now", () => {})</script>'
+  res.end('<!doctype html><title>page</title>' + ({
+    'nag.example': '<p>' + 'words '.repeat(500) + '</p><div role=dialog style="position:fixed;inset:30%">Please disable your AdBlocker to continue</div>' + ad,
+    'empty.example': ad,
+    'fine.example': '<p>An article about how to turn off an ad blocker. ' + 'words '.repeat(500) + '</p>' + ad,
+  }[host] || 'ok'))
 })
 
 require(path.join(root, 'dist-electron/main.js'))
@@ -65,6 +71,40 @@ async function run() {
   check('ads are blocked when it is on', !(await get(wc, at('ads.example', '/a2'))))
   check('normal requests still load', await get(wc, at('cdn.example', '/ok')))
   check('blocked requests are counted', await api('getBlockedCount') >= 1)
+
+  // One site off, the rest still on
+  await api('setAdBlockForSite', 'shop.example', false)
+  await sleep(1000); await until(() => !wc.isLoading())
+  check('ads load on the one site where it is off', await get(wc, at('ads.example', '/a3')))
+  const other = await open(at('other.example'))
+  check('and are still blocked elsewhere', !(await get(other.wc, at('ads.example', '/a4'))))
+  check('the list of sites is not readable on disk', !(await api('getSetting', 'x')) && !fs.readFileSync(path.join(profile, 'dhurta.db')).includes('["shop.example"]'))
+  await api('switchTab', tabId)
+  await api('setAdBlockForSite', 'shop.example', true)
+  await sleep(1000); await until(() => !wc.isLoading())
+  check('and blocked again once it is back on', !(await get(wc, at('ads.example', '/a5'))))
+
+  // The card that suggests turning it off
+  const card = () => webContents.getAllWebContents().find(w => w.getURL().includes('connectionTroublePopup'))
+  const cardText = async () => { const c = card(); return c ? c.executeJavaScript('document.body.innerText').catch(() => '') : '' }
+  const press = id => card().executeJavaScript(`document.getElementById('${id}').click()`).catch(() => {})
+  await open(at('fine.example'))
+  await sleep(8000)
+  check('a page that works gets no card', !card(), await cardText())
+  const nag = await open(at('nag.example'))
+  check('a page asking to turn the blocker off gets the card', await until(async () => /nag\.example not working/.test(await cardText())), await cardText())
+  if (process.env.SHOT) fs.writeFileSync(process.env.SHOT + '-card.png', (await card().capturePage()).toPNG())
+  await press('switchBtn')
+  check('one click turns it off there and the page works', await until(() => nag.wc.executeJavaScript('document.body.innerText').then(t => t === 'All good now', () => false)))
+  check('then it asks whether that helped', await until(async () => /is off on nag\.example/.test(await cardText())), await cardText())
+  await press('secondBtn')
+  check('“Turn back on” does', await until(async () => !(await api('adBlockStatus')).siteOff))
+  await sleep(8000)
+  check('and it does not ask again', !card(), await cardText())
+  await open(at('empty.example'))
+  check('an empty page gets the card', await until(async () => /came up empty/.test(await cardText())), await cardText())
+  await api('switchTab', tabId)
+  check('it goes away with its tab', await until(() => !card()))
   const yt = await open(at('r1.googlevideo.com'))
   check('YouTube video is left alone', await get(yt.wc, at('r1.googlevideo.com', '/pagead/x')))
 

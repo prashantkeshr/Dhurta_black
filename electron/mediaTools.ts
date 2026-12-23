@@ -6,6 +6,7 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { execFile } from 'child_process'
+import { baseDir } from './profiles'
 
 const YTDLP_RELEASE  = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/'
 const FFMPEG_RELEASE = 'https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/'
@@ -31,7 +32,7 @@ export interface InstallProgress {
   message?: string
 }
 
-const toolsDir    = () => path.join(app.getPath('userData'), 'media-tools')
+const toolsDir    = () => path.join(baseDir(), 'media-tools') // shared by all profiles
 const ytdlpLocal  = () => path.join(toolsDir(), `yt-dlp${EXE}`)
 const ffmpegDir   = () => path.join(toolsDir(), 'ffmpeg')
 const ffmpegLocal = () => path.join(ffmpegDir(), `ffmpeg${EXE}`)

@@ -46,6 +46,12 @@
     font-size: 12px; font-weight: 600; height: 28px; padding: 0 12px; cursor: pointer;
     font-family: inherit; transition: filter .12s;
   }
+  .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  .second-btn {
+    background: transparent; color: #E8EDF4; border: 1px solid #303B49; border-radius: 8px;
+    font-size: 12px; height: 28px; padding: 0 12px; cursor: pointer; font-family: inherit;
+  }
+  .second-btn:hover { background: rgba(255,255,255,.06); }
   .switch-btn:hover { filter: brightness(1.1); }
   .switch-btn:disabled { opacity: .45; cursor: default; filter: none; }
 </style>
@@ -61,7 +67,10 @@
     </div>
     <button class="dismiss" id="dismissBtn" title="Dismiss">✕</button>
   </div>
-  <button class="switch-btn" id="switchBtn"></button>
+  <div class="buttons">
+    <button class="second-btn" id="secondBtn" style="display:none"></button>
+    <button class="switch-btn" id="switchBtn"></button>
+  </div>
 </div>
 
 <script>
@@ -69,6 +78,8 @@
   const hintEl   = document.getElementById('hint')
   const actionEl = document.getElementById('actionMsg')
   const switchBtn = document.getElementById('switchBtn')
+  const secondBtn = document.getElementById('secondBtn')
+  secondBtn.onclick = () => window.popup.invoke('connTrouble:action', 'second')
   const dismissBtn = document.getElementById('dismissBtn')
 
   function render(data) {
@@ -82,6 +93,8 @@
     }
     switchBtn.textContent = data.busy ? '…' : (data.buttonLabel || 'Switch Server')
     switchBtn.disabled = !!data.busy
+    secondBtn.textContent = data.secondLabel || ''
+    secondBtn.style.display = data.secondLabel ? '' : 'none'
   }
 
   switchBtn.onclick = () => window.popup.invoke('connTrouble:action', 'switch')

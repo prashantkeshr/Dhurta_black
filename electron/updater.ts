@@ -1,6 +1,7 @@
 import { autoUpdater } from 'electron-updater'
-import { ipcMain, shell } from 'electron'
+import { app, ipcMain, shell } from 'electron'
 import { getMainWindow } from './main'
+import { closeOtherProfiles, isUpdateLeader, otherProfilesOpen } from './profiles'
 
 // MS Store publication details for Dhurta Developer Browser
 const STORE_ID       = '9N408TJZ6G49'
@@ -23,6 +24,8 @@ function send(channel: string, ...args: unknown[]) {
 export function setupAutoUpdater() {
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
+  // The installer closes every Dhurta window. Wait for the last profile to close.
+  app.on('before-quit', () => { autoUpdater.autoInstallOnAppQuit = !otherProfilesOpen() })
 
   autoUpdater.on('checking-for-update', () => {
     send('update:checking')
@@ -54,7 +57,8 @@ export function setupAutoUpdater() {
   })
 
   ipcMain.handle('update:check', () => autoUpdater.checkForUpdates())
-  ipcMain.handle('update:install', () => {
+  ipcMain.handle('update:install', async () => {
+    if (!await closeOtherProfiles()) { send('update:error', 'Close your other Dhurta profile windows, then try again.'); return }
     autoUpdater.quitAndInstall(false, true)
   })
 
@@ -73,11 +77,11 @@ export function setupAutoUpdater() {
   // Store installs are updated by Windows automatically — skip GitHub polling.
   if (!IS_WINDOWS_STORE) {
     setTimeout(() => {
-      autoUpdater.checkForUpdates().catch(() => {})
+      if (isUpdateLeader()) autoUpdater.checkForUpdates().catch(() => {})
     }, 5000)
 
     setInterval(() => {
-      autoUpdater.checkForUpdates().catch(() => {})
+      if (isUpdateLeader()) autoUpdater.checkForUpdates().catch(() => {})
     }, 4 * 60 * 60 * 1000)
   }
 }

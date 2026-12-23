@@ -355,6 +355,15 @@ export default function App() {
     handleNavigate(url)
   }, [openInternalPage, handleNavigate])
 
+  // A sidebar site: back to its tab if it has one, otherwise a tab of its own.
+  // Never replaces the page in front.
+  const openSite = useCallback((url: string) => {
+    const home = new URL(url)
+    const wholeSite = home.pathname === '/' && !home.search
+    const open = tabs.find(t => !t.ghost && (t.url === url || (wholeSite && t.url.startsWith(home.origin + '/'))))
+    openInternalPage(open?.url ?? url)
+  }, [tabs, openInternalPage])
+
   // Custom navigate event fired from panels (e.g. "Open Chrome Web Store" in ExtensionsPanel)
   // and from native popups / menus (download popup → Downloads, menu → Omni)
   useEffect(() => {
@@ -687,6 +696,8 @@ export default function App() {
     action('chakra',       chakraActive ? 'Turn off Chakra Shield' : 'Turn on Chakra Shield', () => toggleChakra(), { keywords: 'privacy protection' })
     action('shortcuts',    'Keyboard shortcuts',      panel('shortcuts'), { shortcut: '?' })
     action('tour',         'Feature tour',            () => openFeatureTour(), { keywords: 'welcome guide onboarding help intro features' })
+    action('adblock',      'Ad blocker on or off',    panel('security'), { keywords: 'ads block tracker site broken disable' })
+    action('profile',      'Switch profile',          panel('profiles'), { keywords: 'account user person window add' })
     if (lockStatus.hasPin) action('lock', 'Lock browser', async () => { await api().appLockLock(); setLockStatus({ locked: true, hasPin: true }) })
 
     const page = (id: string, title: string, url: string, extra: Partial<PaletteCommand> = {}) =>
@@ -761,6 +772,8 @@ export default function App() {
               } : undefined}
               hasLock={lockStatus.hasPin}
               onSetupLock={() => setLockStatus({ locked: true, hasPin: false })}
+              onOpenSite={url => { if (!panelPinned) setActivePanel(null); openSite(url) }}
+              page={activeTab ?? undefined}
             />
             </div>
             {activePanel && activePanelWidth > 0 && (

@@ -231,8 +231,12 @@ export function useBrowser() {
       if (t) { setActiveTabId(t.id); setUrlInput(t.url) }
     }
 
-    const onMenuAction = (payload: { action: string; panel?: string; url?: string; tabId?: number; ghost?: boolean; containerId?: number | null; pinned?: boolean; muted?: boolean }) => {
+    const onMenuAction = (payload: { action: string; panel?: string; create?: boolean; url?: string; tabId?: number; ghost?: boolean; containerId?: number | null; pinned?: boolean; muted?: boolean }) => {
       if (payload.action === 'panel' && payload.panel) {
+        if (payload.panel === 'profiles' && payload.create) {
+          sessionStorage.setItem('dhurta-new-profile', '1') // read when the panel opens
+          window.dispatchEvent(new Event('dhurta:newProfile')) // …or if it already is
+        }
         setActivePanel(payload.panel as Panel)
       } else if (payload.action === 'newTab') {
         api().createTab().then(() => api().getTabs()).then(all => {

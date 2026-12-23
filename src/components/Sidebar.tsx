@@ -1,5 +1,7 @@
 import React, { useRef, useEffect } from 'react'
 import type { Panel } from '../types'
+import SmartFavicon from './SmartFavicon'
+import { ADD_LINK_KEY, siteName, toWebUrl, useSidebarLinks, type SidebarLink } from '../constants/sidebarLinks'
 import { AppsDots, toggleApps } from './AppDrawer'
 import { SIDEBAR_ITEMS, SIDEBAR_GROUPS, SIDEBAR_DEFAULT_HIDDEN, useSidebarHidden, type SidebarItemDef } from '../constants/sidebarItems'
 
@@ -22,6 +24,9 @@ interface Props {
   onLock?: () => void
   hasLock?: boolean
   onSetupLock?: () => void
+  onOpenSite?: (url: string) => void
+  /** The tab in front, for “Add this page”. */
+  page?: { url: string; ghost: boolean }
 }
 
 type Tone = 'secondary' | 'accent' | 'purple' | 'danger'
@@ -113,11 +118,12 @@ function Separator() {
 export default function Sidebar({
   ghostMode, torActive, torConnecting, chakraActive, chakraBusy, chakraWarning,
   onDismissChakraWarning, activePanel, onToggleGhost, onToggleChakra, onSetPanel,
-  onNewTab, onNavigate, onLock, hasLock, onSetupLock,
+  onNewTab, onNavigate, onLock, hasLock, onSetupLock, onOpenSite, page,
 }: Props) {
   const toggle = (p: Panel) => onSetPanel(activePanel === p ? null : p)
   const appsRef  = useRef<HTMLButtonElement>(null)
   const [hidden, setHidden] = useSidebarHidden()
+  const { links, has, add, remove, move } = useSidebarLinks()
 
   useEffect(() => {
     if (!chakraWarning) return
@@ -127,20 +133,31 @@ export default function Sidebar({
 
   // Opera-style setup: right-click any rail button (or the ⋯ button) for a
   // native menu — it draws above the page, which React popovers can't.
-  const openSetupMenu = async (target?: SidebarItemDef) => {
+  // short: just the two ways to add a site.
+  const openSetupMenu = async (target?: SidebarItemDef, link?: SidebarLink, short = false) => {
     if (!isElectron) return
+    // Not from Ghost tabs: the link and its icon would be kept outside Tor.
+    const pageUrl = page && !page.ghost ? toWebUrl(page.url) : null
+    const index = link ? links.indexOf(link) : -1
     const res = await (window.dhurta as any).showSidebarMenu({
       target: target ? { id: target.id, label: target.label, locked: !!target.locked } : undefined,
-      groups: SIDEBAR_GROUPS.map(g => ({
+      link: link && { label: link.name, first: index === 0, last: index === links.length - 1 },
+      page: pageUrl && !has(pageUrl) ? siteName(pageUrl) : undefined,
+      groups: short ? undefined : SIDEBAR_GROUPS.map(g => ({
         label: g.label,
         items: SIDEBAR_ITEMS.filter(i => i.group === g.id).map(i => ({ id: i.id, label: i.label, checked: !hidden.includes(i.id), locked: !!i.locked })),
       })),
-    }).catch(() => null) as { action: 'hide' | 'toggle' | 'reset' | 'settings'; id?: string } | null
+    }).catch(() => null) as { action: string; id?: string; title?: string; icon?: string } | null
     if (!res) return
+    if (res.action === 'addPage' && pageUrl) return add(pageUrl, res.title?.slice(0, 60) || siteName(pageUrl), res.icon)
+    if (link && res.action === 'linkRemove') return remove(link.id)
+    if (link && res.action === 'linkUp') return move(link.id, -1)
+    if (link && res.action === 'linkDown') return move(link.id, 1)
     if (res.action === 'hide' && res.id) setHidden([...hidden, res.id])
     else if (res.action === 'toggle' && res.id) setHidden(hidden.includes(res.id) ? hidden.filter(x => x !== res.id) : [...hidden, res.id])
     else if (res.action === 'reset') setHidden(SIDEBAR_DEFAULT_HIDDEN)
-    else if (res.action === 'settings') {
+    else if (res.action === 'settings' || res.action === 'addSite') {
+      if (res.action === 'addSite') sessionStorage.setItem(ADD_LINK_KEY, '1')
       try { sessionStorage.setItem('dhurta.settingsSection', 'appearance') } catch { /* ignore */ }
       window.dispatchEvent(new CustomEvent('dhurta:settingsSection', { detail: 'appearance' }))
       onNavigate?.('dhurta://settings')
@@ -179,10 +196,13 @@ export default function Sidebar({
             <AppsDots size={18} />
           </RailBtn>
         )
-      case 'sync':
+      case 'addsite':
         return (
-          <RailBtn {...common} label="Dhurta Sync — send files and text between your devices" onClick={() => onNavigate?.(item.url!)}>
-            <img src="./apps/sync.png" alt="" width={20} height={20} draggable={false} className="h-5 w-5 shrink-0 object-contain" />
+          <RailBtn {...common} label="Add a site to the sidebar" onClick={() => openSetupMenu(undefined, undefined, true)}>
+            <Glyph>
+              <rect x="3.5" y="3.5" width="13" height="13" rx="3" strokeDasharray="2.6 2.2" />
+              <path d="M10 7.5v5M7.5 10h5" />
+            </Glyph>
           </RailBtn>
         )
       case 'network':
@@ -198,7 +218,7 @@ export default function Sidebar({
         const title = {
           interceptor: 'API Interceptor', sandbox: 'Code Sandbox — run JS in active tab',
           animation: 'Animations — inspect & control CSS animations', proxy: 'Proxy Matrix — per-domain routing',
-          containers: 'Storage Containers — tab isolation', profiles: 'Profiles — multiple isolated browser sessions', ai: 'AI Assistant',
+          containers: 'Storage Containers — tab isolation', profiles: 'Profiles — separate windows with their own logins', ai: 'AI Assistant',
         }[item.id]!
         return <RailBtn {...common} dev label={withKey(title)} active={activePanel === item.panel} onClick={() => toggle(item.panel!)}><FigmaIcon name={icon} /></RailBtn>
       }
@@ -254,6 +274,13 @@ export default function Sidebar({
     }
   }
 
+  const siteLinks = links.map(l => (
+    <RailBtn key={l.id} label={l.name} onClick={() => onOpenSite?.(l.url)} onContextMenu={e => { e.preventDefault(); openSetupMenu(undefined, l) }}>
+      <SmartFavicon url={l.url} name={l.name} icon={l.icon} size={20} className="rounded bg-[#E8EDF4] object-contain p-0.5"
+        letterClassName="flex items-center justify-center rounded bg-surface-3 text-[11px] font-semibold text-text" />
+    </RailBtn>
+  ))
+
   const visible = (g: string) => SIDEBAR_ITEMS.filter(i => i.group === g && (i.locked || !hidden.includes(i.id)))
   const top    = (['browse', 'developer'] as const).map(visible).filter(list => list.length)
   const bottom = (['privacy'] as const).map(visible).filter(list => list.length)
@@ -267,7 +294,13 @@ export default function Sidebar({
       {top.map((list, gi) => (
         <React.Fragment key={gi}>
           {gi > 0 && <Separator />}
-          {list.map(i => <React.Fragment key={i.id}>{renderItem(i)}</React.Fragment>)}
+          {list.map(i => (
+            <React.Fragment key={i.id}>
+              {i.id === 'addsite' && siteLinks}
+              {renderItem(i)}
+            </React.Fragment>
+          ))}
+          {gi === 0 && hidden.includes('addsite') && siteLinks}
         </React.Fragment>
       ))}
 

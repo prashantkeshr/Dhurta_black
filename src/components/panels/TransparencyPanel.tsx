@@ -72,6 +72,7 @@ export default function TransparencyPanel() {
   const stored: [string, string][] = data ? [
     ['Database size', `${data.dbSizeKb} KB`],
     ['History entries', String(data.history.count)],
+    ['History encryption', data.history.sealed ? 'On, locked to your account' : 'On, key stored with the data'],
     ['Bookmarks', String(data.bookmarks.count)],
     ['Extensions', data.extensions.count ? `${data.extensions.count} · ${data.extensions.names.slice(0, 2).join(', ')}${data.extensions.count > 2 ? '…' : ''}` : '0'],
     ['Crash logs', String(data.crashLogs)],

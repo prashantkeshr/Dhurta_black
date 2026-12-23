@@ -1,25 +1,25 @@
 """Regenerate every Dhurta Black icon from one emblem image.
 
-Usage:  python scripts/gen-icons.py [path/to/emblem.png] [path/to/flat-emblem.png]
+Usage:  python scripts/gen-icons.py [path/to/emblem.png]
 
 The source should be a transparent PNG of the winged emblem, as large as you
 have it (1024px+ is ideal). Default source: build/icon-master.png.
-The detailed emblem turns to noise below about 40px, so small sizes use the
-flat one (default: build/icon-master-flat.png).
+Small sizes (taskbar, title bar) are brightened and sharpened, because the
+engraving otherwise averages out to a dull brown there.
 
 Writes:
   build/icon-master.png   untouched copy of the source (kept for re-runs)
-  build/icon.png          1024px master for macOS/Linux packaging + window icon
-  build/icon.ico          16-256px multi-size Windows icon
+  build/icon.png          1024px master for macOS/Linux packaging + their window icon
+  build/icon.ico          16-256px multi-size Windows icon, also the window icon there
   build/appx/*.png        Microsoft Store tiles on the obsidian background
   public/dhurta-logo.png  in-app logo, 384px
   public/dhurta-mark.png  in-app logo (new tab, settings, omni, update)
-  public/dhurta-mark-64.png  flat emblem for 16-24px spots (title bar, sidebar)
+  public/dhurta-mark-64.png  brightened emblem for 16-24px spots (title bar, sidebar)
   public/favicon.png      browser-tab favicon for the renderer
 """
 import os
 import sys
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build')
@@ -68,6 +68,21 @@ def tile(src, size, fill_frac):
     return out
 
 
+def small(src, size, fill_frac):
+    """Emblem for small sizes: brighter and crisper, no background."""
+    art = on_canvas(src, size, size, fill_frac)
+    alpha = art.getchannel('A')
+    art = ImageEnhance.Brightness(art).enhance(1.35).filter(ImageFilter.UnsharpMask(0.6, 60, 0))
+    art.putalpha(alpha)
+    return art
+
+
+def small_tile(src, size, fill_frac):
+    out = tile(src, size, 0.01)
+    out.alpha_composite(small(src, size, fill_frac))
+    return out
+
+
 def main():
     src_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(BUILD, 'icon-master.png')
     raw = Image.open(src_path).convert('RGBA')
@@ -75,24 +90,22 @@ def main():
     if os.path.abspath(src_path) != os.path.abspath(master_path):
         raw.save(master_path, optimize=True)
     src = load_source(src_path)
-    flat_master = os.path.join(BUILD, 'icon-master-flat.png')
-    if len(sys.argv) > 2:
-        Image.open(sys.argv[2]).convert('RGBA').save(flat_master, optimize=True)
-    flat = load_source(flat_master)
     print(f'source {raw.size} -> trimmed square {src.size}')
 
     # Packaging master: 1024px.
-    tile(src, 1024, 0.80).save(os.path.join(BUILD, 'icon.png'), optimize=True)
+    tile(src, 1024, 0.94).save(os.path.join(BUILD, 'icon.png'), optimize=True)
 
     # Windows .ico — each size resampled from the source, not from 1024.
-    sizes = [16, 24, 32, 48, 64, 128, 256]
-    frames = [tile(flat, s, 0.84) if s <= 32 else tile(src, s, 0.84) for s in sizes]
+    # 20/30/36/40/60 are the taskbar at 125-250% scaling. The emblem nearly fills
+    # the tile, because the tile itself can't be seen on a dark taskbar.
+    sizes = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 128, 256]
+    frames = [small_tile(src, s, 0.98) if s <= 64 else tile(src, s, 0.94) for s in sizes]
     frames[-1].save(os.path.join(BUILD, 'icon.ico'), format='ICO',
                     sizes=[(s, s) for s in sizes], append_images=frames[:-1])
 
     # Microsoft Store tiles. fill = emblem height share of the tile.
     tiles = {
-        'Square44x44Logo': (44, 0.86), 'Square71x71Logo': (71, 0.74),
+        'Square44x44Logo': (44, 0.95), 'Square71x71Logo': (71, 0.74),
         'Square150x150Logo': (150, 0.66), 'Square310x310Logo': (310, 0.62),
         'StoreLogo': (50, 0.86),
     }
@@ -103,7 +116,11 @@ def main():
             if suffix and not os.path.exists(target):
                 continue  # only regenerate scales the package already ships
             s = round(base * k)
-            on_canvas(flat if s <= 44 else src, s, s, fill, TILE_BG).convert('RGB').save(target, optimize=True)
+            art = on_canvas(src, s, s, fill, TILE_BG)
+            if s <= 64:
+                art = Image.new('RGBA', (s, s), TILE_BG)
+                art.alpha_composite(small(src, s, fill))
+            art.convert('RGB').save(target, optimize=True)
     on_canvas(src, 310, 150, 0.72, TILE_BG).convert('RGB').save(os.path.join(APPX, 'Wide310x150Logo.png'), optimize=True)
     on_canvas(src, 620, 300, 0.62, TILE_BG).convert('RGB').save(os.path.join(APPX, 'SplashScreen.png'), optimize=True)
 
@@ -111,7 +128,7 @@ def main():
     on_canvas(src, 384, 384, 1.0).save(os.path.join(PUBLIC, 'dhurta-logo.png'), optimize=True)
     on_canvas(src, 256, 256, 1.0).save(os.path.join(PUBLIC, 'dhurta-mark.png'), optimize=True)
     for name in ('dhurta-mark-64.png', 'favicon.png'):
-        on_canvas(flat, 64, 64, 1.0).save(os.path.join(PUBLIC, name), optimize=True)
+        small(src, 64, 1.0).save(os.path.join(PUBLIC, name), optimize=True)
     print('icons written')
 
 

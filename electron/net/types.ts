@@ -24,7 +24,7 @@ export const PORTS = {
   torControl: 19051,
   /** Tor DNS listener — resolution happens inside Tor, never at the ISP. */
   torDns: 19053,
-} as const
+} // other profiles add their own offset (profiles.ts)
 
 /** Kill-switch target: a dead loopback port so every request fails closed
  *  (ERR_PROXY_CONNECTION_FAILED) instead of silently falling back to direct. */

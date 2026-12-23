@@ -8,7 +8,7 @@ import type { Panel } from '../types'
  */
 
 export type SidebarGroup = 'browse' | 'developer' | 'privacy' | 'system'
-export type SidebarAction = 'newTab' | 'apps' | 'ghost' | 'chakra' | 'lock'
+export type SidebarAction = 'newTab' | 'apps' | 'ghost' | 'chakra' | 'lock' | 'addSite'
 
 export interface SidebarItemDef {
   id:        string
@@ -39,7 +39,7 @@ export const SIDEBAR_ITEMS: SidebarItemDef[] = [
   { id: 'downloads',    label: 'Downloads',          group: 'browse',    url: 'dhurta://downloads', shortcut: 'Ctrl+J', keywords: 'files' },
   { id: 'media',        label: 'Media Downloader',   group: 'browse',    panel: 'media', keywords: 'video audio youtube save mp3 mp4 yt-dlp' },
   { id: 'apps',         label: 'Dhurta Apps',        group: 'browse',    action: 'apps', keywords: 'connect tools drawer launcher' },
-  { id: 'sync',         label: 'Dhurta Sync',        group: 'browse',    url: 'https://sync.dhurta.com/', keywords: 'send files devices share phone' },
+  { id: 'addsite',      label: 'Add Site Button',    group: 'browse',    action: 'addSite', keywords: 'link shortcut pin custom' },
 
   { id: 'interceptor',  label: 'API Interceptor',    group: 'developer', panel: 'interceptor', keywords: 'requests mock rewrite' },
   { id: 'network',      label: 'Network Monitor',    group: 'developer', panel: 'network', keywords: 'traffic waterfall requests' },
@@ -47,7 +47,7 @@ export const SIDEBAR_ITEMS: SidebarItemDef[] = [
   { id: 'animation',    label: 'Animations',         group: 'developer', panel: 'animation', keywords: 'css keyframes', defaultHidden: true },
   { id: 'proxy',        label: 'Proxy Matrix',       group: 'developer', panel: 'proxy', keywords: 'routing per domain', defaultHidden: true },
   { id: 'containers',   label: 'Storage Containers', group: 'developer', panel: 'containers', keywords: 'isolation cookies', defaultHidden: true },
-  { id: 'profiles',     label: 'Profiles',           group: 'developer', panel: 'profiles', keywords: 'sessions accounts', defaultHidden: true },
+  { id: 'profiles',     label: 'Profiles',           group: 'developer', panel: 'profiles', keywords: 'sessions accounts switch user window', defaultHidden: true },
   { id: 'ai',           label: 'AI Assistant',       group: 'developer', panel: 'ai', shortcut: 'Ctrl+Shift+A', keywords: 'chat summarize' },
 
   { id: 'ghost',        label: 'Ghost Mode',         group: 'privacy',   action: 'ghost', keywords: 'tor private incognito' },

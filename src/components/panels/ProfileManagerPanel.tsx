@@ -1,13 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import type { SecuritySettings } from '../../types'
+import type { BrowserProfile, SecuritySettings } from '../../types'
 import { Panel, PanelHeader, PanelBody, IconBtn, Btn, TextInput } from './PanelKit'
 import Icon from '../ui/Icon'
 
-interface Profile { id: string; name: string; createdAt: number }
-
 const api = () => window.dhurta
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
-const DEFAULT_ID = '__default'
+const FALLBACK: BrowserProfile = { id: 'default', name: 'Default', createdAt: 0, color: '#BEDE91', running: true, current: true }
 
 /** "Chrome 156 · Windows 11" for this machine, from the real user agent. */
 function deviceLine() {
@@ -18,13 +16,17 @@ function deviceLine() {
 }
 const screenLine = () => `${window.screen.width}×${window.screen.height} / ${Intl.DateTimeFormat().resolvedOptions().timeZone}`
 
-type Confirm = { kind: 'switch' | 'delete' | 'burn'; id?: string } | null
+type Confirm = 'delete' | 'burn' | null
+
+/** Set before opening the panel to land on the “new profile” form. */
+export const NEW_PROFILE_KEY = 'dhurta-new-profile'
 
 /** Figma "Profile Manager" (2:961): profile cards, fingerprint status, profile actions. */
 export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity: () => void }) {
-  const [profiles, setProfiles] = useState<Profile[]>([])
-  const [selected, setSelected] = useState(DEFAULT_ID)
-  const [creating, setCreating] = useState(false)
+  const [profiles, setProfiles] = useState<BrowserProfile[]>([FALLBACK])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [creating, setCreating] = useState(() => { const v = sessionStorage.getItem(NEW_PROFILE_KEY); sessionStorage.removeItem(NEW_PROFILE_KEY); return !!v })
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [sec, setSec] = useState<SecuritySettings | null>(null)
   const [confirm, setConfirm] = useState<Confirm>(null)
@@ -34,22 +36,40 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
   useEffect(() => {
     load()
     if (isElectron) api().getSecuritySettings().then(setSec).catch(() => {})
+    // Profiles open and close in other windows.
+    const again = () => load(), startNew = () => { sessionStorage.removeItem(NEW_PROFILE_KEY); setCreating(true) }
+    const timer = setInterval(again, 2000)
+    window.addEventListener('dhurta:newProfile', startNew)
+    return () => { clearInterval(timer); window.removeEventListener('dhurta:newProfile', startNew) }
   }, [])
 
   async function create() {
     const n = name.trim()
     if (!n) return
-    const p = await api().createProfile(n)
-    setName(''); setCreating(false); await load(); setSelected(p.id)
+    try {
+      const p = await api().createProfile(n)
+      setName(''); setCreating(false); await load(); setSelected(p.id)
+      await open(p)
+    } catch (e) { setMessage({ text: String(e), ok: false }) }
   }
-  async function doSwitch(id: string) {
-    setConfirm(null)
-    try { await api().switchProfile(id) } catch (e) { setMessage({ text: `Could not switch: ${String(e)}`, ok: false }) }
+  async function open(p: BrowserProfile) {
+    setMessage({ text: p.running ? `Showing the “${p.name}” window.` : `Opening “${p.name}” in its own window…`, ok: true })
+    setTimeout(() => setMessage(null), 5000)
+    await api().openProfile(p.id)
+  }
+  async function rename(p: BrowserProfile, to: string) {
+    setRenaming(null)
+    if (!to.trim() || to.trim() === p.name) return
+    await api().renameProfile(p.id, to)
+    await load()
+    window.dispatchEvent(new Event('dhurta:profilesChanged'))
   }
   async function doDelete(id: string) {
     setConfirm(null)
-    await api().deleteProfile(id)
-    setSelected(DEFAULT_ID); load()
+    const r = await api().deleteProfile(id)
+    if (!r.ok) setMessage({ text: r.error ?? 'Could not delete the profile.', ok: false })
+    else setSelected(null)
+    load()
   }
   async function doBurn() {
     setConfirm(null)
@@ -57,8 +77,8 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
     catch (e) { setMessage({ text: String(e), ok: false }) }
   }
 
-  const all: (Profile & { isDefault?: boolean })[] = [{ id: DEFAULT_ID, name: 'Default', createdAt: 0, isDefault: true }, ...profiles]
-  const current = all.find(p => p.id === selected) ?? all[0]
+  const all = profiles
+  const current = all.find(p => p.id === selected) ?? all.find(p => p.current) ?? all[0]
 
   const protections = sec ? [sec.antiFingerprint, sec.blockWebRTC].filter(Boolean).length : 0
   const risk = !sec ? '—' : protections === 2 ? 'Low' : protections === 1 ? 'Medium' : 'High'
@@ -69,7 +89,7 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
       <PanelHeader
         title="Profile Manager"
         icon={<Icon src="sidebar/profile" size={18} />}
-        actions={<IconBtn label="Burn current session" onClick={() => setConfirm({ kind: 'burn' })}>⌖</IconBtn>}
+        actions={<IconBtn label="Burn current session" onClick={() => setConfirm('burn')}>⌖</IconBtn>}
       />
 
       <div className="flex h-9 shrink-0 items-center px-3">
@@ -94,26 +114,27 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
             <React.Fragment key={p.id}>
               <button
                 type="button"
-                onClick={() => { setSelected(p.id); setConfirm(null) }}
+                onClick={() => { setSelected(p.id); setConfirm(null); setRenaming(null) }}
+                onDoubleClick={() => { if (!p.current) open(p) }}
                 aria-pressed={isSel}
                 className={`flex w-full flex-col gap-2.5 p-4 text-left transition-colors ${isSel ? 'bg-surface-2' : 'hover:bg-surface-2/60'}`}
               >
                 <span className="flex w-full items-center gap-2">
-                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] ${p.isDefault ? 'bg-surface-3 text-accent' : 'bg-obsidian text-muted'}`}>
-                    {p.name[0]?.toUpperCase() ?? '?'}
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold" style={{ background: p.color, color: '#0D1015' }}>
+                    {[...p.name][0]?.toUpperCase() ?? '?'}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[13px] leading-[19px] text-text">{p.name}</span>
-                  {p.isDefault && <span className="shrink-0 rounded bg-success/15 px-1.5 py-0.5 font-mono text-[10px] leading-4 text-success">Active</span>}
+                  {(p.current || p.running) && <span className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] leading-4 ${p.current ? 'bg-success/15 text-success' : 'bg-surface-3 text-muted'}`}>{p.current ? 'This window' : 'Open'}</span>}
                 </span>
-                {p.isDefault ? (
+                {p.current ? (
                   <>
                     <span className="text-[11px] leading-[17px] text-muted">{deviceLine()}</span>
                     <span className="font-mono text-[10px] leading-4 text-muted">{screenLine()}</span>
                   </>
                 ) : (
                   <>
-                    <span className="text-[11px] leading-[17px] text-muted">Separate history, bookmarks &amp; logins</span>
-                    <span className="font-mono text-[10px] leading-4 text-muted">Created {new Date(p.createdAt).toLocaleDateString()}</span>
+                    <span className="text-[11px] leading-[17px] text-muted">Own window, logins, history &amp; extensions</span>
+                    {p.createdAt > 0 && <span className="font-mono text-[10px] leading-4 text-muted">Created {new Date(p.createdAt).toLocaleDateString()}</span>}
                   </>
                 )}
               </button>
@@ -130,26 +151,26 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
           {confirm ? (
             <div className="flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
               <p className="text-[12px] leading-[18px] text-text">
-                {confirm.kind === 'switch' && `Switch to “${current.name}”? Dhurta will restart.`}
-                {confirm.kind === 'delete' && `Delete “${current.name}”? Its data cannot be recovered.`}
-                {confirm.kind === 'burn' && 'Burn this session? All cookies, cache and storage are cleared.'}
+                {confirm === 'delete' && `Delete “${current.name}”? Its logins, history, bookmarks and extensions are gone for good.`}
+                {confirm === 'burn' && 'Burn this session? All cookies, cache and storage are cleared.'}
               </p>
               <div className="flex gap-2">
-                <Btn
-                  variant={confirm.kind === 'switch' ? 'primary' : 'danger'}
-                  className="flex-1"
-                  onClick={() => confirm.kind === 'switch' ? doSwitch(current.id) : confirm.kind === 'delete' ? doDelete(current.id) : doBurn()}
-                >{confirm.kind === 'switch' ? 'Restart & switch' : confirm.kind === 'delete' ? 'Delete' : 'Burn session'}</Btn>
+                <Btn variant="danger" className="flex-1" onClick={() => confirm === 'delete' ? doDelete(current.id) : doBurn()}>{confirm === 'delete' ? 'Delete' : 'Burn session'}</Btn>
                 <Btn variant="ghost" className="flex-1" onClick={() => setConfirm(null)}>Cancel</Btn>
               </div>
             </div>
+          ) : renaming !== null ? (
+            <form className="flex gap-2" onSubmit={e => { e.preventDefault(); rename(current, renaming) }}>
+              <TextInput autoFocus value={renaming} maxLength={40} onChange={e => setRenaming(e.target.value)} aria-label="New profile name" className="flex-1" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); setRenaming(null) } }} />
+              <Btn type="submit" variant="secondary" disabled={!renaming.trim()}>Save</Btn>
+            </form>
           ) : (
             <>
-              {!current.isDefault && <Btn variant="primary" className="w-full" onClick={() => setConfirm({ kind: 'switch' })}>Switch to this profile</Btn>}
-              <Btn variant="secondary" className="w-full" onClick={onOpenSecurity}>Edit fingerprint</Btn>
-              {current.isDefault
-                ? <Btn variant="danger" className="w-full" onClick={() => setConfirm({ kind: 'burn' })}>Burn current session</Btn>
-                : <Btn variant="danger" className="w-full" onClick={() => setConfirm({ kind: 'delete' })}>Delete profile</Btn>}
+              {!current.current && <Btn variant="primary" className="w-full" onClick={() => open(current)}>{current.running ? 'Show its window' : 'Open in new window'}</Btn>}
+              <Btn variant="secondary" className="w-full" onClick={() => setRenaming(current.name)}>Rename</Btn>
+              {current.current && <Btn variant="secondary" className="w-full" onClick={onOpenSecurity}>Edit fingerprint</Btn>}
+              {current.current && <Btn variant="danger" className="w-full" onClick={() => setConfirm('burn')}>Burn current session</Btn>}
+              {current.id !== 'default' && !current.current && <Btn variant="danger" className="w-full" disabled={current.running} title={current.running ? 'Close its window first' : undefined} onClick={() => setConfirm('delete')}>Delete profile</Btn>}
             </>
           )}
         </div>

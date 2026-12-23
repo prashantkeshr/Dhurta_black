@@ -92,6 +92,8 @@ async function ensureServerTool(tool: ToolEntry): Promise<string | null> {
         res.writeHead(404); res.end('Not found')
       }
     })
+    // Taken when another profile already serves the same files; that one is used then.
+    server.on('error', () => { _httpServers.delete(tool.id) })
     server.listen(tool.clientPort || 17710, '127.0.0.1')
     _httpServers.set(tool.id, server)
   }

@@ -206,7 +206,7 @@ function killStaleTorProcesses(): void {
     } else {
       // Non-Windows: our ephemeral data dirs are prefixed dhurta-tor-, so the
       // tor process cmdline carries that signature — kill by it, best-effort.
-      try { execSync('pkill -f "dhurta-tor-"', { stdio: 'ignore' }) } catch (_) {}
+      try { execSync(`pkill -f "dhurta-tor-${PORTS.torSocks}-"`, { stdio: 'ignore' }) } catch (_) {}
     }
   } catch (_) { /* netstat/pkill unavailable — nothing to do, just proceed */ }
 }
@@ -279,7 +279,7 @@ export function startTor(exitCountry?: string | null): Promise<{ socksPort: numb
 
     // Fresh, ephemeral data directory per run — wiped on stop so Ghost Mode
     // leaves zero Tor state on disk between sessions.
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhurta-tor-'))
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `dhurta-tor-${PORTS.torSocks}-`))
     const torrcPath = path.join(dataDir, 'torrc')
 
     // NOTE: IsolateDestAddr + IsolateDestPort give per-destination circuit

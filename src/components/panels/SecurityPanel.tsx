@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { SecuritySettings } from '../../types'
 import { Panel, PanelHeader, PanelSearch, PanelBody, Btn, Toggle, StatusPill } from './PanelKit'
+import AdBlockControls from './AdBlockControls'
 import Icon from '../ui/Icon'
 
 const api = () => window.dhurta
@@ -172,7 +173,7 @@ export default function SecurityPanel({ activeTabUrl }: { activeTabUrl?: string 
               {allOn ? 'All protection layers active' : `${layers.length - onCount} of ${layers.length} protection layers off`}
             </p>
             <p className="text-[12px] leading-[18px] text-muted">
-              {blocked !== null ? `${blocked.toLocaleString()} ads & trackers blocked this session` : 'Ad & tracker blocking is on'}
+              {blocked !== null ? `${blocked.toLocaleString()} ads & trackers blocked this session` : ''}
               {settings.ipRotation ? ' · VPN on' : ''}
             </p>
             {!allOn && (
@@ -180,6 +181,8 @@ export default function SecurityPanel({ activeTabUrl }: { activeTabUrl?: string 
             )}
           </div>
         )}
+
+        {match('ad blocker ads trackers block site broken') && <AdBlockControls activeTabUrl={activeTabUrl} />}
 
         {layers.filter(l => match(l.label, l.hint)).map(l => (
           <div key={l.key} className="flex min-h-10 items-center gap-2 px-3" title={l.hint}>

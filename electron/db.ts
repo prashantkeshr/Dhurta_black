@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import path from 'path'
 import { app } from 'electron'
 import fs from 'fs'
+import { encrypt, encryptStable, openVault } from './vault'
 
 let db: Database.Database
 
@@ -12,6 +13,7 @@ export function initDatabase() {
   db = new Database(dbPath)
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
+  db.pragma('secure_delete = ON') // overwrite deleted rows instead of only unlinking them
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS history (
@@ -44,7 +46,7 @@ export function initDatabase() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_history_visited ON history(visited_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_history_url ON history(url);
+    DROP INDEX IF EXISTS idx_history_url; -- addresses are encrypted
 
     -- ── Dhurta Black: Storage Containers ───────────────────────────────────
     CREATE TABLE IF NOT EXISTS containers (
@@ -171,8 +173,29 @@ export function initDatabase() {
     ins.run('Dark',      '#FF0033', '🕶')
   }
 
+  openVault()
+  encryptOldRecords()
+
   // Run incinerate on startup
   runIncinerate()
+}
+
+/** Older versions stored visited sites as plain text. Runs until none is left. */
+function encryptOldRecords() {
+  const history = db.prepare("SELECT id, url, title, favicon FROM history WHERE url NOT LIKE 'enc1:%'").all() as { id: number; url: string; title: string | null; favicon: string | null }[]
+  const usage = db.prepare("SELECT day, site FROM data_usage WHERE site NOT LIKE 'enc1:%'").all() as { day: string; site: string }[]
+  const tabs = db.prepare("SELECT value FROM settings WHERE key = 'sessionTabs' AND value NOT LIKE 'enc1:%'").pluck().get() as string | undefined
+  if (!history.length && !usage.length && tabs === undefined) return
+  const h = db.prepare('UPDATE history SET url = ?, title = ?, favicon = ? WHERE id = ?')
+  const u = db.prepare('UPDATE data_usage SET site = ? WHERE day = ? AND site = ?')
+  db.transaction(() => {
+    for (const r of history) h.run(encrypt(r.url), encrypt(r.title ?? ''), r.favicon ? encrypt(r.favicon) : '', r.id)
+    for (const r of usage) u.run(encryptStable(r.site), r.day, r.site)
+    if (tabs !== undefined) db.prepare("UPDATE settings SET value = ? WHERE key = 'sessionTabs'").run(encrypt(tabs))
+  })()
+  // Rewrite the file and empty the log, so the plain text isn't left in either.
+  db.exec('VACUUM')
+  db.pragma('wal_checkpoint(TRUNCATE)')
 }
 
 export function getDb() {

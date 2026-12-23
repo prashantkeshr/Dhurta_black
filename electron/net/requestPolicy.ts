@@ -1,6 +1,7 @@
 import type { Session } from 'electron'
 import { getDomain } from 'tldts-experimental'
 import { matchAd } from '../adBlocker'
+import { isAdsOff, noteBlocked } from '../adGuide'
 
 // Electron keeps ONE listener per webRequest event per session: a second
 // registration silently replaces the first. So everything that blocks or rewrites
@@ -28,7 +29,7 @@ const SAME_OWNER: RegExp[] = [
 ]
 
 // YouTube refuses to play for people it catches blocking ads, so it is left alone.
-const NO_AD_BLOCKING = /^(youtube\.com|youtube-nocookie\.com|googlevideo\.com)$/
+export const NO_AD_BLOCKING = /^(youtube\.com|youtube-nocookie\.com|googlevideo\.com)$/
 
 const _sites = new Map<string, string>()
 /** Registrable domain ("a.b.co.uk" → "b.co.uk"); '' for anything that isn't a web page. */
@@ -109,7 +110,10 @@ export function installRequestPolicy(sess: Session, deps: RequestPolicyDeps): vo
       }
       if (!deps.ghost && !on('security_adBlocker')) return {}
       if (NO_AD_BLOCKING.test(siteOf(page)) || NO_AD_BLOCKING.test(siteOf(d.referrer))) return {}
-      return matchAd({ id: d.id, url: d.url, type: d.resourceType, page })
+      if (isAdsOff(siteOf(page), deps.ghost)) return {}
+      const verdict = matchAd({ id: d.id, url: d.url, type: d.resourceType, page })
+      if (verdict.cancel || verdict.redirectURL) noteBlocked(d.webContents)
+      return verdict
     }
     let response: Electron.CallbackResponse = {}
     try { response = decide() } catch (_) { if (deps.ghost) response = { cancel: true } }

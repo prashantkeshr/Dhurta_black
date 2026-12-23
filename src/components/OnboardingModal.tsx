@@ -41,7 +41,7 @@ const STEPS: Step[] = [
     title: 'Protected from the start',
     body: 'Ad and tracker blocking, Cookie Guard, fingerprint protection and WebRTC leak protection are on by default. Nothing is sent to us: no telemetry, no account, no sync.',
     tone: 'accent',
-    access: [{ how: 'Fine-tune each protection in Settings → Privacy' }, { how: 'See what was blocked in Dhurta Omni (sidebar)' }],
+    access: [{ how: 'A page looks broken? Click the shield by the address bar and turn the ad blocker off for that site' }, { how: 'Fine-tune each protection in Settings → Privacy' }, { how: 'See what was blocked in Dhurta Omni (sidebar)' }],
   },
   {
     img: './chakra.svg',
@@ -65,6 +65,13 @@ const STEPS: Step[] = [
     access: [{ how: '⊞ Customize (bottom-right) to move, align or hide blocks' }, { how: 'Settings → New Tab for backgrounds, shortcuts and clock' }],
   },
   {
+    icon: 'sidebar/profile',
+    title: 'Profiles',
+    body: 'Work, personal, testing: each profile opens in its own window with its own logins, history, bookmarks and extensions. Several can be open at once, so you can stay signed in to two accounts on the same site.',
+    tone: 'secondary',
+    access: [{ how: 'Click your profile name (top-right) to switch or add one' }],
+  },
+  {
     icon: 'sidebar/keyboard',
     title: 'Command palette & shortcuts',
     body: 'Every command, page, setting and open tab in one search box. Shortcuts that a web page uses itself (like Ctrl+B in Google Docs) stay with the page.',
@@ -78,10 +85,11 @@ const STEPS: Step[] = [
   {
     icon: 'sidebar/history',
     title: 'Sidebar & pages',
-    body: 'History, Bookmarks and Downloads open as full pages. The sidebar holds tools and modes; show only the ones you use.',
+    body: 'History, Bookmarks and Downloads open as full pages. The sidebar holds tools, modes and any site you add; show only the ones you use.',
     tone: 'secondary',
     access: [
       { how: 'History · Bookmarks · Downloads', keys: ['Ctrl', 'H / B / J'] },
+      { how: 'Dashed + in the sidebar adds the page you are on, or any address' },
       { how: 'Right-click the sidebar, or its ⋯ button, to show or hide items' },
       { how: '⋮ menu (top-right) for tabs, pages and Privacy & Data' },
     ],
@@ -89,7 +97,7 @@ const STEPS: Step[] = [
   {
     icon: 'sidebar/code',
     title: 'Developer tools',
-    body: 'Intercept and mock API requests, watch network traffic, run JavaScript against the page, plus Animations, Proxy Matrix, Storage Containers and Profiles (turn those on from the sidebar menu).',
+    body: 'Intercept and mock API requests, watch network traffic, run JavaScript against the page, plus Animations, Proxy Matrix and Storage Containers (turn those on from the sidebar menu).',
     tone: 'accent',
     access: [
       { how: 'API Interceptor · Network Monitor · Code Sandbox (sidebar)' },
@@ -107,7 +115,7 @@ const STEPS: Step[] = [
   {
     icon: 'sidebar/data',
     title: 'Your data, in the open',
-    body: 'See what each site has stored on your machine and clear it, and read a log of what Dhurta keeps. Lock the browser with a PIN when you step away.',
+    body: 'See what each site has stored on your machine and clear it, and read a log of what Dhurta keeps. Your history is encrypted on this computer. Lock the browser with a PIN when you step away.',
     tone: 'success',
     access: [{ how: '⋮ menu → Privacy & Data → My Data Hub / Transparency Log' }, { how: 'Browser Lock (sidebar)' }],
   },
@@ -137,7 +145,8 @@ export default function OnboardingModal() {
 
   useEffect(() => {
     try {
-      if (!localStorage.getItem(STORAGE_KEY)) setVisible(true)
+      // Someone adding a profile has already seen it.
+      if (!localStorage.getItem(STORAGE_KEY) && !window.dhurta?.isExtraProfile) setVisible(true)
     } catch { /* localStorage unavailable */ }
     const open = () => { setStep(0); setClosing(false); setVisible(true) }
     window.addEventListener('dhurta:openTour', open)

@@ -56,7 +56,7 @@ export default function PrivacyPage() {
 
         <div className={C.section}>
           <h3 className={C.h3}>2. Local Storage Only</h3>
-          <p className={C.p}>All data created while using Dhurta — bookmarks, history, settings, cookies, cached pages, and session data — is stored exclusively on your local device. Dhurta.inc has no access to this data, and it is never transmitted to our servers or any third party.</p>
+          <p className={C.p}>All data created while using Dhurta — bookmarks, history, settings, cookies, cached pages, and session data — is stored exclusively on your local device. Browsing history, saved tabs and the sites in your data usage are encrypted there. Dhurta.inc has no access to this data, and it is never transmitted to our servers or any third party.</p>
         </div>
 
         <div className={C.section}>

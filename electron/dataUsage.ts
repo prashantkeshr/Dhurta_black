@@ -6,6 +6,7 @@
 // "unsized" so the total can honestly be called approximate.
 import { getDb } from './db'
 import { siteOf } from './net/requestPolicy'
+import { decrypt, encryptStable } from './vault'
 
 const KEEP_DAYS = 90
 type Row = { bytes: number; requests: number }
@@ -43,7 +44,7 @@ export function flushUsage(): void {
     const db = getDb()
     const up = db.prepare(`INSERT INTO data_usage (day, site, bytes, requests) VALUES (?, ?, ?, ?)
       ON CONFLICT(day, site) DO UPDATE SET bytes = bytes + excluded.bytes, requests = requests + excluded.requests`)
-    db.transaction(() => { for (const [k, r] of buffer) { const [day, site] = k.split('\n'); up.run(day, site, Math.round(r.bytes), r.requests) } })()
+    db.transaction(() => { for (const [k, r] of buffer) { const [day, site] = k.split('\n'); up.run(day, encryptStable(site), Math.round(r.bytes), r.requests) } })()
     buffer.clear()
   } catch (e) { console.error('[DataUsage] save failed:', e) }
 }
@@ -83,7 +84,7 @@ export function getUsage(days: unknown) {
   for (let i = n - 1; i >= 0; i--) { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i); list.push(dayOf(d)) }
   const db = getDb()
   const byDay = new Map((db.prepare('SELECT day, SUM(bytes) AS bytes, SUM(requests) AS requests FROM data_usage WHERE day >= ? GROUP BY day').all(list[0]) as (Row & { day: string })[]).map(r => [r.day, r]))
-  const sites = db.prepare('SELECT site, SUM(bytes) AS bytes, SUM(requests) AS requests FROM data_usage WHERE day >= ? GROUP BY site HAVING SUM(bytes) > 0 ORDER BY 2 DESC LIMIT 8').all(list[0]) as (Row & { site: string })[]
+  const sites = (db.prepare('SELECT site, SUM(bytes) AS bytes, SUM(requests) AS requests FROM data_usage WHERE day >= ? GROUP BY site HAVING SUM(bytes) > 0 ORDER BY 2 DESC LIMIT 8').all(list[0]) as (Row & { site: string })[]).map(r => ({ ...r, site: decrypt(r.site) ?? 'Unknown' }))
   const daily = list.map(day => ({ day, bytes: byDay.get(day)?.bytes ?? 0, requests: byDay.get(day)?.requests ?? 0 }))
   return {
     enabled: enabled(), daily, sites,

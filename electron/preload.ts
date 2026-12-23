@@ -20,6 +20,7 @@ const VALID_CHANNELS = new Set([
   'update:checking', 'update:available', 'update:not-available',
   'update:progress', 'update:downloaded', 'update:error',
   'connTrouble:action',
+  'ads:changed',
   'tab:muteChanged', 'tab:playingChanged',
   'tabGroup:changed',
   'tab:readerChanged',
@@ -32,6 +33,7 @@ const VALID_CHANNELS = new Set([
 
 contextBridge.exposeInMainWorld('dhurta', {
   platform: process.platform,
+  isExtraProfile: process.argv.includes('--dhurta-extra-profile'),
 
   // Window controls
   minimize: () => ipcRenderer.invoke('window:minimize'),
@@ -150,6 +152,9 @@ contextBridge.exposeInMainWorld('dhurta', {
   checkPublicIp: (tabId?: number) => ipcRenderer.invoke('omni:checkIp', tabId),
   checkRealIp: () => ipcRenderer.invoke('omni:checkRealIp'),
   getBlockedCount: () => ipcRenderer.invoke('omni:getBlockedCount'),
+  adBlockStatus: () => ipcRenderer.invoke('ads:status'),
+  setAdBlock: (on: boolean) => ipcRenderer.invoke('ads:set', on),
+  setAdBlockForSite: (site: string, on: boolean) => ipcRenderer.invoke('ads:setSite', site, on),
   getBlockedLog: () => ipcRenderer.invoke('omni:getBlockedLog'),
   getFingerprint: (tabId?: number) => ipcRenderer.invoke('omni:getFingerprint', tabId),
 
@@ -342,7 +347,9 @@ contextBridge.exposeInMainWorld('dhurta', {
   // ── Dhurta Black: Profiles ─────────────────────────────────────────────────
   getProfiles: () => ipcRenderer.invoke('profiles:get'),
   createProfile: (name: string) => ipcRenderer.invoke('profiles:create', name),
-  switchProfile: (id: string) => ipcRenderer.invoke('profiles:switch', id),
+  renameProfile: (id: string, name: string) => ipcRenderer.invoke('profiles:rename', id, name),
+  openProfile: (id: string) => ipcRenderer.invoke('profiles:open', id),
+  showProfileMenu: (x: number, y: number) => ipcRenderer.invoke('profiles:menu', x, y),
   deleteProfile: (id: string) => ipcRenderer.invoke('profiles:delete', id),
   burnSession: () => ipcRenderer.invoke('profiles:burn'),
 

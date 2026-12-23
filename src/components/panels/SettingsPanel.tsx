@@ -2,6 +2,7 @@ import { lockWaitText } from '../LockScreen'
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { GRADIENT_THEMES, RIDGE_WALLPAPERS, WALLPAPER_THEMES, WIDGET_LABELS, parseLayout, type WidgetConfig, type WidgetAlign } from '../NewTabPage'
 import { useNtpSettings, SENSES_TOPICS, type NtpBackground } from '../../hooks/useNtpSettings'
+import SidebarLinksEditor from '../SidebarLinksEditor'
 import { SIDEBAR_ITEMS, SIDEBAR_GROUPS, SIDEBAR_DEFAULT_HIDDEN, useSidebarHidden } from '../../constants/sidebarItems'
 import { useTheme } from '../../store/useTheme'
 import { SEARCH_ENGINES } from '../../constants/searchEngines'
@@ -141,7 +142,12 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
       if (key === 'security_adBlocker')   setAdBlocker(value === 'true')
     }
     window.addEventListener('dhurta:settingChanged', handler)
-    return () => window.removeEventListener('dhurta:settingChanged', handler)
+    const onAds = () => { api().adBlockStatus().then(s => setAdBlocker(s.on)).catch(() => {}) }
+    if (isElectron) api().on('ads:changed', onAds as never)
+    return () => {
+      window.removeEventListener('dhurta:settingChanged', handler)
+      if (isElectron) api().off('ads:changed', onAds as never)
+    }
   }, [])
 
   const saveWallpapers = (list: string[]) => {
@@ -788,7 +794,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
               <SettingRow label="Cookie Guard" desc="Blocks cookies from other companies inside the pages you visit. If a site won’t let you sign in, turn this off and try again.">
                 <Toggle value={cookieGuard} onChange={v => { setCookieGuard(v); api().setSetting('security_cookieGuard', String(v)) }} />
               </SettingRow>
-              <SettingRow label="Ad & Tracker Blocker" desc="Blocks ads and trackers in all tabs. YouTube is left alone, because it stops playing when ads are blocked.">
+              <SettingRow label="Ad & Tracker Blocker" desc="Blocks ads and trackers in all tabs. YouTube is left alone, because it stops playing when ads are blocked. If one site breaks, turn it off for that site only: click the shield next to the address bar.">
                 <Toggle value={adBlocker} onChange={v => { setAdBlocker(v); api().setSetting('security_adBlocker', String(v)) }} />
               </SettingRow>
             </SettingGroup>
@@ -1249,6 +1255,7 @@ function SidebarItemsEditor() {
   const [hidden, setHidden] = useSidebarHidden()
   return (
     <div className="flex flex-col gap-3">
+      <SidebarLinksEditor />
       {SIDEBAR_GROUPS.map(g => {
         const items = SIDEBAR_ITEMS.filter(i => i.group === g.id)
         return (
@@ -1368,8 +1375,8 @@ function DohSetting() {
     <div className="flex items-start justify-between gap-4">
       <div className="flex-1">
         <p className="text-[12px] leading-[18px] text-text">DNS-over-HTTPS</p>
-        <p className={`mt-0.5 ${NOTE}`}>Encrypts DNS queries so your ISP can’t see them. Takes effect on next launch.</p>
-        {saved && <p className="mt-1 text-[11px] text-success">✓ Saved — restart to apply</p>}
+        <p className={`mt-0.5 ${NOTE}`}>Encrypts the lookup of site addresses, so your internet provider can’t read it. If the DNS provider can’t be reached, sites won’t open until you pick another or turn this off.</p>
+        {saved && <p className="mt-1 text-[11px] text-success">✓ Applied</p>}
       </div>
       <select
         value={provider}

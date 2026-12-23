@@ -111,25 +111,24 @@ export default function AppDrawer({ anchor, onClose, onOpen }: { anchor: DrawerA
         style={pos ? { '--l': `${pos.left}px`, '--t': `${pos.top}px`, '--mh': `${pos.maxHeight}px` } as React.CSSProperties : { visibility: 'hidden' }}
         className={[
           'pointer-events-auto absolute left-[var(--l)] top-[var(--t)] max-h-[var(--mh)] w-[320px] max-w-[calc(100vw-1.5rem)]',
-          'overflow-y-auto overflow-x-hidden rounded-2xl border border-border bg-surface/85 shadow-[0_24px_64px_-12px_rgba(0,0,0,.55)] backdrop-blur-xl',
+          'apps-glass no-scrollbar overflow-y-auto overflow-x-hidden rounded-[24px]',
           'max-sm:inset-x-0 max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:max-h-[85vh] max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)]',
           'motion-safe:animate-fade-in',
         ].join(' ')}
       >
         {sections.map(([label, apps], si) => (
-          <section key={label} aria-label={label} className={`p-3 ${si ? 'border-t border-border' : ''}`}>
-            <h2 className="px-2 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-dim">{label}</h2>
+          <section key={label} aria-label={label} className={`apps-glass-section p-3 ${si ? 'border-t' : ''}`}>
             <div className="grid grid-cols-3 gap-0.5">
               {apps.map(a => (
                 <a
                   key={a.id} data-tile href={a.url} target="_blank" rel="noopener noreferrer" title={a.name} draggable={false}
                   onClick={e => { e.preventDefault(); onClose(); onOpen(a.url) }}
-                  className="group flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2 text-text-dim transition-colors duration-[120ms] hover:bg-surface-3 hover:text-text focus-visible:bg-surface-3 focus-visible:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="apps-glass-tile group flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2 text-text transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 ring-1 ring-border/60">
+                  <span className="apps-glass-icon flex h-11 w-11 items-center justify-center rounded-full transition-transform duration-150 motion-safe:group-hover:scale-105">
                     <AppIcon app={a} />
                   </span>
-                  <span className="w-full truncate text-center text-[10px] font-medium leading-[14px]">{a.name}</span>
+                  <span className="w-full truncate text-center text-[11px] font-medium leading-[14px]">{a.name}</span>
                 </a>
               ))}
             </div>
