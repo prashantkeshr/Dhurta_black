@@ -12,6 +12,11 @@ type Boot = { percent: number; summary: string }
 interface Sample { down: number; up: number }
 
 const EVERY = 2000, KEEP = 60
+/** How strong the background glow is and how fast it moves, both 0 to 100. */
+interface Look { glow: number; speed: number }
+const DEFAULT_LOOK: Look = { glow: 80, speed: 40 }
+/** Seconds for one pulse of the glow: 14 at the slowest, 2 at the fastest (never a flicker). */
+const beat = (speed: number) => 14 - speed * .12
 const api = () => window.dhurta
 const names = new Intl.DisplayNames(['en'], { type: 'region' })
 const country = (cc: string) => { try { return cc ? names.of(cc) ?? cc : 'Unknown place' } catch { return cc } }
@@ -30,6 +35,8 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
   const [engine, setEngine] = useState(DEFAULT_ENGINE)
   const [custom, setCustom] = useState('')
   const [text, setText] = useState('')
+  const [look, setLook] = useState<Look>(DEFAULT_LOOK)
+  const changeLook = (l: Look) => { setLook(l); api().setSetting('ghostLook', JSON.stringify(l)) }
   const last = useRef<{ read: number; written: number; at: number } | null>(null)
   const route = useRef('')
 
@@ -43,6 +50,10 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
     api().getSetting('customSearchUrl').then(v => setCustom(v ?? '')).catch(() => {})
     api().getSetting('torExitNode').then(v => setExit(v || 'any')).catch(() => {})
     api().getTorBootstrapProgress().then(setBoot).catch(() => {})
+    api().getSetting('ghostLook').then(v => {
+      const l = JSON.parse(v || '{}'), num = (n: unknown, d: number) => typeof n === 'number' && n >= 0 && n <= 100 ? n : d
+      setLook({ glow: num(l.glow, DEFAULT_LOOK.glow), speed: num(l.speed, DEFAULT_LOOK.speed) })
+    }).catch(() => {})
     let told = -1
     const onBoot = (...a: unknown[]) => {
       const p = a[0] as Boot
@@ -115,7 +126,10 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
   const exitName = hops.length ? country(hops[hops.length - 1].country) : null
 
   return (
-    <div className="ghost-home relative h-full w-full select-none overflow-y-auto" data-ghost-home>
+    <div className="ghost-home relative h-full w-full select-none overflow-hidden" data-ghost-home>
+      <div aria-hidden className="ghost-glow" data-moving={look.speed > 0} style={{ '--glow': look.glow / 100, '--beat': `${beat(look.speed)}s` } as React.CSSProperties}><i /><i /></div>
+      <div className="ghost-scroll relative h-full overflow-y-auto">
+      <GlowControl look={look} onChange={changeLook} />
       <div className="relative mx-auto flex max-w-[1240px] flex-col gap-8 px-6 pb-12 pt-10">
         <header className="flex flex-col items-center gap-5">
           <div className="flex items-center gap-4">
@@ -152,7 +166,7 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
             </label>
             <button type="button" className="ghost-btn" disabled={!ready || !!busy} onClick={() => act(newRoute())}>{busy === 'route' ? 'Changing…' : 'New identity'}</button>
           </div>
-          <div className="relative mt-4"><Rain /><RouteMap hops={hops.map(h => h.country)} /></div>
+          <div className="relative mt-4"><Rain speed={look.speed} /><RouteMap hops={hops.map(h => h.country)} /></div>
           <Hops hops={hops} ready={ready} />
         </section>
 
@@ -189,12 +203,41 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
           <section className="ghost-panel flex flex-col"><h2 className="mb-3">Command line</h2><div className="min-h-0 flex-1"><OmniTerminal lines={lines} commands={commands} print={print} clear={() => setLines([])} /></div></section>
         </div>
       </div>
+      </div>
+    </div>
+  )
+}
+
+function GlowControl({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('pointerdown', out); window.addEventListener('keydown', esc)
+    return () => { window.removeEventListener('pointerdown', out); window.removeEventListener('keydown', esc) }
+  }, [open])
+  return (
+    <div ref={box} className="absolute right-5 top-4 z-10" data-glow>
+      <button type="button" className="ghost-btn" aria-expanded={open} onClick={() => setOpen(o => !o)}>Adjust glow</button>
+      {open && (
+        <div role="group" aria-label="Background glow" className="absolute right-0 top-[calc(100%+8px)] w-[250px] rounded-xl border border-border bg-surface-2 p-4 shadow-2xl">
+          {([['glow', 'Strength', look.glow ? `${look.glow}%` : 'Off'], ['speed', 'Frequency', look.speed ? `${look.speed}%` : 'Still']] as const).map(([k, label, shown]) => (
+            <label key={k} className="mb-4 block text-[12px]">
+              <span className="flex justify-between"><span>{label}</span><span className="font-mono text-text-dim">{shown}</span></span>
+              <input type="range" min={0} max={100} step={5} value={look[k]} onChange={e => onChange({ ...look, [k]: Number(e.target.value) })} className="mt-2 w-full" />
+            </label>
+          ))}
+          <button type="button" className="ghost-btn w-full" onClick={() => onChange(DEFAULT_LOOK)}>Reset</button>
+        </div>
+      )}
     </div>
   )
 }
 
 /** Falling hex digits behind the map. Still when the system asks for less motion. */
-function Rain() {
+function Rain({ speed }: { speed: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const cv = ref.current, c = cv?.getContext('2d'), box = cv?.parentElement
@@ -219,9 +262,10 @@ function Rain() {
     }
     size()
     const ro = new ResizeObserver(() => { if (cv.width !== box.clientWidth || cv.height !== box.clientHeight) size() }); ro.observe(box)
-    const t = still ? 0 : window.setInterval(step, 110)
+    // A step every 330 ms at the slowest, every 50 ms at the fastest.
+    const t = still || !speed ? 0 : window.setInterval(step, 330 - speed * 2.8)
     return () => { ro.disconnect(); clearInterval(t) }
-  }, [])
+  }, [speed])
   return <div aria-hidden className="ghost-rain pointer-events-none absolute -inset-y-4 inset-x-0"><canvas ref={ref} className="absolute left-0 top-0" /></div>
 }
 

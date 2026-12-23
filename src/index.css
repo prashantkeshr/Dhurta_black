@@ -533,13 +533,24 @@ button:focus-visible > .ntp-tile, .ntp-card:focus-visible { outline: 2px solid r
 }
 /* ── Ghost mode ────────────────────────────────────────────────────────────── */
 .ghost-on { background: radial-gradient(circle at 50% 58%, rgb(var(--color-neon) / .42), rgb(var(--color-neon) / .12) 52%, transparent 76%); }
-/* The Ghost home: always dark, calm slate with a little terminal mint and a soft red glow. */
+/* The Ghost home: always dark, calm slate with a little terminal mint. */
 .ghost-home {
   --color-obsidian: 9 13 17; --color-surface: 15 21 26; --color-surface2: 22 30 37; --color-surface3: 32 43 51; --color-border: 38 54 62;
   --color-text: 233 238 246; --color-text-dim: 168 180 199; --color-muted: 140 153 174; --color-neon: 240 96 116; --color-success: 128 213 172; --color-danger: 243 142 153; --omni: 104 219 186;
   color-scheme: dark; color: rgb(var(--color-text));
-  background: radial-gradient(ellipse 75% 460px at 50% -40px, rgb(214 40 72 / .24), rgb(150 26 54 / .09) 48%, transparent 78%) no-repeat, rgb(var(--color-obsidian));
+  background: rgb(var(--color-obsidian));
 }
+/* Red from above, neon blue-green from the right. --glow is the strength, --beat the time of one pulse; both are set by the person. */
+.ghost-glow { position: absolute; inset: 0; pointer-events: none; opacity: var(--glow, 1); }
+.ghost-glow i { position: absolute; inset: 0; }
+.ghost-glow i:first-child { background: radial-gradient(ellipse 70% 60% at 50% -5%, rgb(255 31 75 / .26), transparent 70%); }
+.ghost-glow i:last-child { background: radial-gradient(ellipse 42% 72% at 104% 46%, rgb(0 232 214 / .24), transparent 72%); }
+@media (prefers-reduced-motion: no-preference) {
+  .ghost-glow[data-moving="true"] i { animation: ghost-beat var(--beat, 8s) ease-in-out infinite; }
+  .ghost-glow[data-moving="true"] i:last-child { animation-delay: calc(var(--beat, 8s) / -2); }
+}
+@keyframes ghost-beat { 50% { opacity: .45; } }
+.ghost-home input[type="range"] { accent-color: rgb(var(--omni)); }
 .ghost-panel { min-width: 0; border-radius: 14px; border: 1px solid rgb(var(--omni) / .14); background: rgb(var(--color-surface) / .94); padding: 20px 22px; }
 .ghost-home h2 { font: 600 14px 'JetBrains Mono Variable', Consolas, monospace; }
 .ghost-home h2::before { content: '// '; color: rgb(var(--omni)); }
