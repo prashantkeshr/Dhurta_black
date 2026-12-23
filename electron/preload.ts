@@ -25,7 +25,7 @@ const VALID_CHANNELS = new Set([
   'tab:readerChanged',
   'permission:notify',
   'captcha:detected',
-  'media:detected', 'media:job', 'media:installProgress',
+  'media:detected', 'media:job', 'media:enabledChanged', 'media:installProgress',
   'tab:hasVideo', 'pip:error', 'tab:detached', 'tab:attached',
   'shortcut:forward',
 ])
@@ -173,8 +173,11 @@ contextBridge.exposeInMainWorld('dhurta', {
   // Media download (video/audio detection + yt-dlp)
   mediaDownload:          (url: string)   => ipcRenderer.invoke('media:download', url),
   mediaYtdlpAvailable:    ()              => ipcRenderer.invoke('media:ytdlpAvailable'),
-  mediaProbe:             (opts: { tabId: number; url?: string; refresh?: boolean }) => ipcRenderer.invoke('media:probe', opts),
-  mediaStart:             (opts: { tabId: number; url?: string; title?: string; choice: unknown }) => ipcRenderer.invoke('media:start', opts),
+  mediaGetEnabled:        ()              => ipcRenderer.invoke('media:getEnabled'),
+  mediaSetEnabled:        (on: boolean)   => ipcRenderer.invoke('media:setEnabled', on),
+  mediaRecord:            (opts: { tabId: number; audioOnly?: boolean }) => ipcRenderer.invoke('media:record', opts),
+  mediaProbe:             (opts: { tabId: number; url?: string; refresh?: boolean; useSignIn?: boolean }) => ipcRenderer.invoke('media:probe', opts),
+  mediaStart:             (opts: { tabId: number; url?: string; title?: string; choice: unknown; useSignIn?: boolean }) => ipcRenderer.invoke('media:start', opts),
   mediaCancel:            (id: string) => ipcRenderer.invoke('media:cancel', id),
   mediaJobs:              () => ipcRenderer.invoke('media:jobs'),
   mediaClearJobs:         () => ipcRenderer.invoke('media:clearJobs'),
@@ -253,8 +256,8 @@ contextBridge.exposeInMainWorld('dhurta', {
   getConsoleErrors: (tabId: number) => ipcRenderer.invoke('ai:getConsoleErrors', tabId),
 
   // Notification permission — respond to a pending request
-  respondPermission: (tabId: number, origin: string, allow: boolean, remember: boolean) =>
-    ipcRenderer.invoke('permission:respond', tabId, origin, allow, remember),
+  respondPermission: (tabId: number, origin: string, kind: string, allow: boolean, remember: boolean) =>
+    ipcRenderer.invoke('permission:respond', tabId, origin, kind, allow, remember),
   forgetPermission: (origin: string) => ipcRenderer.invoke('permission:forget', origin),
 
   // Tor new circuit (shortcut exposed for CAPTCHA helper)

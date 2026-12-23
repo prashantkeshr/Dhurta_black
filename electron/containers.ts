@@ -12,12 +12,8 @@ export function partitionForContainer(containerId: number | null): string {
 export function touchContainerSession(containerId: number) {
   const partition = partitionForContainer(containerId)
   const s = session.fromPartition(partition)
-  // Same permission baseline main.ts gives persist:default. Per-tab handlers set
-  // in ipc.ts (notification prompts, JS nuke) replace it once a tab is attached.
-  s.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const blocked = ['geolocation', 'camera', 'microphone']
-    callback(!blocked.includes(permission))
-  })
+  // Refuse everything until a tab installs the policy in permissions.ts.
+  s.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   return s
 }
 

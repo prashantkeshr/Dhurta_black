@@ -41,8 +41,8 @@ export function buildBaselineScript(
   def(window, 'devicePixelRatio', ${s.devicePixelRatio});
   def(window, 'outerWidth', ${s.width});
   def(window, 'outerHeight', ${s.availHeight});
-  def(window, 'innerWidth', ${s.width});
-  def(window, 'innerHeight', ${s.availHeight});
+  // innerWidth/innerHeight stay real: pages lay themselves out with them, and CSS
+  // media queries report the true size anyway.
   // Hardware
   def(navigator, 'hardwareConcurrency', ${n.hardwareConcurrency});
   def(navigator, 'deviceMemory', ${n.deviceMemory});

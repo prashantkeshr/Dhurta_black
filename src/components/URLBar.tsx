@@ -91,7 +91,7 @@ export default function URLBar({
   useEffect(() => {
     if (!isElectron) return
     const onErr = (msg: string) => {
-      setPipNote(msg || 'Picture-in-picture failed')
+      setPipNote(msg || 'Could not pop out the video')
       clearTimeout(pipNoteTimer.current)
       pipNoteTimer.current = setTimeout(() => setPipNote(null), 5000)
     }
@@ -366,7 +366,7 @@ export default function URLBar({
         {(hasVideo || pipActive) && (
           <BarBtn
             onClick={() => { if (isElectron) { setPipNote(null); window.dhurta.pipVideoMode() } }}
-            title={pipActive ? 'Exit picture-in-picture (Alt+P)' : 'Picture-in-picture (Alt+P)'}
+            title={pipActive ? 'Close video pop-up (Alt+P)' : 'Pop out video (Alt+P)'}
             active={pipActive}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>

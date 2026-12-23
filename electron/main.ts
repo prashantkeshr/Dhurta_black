@@ -16,6 +16,7 @@ import { setupAdBlocker } from './adBlocker'
 import { registerIpcHandlers, saveSession, loadInstalledExtensions, setupWindowListeners } from './ipc'
 import { shutdownAllTools } from './tools'
 import { setupAutoUpdater } from './updater'
+import { BROWSER_UA } from './userAgent'
 
 const isDev = !app.isPackaged
 
@@ -29,7 +30,7 @@ app.commandLine.appendSwitch('enable-unsafe-webgpu')
 
 // Strip "Electron/x.x" from the UA for all requests that happen before a session
 // is fully initialized (extension requests, initial resource loads, etc.).
-app.userAgentFallback = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36'
+app.userAgentFallback = BROWSER_UA
 
 // ── Privacy hardening at the Chromium engine level ────────────────────────────
 // These switches enforce privacy constraints that JS-level spoofing cannot cover
@@ -205,14 +206,9 @@ app.whenReady().then(async () => {
     console.error('[Dhurta] AdBlocker failed:', e)
   }
 
-  // Hard-block sensitive permissions for all regular BrowserView sessions.
-  // Ghost sessions have their own stricter handler in createBrowserView().
-  // NOTE: 'media' is intentionally NOT blocked — it is required for EME/DRM
-  // and video autoplay on sites like YouTube, Netflix, and Twitch.
-  session.fromPartition('persist:default').setPermissionRequestHandler((_wc, permission, cb) => {
-    const blocked = ['geolocation', 'camera', 'microphone']
-    cb(!blocked.includes(permission))
-  })
+  // Site permissions are decided in electron/permissions.ts. Until a tab installs
+  // that policy on its session, refuse everything.
+  session.fromPartition('persist:default').setPermissionRequestHandler((_wc, _permission, cb) => cb(false))
 
   registerIpcHandlers()
 

@@ -100,7 +100,7 @@ const STEPS: Step[] = [
   {
     icon: 'sidebar/ai',
     title: 'AI assistant & media',
-    body: 'Ask about the page you are on with a local model or Ollama on localhost. The Media Downloader saves video and audio from pages after you approve installing its tools.',
+    body: 'Ask about the page you are on with a local model or Ollama on localhost. The Media Downloader records or saves video and audio from pages. It is off until you turn it on.',
     tone: 'secondary',
     access: [{ how: 'AI Assistant', keys: ['Ctrl', 'Shift', 'A'] }, { how: 'Media Downloader (sidebar)' }],
   },

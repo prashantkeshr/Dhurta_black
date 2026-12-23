@@ -11,7 +11,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { Session } from 'electron'
-import { PORTS, CHROME_UA, SETTINGS, NetContext } from './types'
+import { PORTS, SETTINGS, NetContext } from './types'
+import { BROWSER_UA, GHOST_UA } from '../userAgent'
 
 // Privacy-relevant request-header normalization shared by ghost tabs and
 // anti-fingerprint normal tabs. Applied on EVERY outbound request:
@@ -67,7 +68,7 @@ export function applyGhostPermissionsAndHeaders(ctx: NetContext, sess: Session):
 
   // Strip "Electron/x.x" from the UA — sites that detect Electron render broken,
   // and a unique Electron UA is itself a fingerprint. Present as plain Chrome.
-  sess.setUserAgent(CHROME_UA)
+  sess.setUserAgent(GHOST_UA)
 }
 
 // Route a session through the bundled Tor SOCKS listener.
@@ -107,13 +108,7 @@ export async function hardenNormalSession(ctx: NetContext, sess: Session): Promi
   const ipRotation = ctx.getSetting(SETTINGS.ipRotation) === 'true'
 
   if (antiFingerprint) {
-    // Deny only geolocation here (media stays available for normal browsing —
-    // video calls, etc.). Geolocation is the one permission that leaks a precise
-    // real-world position no proxy can hide, so it goes regardless of IP spoofing.
-    sess.setPermissionRequestHandler((_wc, permission, cb) => {
-      if (permission === 'geolocation') cb(false)
-      else cb(true)
-    })
+    // Location is refused for these sessions by the policy in permissions.ts.
     // Same header normalization as ghost mode — without it the anti-fingerprint
     // JS spoof of navigator.language is contradicted by the real-locale
     // Accept-Language header, and that contradiction fingerprints the session.
@@ -134,8 +129,7 @@ export async function hardenNormalSession(ctx: NetContext, sess: Session): Promi
     await sess.setProxy({ proxyRules: 'direct://' })
   }
 
-  // Plain Chrome UA for the same reason as ghost mode.
-  sess.setUserAgent(CHROME_UA)
+  sess.setUserAgent(BROWSER_UA)
 }
 
 // ── WebRTC IP-handling policy (pure) ─────────────────────────────────────────

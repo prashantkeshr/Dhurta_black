@@ -35,6 +35,9 @@ import {
   dbGetContainers, dbCreateContainer, dbUpdateContainer, dbDeleteContainer,
   clearContainerData, partitionForContainer, touchContainerSession,
 } from './containers'
+import { installIpcGuard, markAsPage } from './ipcGuard'
+import { installPermissionPolicy, answerPermission, dropPermissionRequests, storedKey, type PermissionDeps, type PromptKind } from './permissions'
+import { armPlayer, playerWindowFor, takeArmedPlayer, attachPlayerWindow, openPlayer, closePlayer, isPlayerOpen, onPlayerMessage } from './playerWindow'
 import { startMcpServer, stopMcpServer, getMcpStatus } from './mcp-server'
 import { getProfiles, createProfile, deleteProfile, switchProfile } from './profiles'
 
@@ -182,7 +185,7 @@ async function _removeExtFromSessions(id: string): Promise<void> {
 // act in the one with the best candidate. Both calls pass userGesture=true:
 // Chromium rejects requestPictureInPicture/requestWindow without activation.
 const PIP_PROBE_JS = `(function(){
-  var inPip = !!document.pictureInPictureElement || !!(window.documentPictureInPicture && window.documentPictureInPicture.window)
+  var inPip = !!document.pictureInPictureElement
   var best = 0, vids = document.querySelectorAll('video')
   for (var i = 0; i < vids.length; i++) {
     var v = vids[i], r = v.getBoundingClientRect()
@@ -192,15 +195,7 @@ const PIP_PROBE_JS = `(function(){
   return { inPip: inPip, score: best }
 })()`
 const PIP_TOGGLE_JS = `(function(){
-  var d = { handled: false }
-  try { window.dispatchEvent(new CustomEvent('__dhurta_pip_toggle', { detail: d })) } catch (_) {}
   function fail(e) { return { error: String((e && e.message) || e || 'Picture-in-Picture failed') } }
-  if (d.handled) {
-    if (d.error) return { error: d.error }
-    return Promise.resolve(d.promise).then(function (a) { return { ok: true, action: a || 'enter' } }, fail)
-  }
-  // Frames without Dhurta's page script (iframes): native PiP.
-  if (window.documentPictureInPicture && window.documentPictureInPicture.window) { window.documentPictureInPicture.window.close(); return { ok: true, action: 'exit' } }
   if (document.pictureInPictureElement) return document.exitPictureInPicture().then(function () { return { ok: true, action: 'exit' } }, fail)
   var best = null, bestS = 0, vids = document.querySelectorAll('video')
   for (var i = 0; i < vids.length; i++) {
@@ -228,10 +223,17 @@ async function _probePipFrames(wc: Electron.WebContents): Promise<Array<{ frame:
 }
 
 async function togglePipInWebContents(wc: Electron.WebContents): Promise<{ ok?: boolean; action?: string; error?: string }> {
+  if (isPlayerOpen(wc)) { closePlayer(wc); return { ok: true, action: 'exit' } }
   const probes = await _probePipFrames(wc)
   if (!probes.length) return { error: 'This page cannot be reached.' }
   const target = probes.find(p => p.inPip) ?? probes.reduce((a, b) => (b.score > a.score ? b : a))
   if (!target.inPip && target.score <= 0) return { error: 'No video found on this page.' }
+  // Videos in the page itself get the pop-up player. Embedded (iframe) and
+  // copy-protected videos can't be mirrored, so they use the system pop-up.
+  if (!target.inPip && target.frame === wc.mainFrame) {
+    const r = await openPlayer(wc)
+    if (!r.needNative) return r
+  }
   try {
     const r = await target.frame.executeJavaScript(PIP_TOGGLE_JS, true)
     return r && typeof r === 'object' ? r : { error: 'Picture-in-Picture failed' }
@@ -979,7 +981,7 @@ async function createBrowserView(ghost: boolean, containerId: number | null = nu
       preload: require('path').join(__dirname, 'webviewPreload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,        // preload needs Node/require; contextIsolation keeps page isolated
+      sandbox: true,
       session: sess,
       webSecurity: true,
       additionalArguments,
@@ -998,6 +1000,7 @@ async function createBrowserView(ghost: boolean, containerId: number | null = nu
     view.webContents.setWebRTCIPHandlingPolicy(webrtcPolicy)
   }
 
+  markAsPage(view.webContents)
   return { view, ghostRail }
 }
 
@@ -1012,6 +1015,18 @@ function safeSend(win: BrowserWindow, channel: string, ...args: unknown[]): void
 // read by the AI panel's "Inject page console errors".
 interface ConsoleEntry { level: 'warning' | 'error'; message: string; source: string; line: number; timestamp: number }
 const consoleLogs = new Map<number, ConsoleEntry[]>()
+
+const permissionDeps: PermissionDeps = {
+  tabFor: wc => {
+    if (!wc) return undefined
+    const all = [...tabs.values(), ...(popoutTab ? [popoutTab] : [])]
+    return all.find(t => !t.view.webContents.isDestroyed() && t.view.webContents.id === wc.id)
+  },
+  antiFingerprint: () => getSecurityFlag('security_antiFingerprint'),
+  getSetting: key => (getDb().prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null,
+  setSetting: (key, value) => { getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value) },
+  notify: req => { const w = getMainWindow(); if (w) safeSend(w, 'permission:notify', req) },
+}
 
 function attachViewEvents(tab: Tab) {
   const win = getMainWindow()
@@ -1353,8 +1368,12 @@ function attachViewEvents(tab: Tab) {
   // Popup windows: explicitly-sized popups (OAuth, install dialogs, payment flows, etc.)
   // open as real child BrowserWindows with alwaysOnTop so they appear above the BrowserView.
   // Large or unsized opens become new tabs instead.
-  wc.setWindowOpenHandler(({ url, features }) => {
-    if (!url || url.startsWith('about:')) return { action: 'deny' }
+  wc.setWindowOpenHandler(({ url, features, frameName }) => {
+    // The pop-up player, and only when our own preload just asked for it.
+    const player = takeArmedPlayer(wc, frameName)
+    if (player && url === 'about:blank') return { action: 'allow', overrideBrowserWindowOptions: player }
+    // Pages may only open web addresses: never files, internal pages or scripts.
+    if (!/^(https?|blob):/i.test(url)) return { action: 'deny' }
     // Parse width/height tolerantly — some sites use "width = 600" with spaces
     const fw = parseInt(features.replace(/\s/g, '').match(/width=(\d+)/i)?.[1] ?? '0', 10)
     const fh = parseInt(features.replace(/\s/g, '').match(/height=(\d+)/i)?.[1] ?? '0', 10)
@@ -1376,7 +1395,7 @@ function attachViewEvents(tab: Tab) {
             preload: path.join(__dirname, 'webviewPreload.js'),
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false,
+            sandbox: true,
             session: tab.view.webContents.session,
           },
         },
@@ -1392,7 +1411,17 @@ function attachViewEvents(tab: Tab) {
   })
 
   // Attach right-click context menu to any popup created via setWindowOpenHandler
-  wc.on('did-create-window', (popupWin) => {
+  wc.on('did-create-window', (popupWin, { frameName }) => {
+    markAsPage(popupWin.webContents)
+    if (attachPlayerWindow(wc, popupWin, frameName, {
+      onOpen: title => { const w = getMainWindow(); if (w) safeSend(w, 'pip:opened', title) },
+      onClose: () => { const w = getMainWindow(); if (w) safeSend(w, 'pip:closed') },
+    })) return
+    // A site's popup may not open further windows of its own.
+    popupWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:/i.test(url)) safeSend(win, 'tab:openUrl', { url, ghost: tab.ghost, containerId: tab.containerId })
+      return { action: 'deny' }
+    })
     popupWin.webContents.on('context-menu', (_e, params) => {
       const items: Electron.MenuItemConstructorOptions[] = []
       if (params.isEditable) {
@@ -1464,8 +1493,17 @@ function attachViewEvents(tab: Tab) {
 
   // HTML5 fullscreen via preload's fullscreenchange listener (more reliable than
   // enter-html-full-screen which sometimes doesn't fire for shadow-DOM video players)
+  wc.on('ipc-message-sync', (e, channel, ...args) => {
+    if (channel === 'player:arm') e.returnValue = armPlayer(wc, args[0])
+  })
   wc.on('ipc-message', (_e, channel, ...args) => {
     const w = getMainWindow()
+    if (onPlayerMessage(wc, channel, args)) return
+    if (channel === 'player:back') {
+      closePlayer(wc)
+      if (w && tabs.has(tab.id)) { showTab(tab.id); safeSend(w, 'tab:attached', { id: tab.id }); if (w.isMinimized()) w.restore(); w.focus(); w.moveTop() }
+      return
+    }
     if (channel === 'view:fullscreenEnter') {
       if (!w) return
       tab.view.setAutoResize({ width: false, height: false })
@@ -1487,8 +1525,6 @@ function attachViewEvents(tab: Tab) {
       // Page-first shortcut the page didn't use — only from the active tab in the main window.
       const sc = _pageShortcut(args[0])
       if (sc && w && tab.id === activeTabId && popoutTab?.id !== tab.id) safeSend(w, 'shortcut:forward', sc)
-    } else if (channel === 'window:focusMain') {
-      if (w) { if (w.isMinimized()) w.restore(); w.focus(); w.moveTop() }
     }
   })
 
@@ -1543,26 +1579,10 @@ function attachViewEvents(tab: Tab) {
   })
 
   // ── Notification permission prompt ──────────────────────────────────────────
-  // Store pending callbacks keyed by origin so the renderer can respond async.
-  const pendingPermissions = new Map<string, (allow: boolean) => void>()
-
-  wc.session.setPermissionRequestHandler((reqWc, permission, callback, details) => {
-    if (permission !== 'notifications') { callback(true); return }
-    const origin = details?.requestingUrl
-      ? new URL(details.requestingUrl).origin
-      : reqWc.getURL() ? new URL(reqWc.getURL()).origin : ''
-    if (!origin) { callback(false); return }
-
-    // Check stored decision first
-    const db = getDb()
-    const stored = db.prepare("SELECT value FROM settings WHERE key = ?").get(`perm_notify_${origin}`) as { value: string } | undefined
-    if (stored?.value === 'allow') { callback(true); return }
-    if (stored?.value === 'deny')  { callback(false); return }
-
-    // Queue and ask renderer
-    pendingPermissions.set(origin, (allow: boolean) => callback(allow))
-    safeSend(win, 'permission:notify', { tabId: tab.id, origin })
-  })
+  // One policy for the whole session; see electron/permissions.ts.
+  installPermissionPolicy(wc.session, permissionDeps)
+  wc.on('did-navigate', () => dropPermissionRequests(tab.id))
+  wc.once('destroyed', () => dropPermissionRequests(tab.id))
 
   // ── CAPTCHA detection ───────────────────────────────────────────────────────
   // Fires after did-stop-loading checks for common CAPTCHA challenge signatures.
@@ -1598,7 +1618,6 @@ function attachViewEvents(tab: Tab) {
   // ── Answer renderer permission response ────────────────────────────────────
   // Handled below in the main ipcMain.handle block as 'permission:respond'.
   // We expose the pending map via a closure captured on the tab object.
-  ;(tab as any)._pendingPermissions = pendingPermissions
 
   // Right-click context menu — native OS menu that renders above the BrowserView
   wc.on('context-menu', (_e, params) => {
@@ -1999,6 +2018,10 @@ function setupDownloadTracking() {
 const VIDEO_MIME_RE = /^(video\/|audio\/|application\/(x-mpegURL|vnd\.apple\.mpegurl|dash\+xml|x-mpeg))/i
 const STREAM_EXT_RE = /\.(m3u8|mpd|ts|mp4|webm|mkv|mov|avi|flv|opus|m4a|m4v)(\?|$)/i
 
+// The Media Downloader's switch. Off by default, and while it is off nothing
+// inspects responses, scans pages or runs a download.
+let mediaEnabled = false
+
 const _mediaSeenUrls  = new Map<string, number>()   // url → timestamp
 const MEDIA_TTL_MS    = 30_000
 
@@ -2104,6 +2127,7 @@ function _attachMediaSniffSession(sess: Electron.Session) {
     { urls: ['http://*/*', 'https://*/*'] },
     (details) => {
       _netOnResponseStarted(details)
+      if (!mediaEnabled) return
       try {
         const ct = (details.responseHeaders?.['content-type']?.[0] || '').toLowerCase()
         const url = details.url
@@ -2160,6 +2184,7 @@ export function saveSession() {
 }
 
 export function registerIpcHandlers() {
+  installIpcGuard()
   // All security features are STRICTLY off by default — never activate until the user explicitly enables them.
   // INSERT OR IGNORE seeds false rows on first run without overwriting any value the user has set.
   const SECURITY_DEFAULTS: [string, string][] = [
@@ -2402,11 +2427,12 @@ export function registerIpcHandlers() {
 
   // Close PiP from the tab-bar chip — executes JS in the active BrowserView
   ipcMain.handle('pip:close', () => {
+    const open = playerWindowFor()
+    if (open) { open.close(); return }
     const tab = tabs.get(activeTabId)
     if (!tab || tab.view.webContents.isDestroyed()) return
     for (const frame of tab.view.webContents.mainFrame.framesInSubtree) {
       frame.executeJavaScript(`(function(){
-        if (window.documentPictureInPicture && window.documentPictureInPicture.window) window.documentPictureInPicture.window.close()
         if (document.pictureInPictureElement) document.exitPictureInPicture().catch(function(){})
       })()`).catch(() => {})
     }
@@ -2686,22 +2712,15 @@ export function registerIpcHandlers() {
   })
 
   // Notification permission response from renderer (Allow / Deny + optionally remember)
-  ipcMain.handle('permission:respond', (_e, tabId: number, origin: string, allow: boolean, remember: boolean) => {
-    const tab = tabs.get(tabId)
-    const cb = (tab as any)?._pendingPermissions?.get(origin)
-    if (cb) {
-      cb(allow)
-      ;(tab as any)._pendingPermissions.delete(origin)
-    }
-    if (remember) {
-      getDb().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(`perm_notify_${origin}`, allow ? 'allow' : 'deny')
-    }
+  ipcMain.handle('permission:respond', (_e, tabId: number, origin: string, kind: PromptKind, allow: boolean, remember: boolean) => {
+    answerPermission(permissionDeps, tabId, origin, kind, allow, remember)
     return allow
   })
 
   // Forget a stored notification permission for an origin
   ipcMain.handle('permission:forget', (_e, origin: string) => {
-    getDb().prepare("DELETE FROM settings WHERE key = ?").run(`perm_notify_${origin}`)
+    const kinds: PromptKind[] = ['notifications', 'camera', 'microphone', 'camera-microphone', 'geolocation', 'clipboard-read']
+    for (const kind of kinds) getDb().prepare('DELETE FROM settings WHERE key = ?').run(storedKey(origin, kind))
   })
 
   // AI assistant — extract readable page text for local LLM
@@ -2730,6 +2749,7 @@ export function registerIpcHandlers() {
 
   // Media — scan active tab for <video>/<audio> src elements
   ipcMain.handle('media:scanPage', async (_e, tabId: number) => {
+    if (!mediaEnabled) return { items: [] }
     const tab = tabs.get(tabId)
     if (!tab) return { items: [] }
     try {
@@ -2894,12 +2914,6 @@ export function registerIpcHandlers() {
     const tab = tabs.get(tabId)
     if (!tab) return
     tab.jsDisabled = !tab.jsDisabled
-    tab.view.webContents.session.setPermissionRequestHandler(
-      (_wc, perm, cb) => {
-        if (tab.jsDisabled && perm === 'geolocation') cb(false)
-        else cb(true)
-      }
-    )
     tab.view.webContents.executeJavaScript(
       tab.jsDisabled
         ? `document.querySelectorAll('script').forEach(s=>s.remove())`
@@ -3981,7 +3995,20 @@ export function registerIpcHandlers() {
   // ── Media download IPC ────────────────────────────────────────────────────
   // Direct download: hand off to Electron's built-in downloader (same as right-
   // click → "Save as") which uses the existing download tracking / panel.
+  mediaEnabled = permissionDeps.getSetting('mediaDownloaderEnabled') === 'true'
+  ipcMain.handle('media:getEnabled', () => mediaEnabled)
+  ipcMain.handle('media:setEnabled', (_e, on: boolean) => {
+    mediaEnabled = on === true
+    permissionDeps.setSetting('mediaDownloaderEnabled', String(mediaEnabled))
+    if (!mediaEnabled) { _mediaSeenUrls.clear(); stopAllMediaJobs() }
+    const w = getMainWindow()
+    if (w) safeSend(w, 'media:enabledChanged', mediaEnabled)
+    return mediaEnabled
+  })
+
   ipcMain.handle('media:download', async (_e, url: string) => {
+    if (!mediaEnabled) return { ok: false, error: 'Media Downloader is off.' }
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return { ok: false, error: 'Only web addresses can be downloaded.' }
     const win = getMainWindow()
     if (!win) return { ok: false, error: 'no window' }
     try {
@@ -4000,6 +4027,7 @@ export function registerIpcHandlers() {
   ipcMain.handle('media:ytdlpAvailable', async () => (await getMediaToolsStatus()).ytdlp.installed)
   ipcMain.handle('media:toolsStatus', () => getMediaToolsStatus())
   ipcMain.handle('media:installTools', (_e, opts?: { updateYtdlp?: boolean }) => {
+    if (!mediaEnabled) return { ok: false, error: 'Media Downloader is off.' }
     const win = getMainWindow()
     return installMediaTools(win, { updateYtdlp: !!opts?.updateYtdlp }, p => {
       if (win && !win.isDestroyed()) win.webContents.send('media:installProgress', p)
@@ -4010,7 +4038,8 @@ export function registerIpcHandlers() {
   registerSensesIpc()
 
   // Quality picker + yt-dlp jobs (electron/mediaDownloader.ts)
-  registerMediaDownloaderIpc({
+  const stopAllMediaJobs = registerMediaDownloaderIpc({
+    isEnabled: () => mediaEnabled,
     getTab: (tabId: number) => {
       const t = tabs.get(tabId)
       if (!t || t.view.webContents.isDestroyed()) return null

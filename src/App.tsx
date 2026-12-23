@@ -657,7 +657,7 @@ export default function App() {
     action('search-tabs',  'Search open tabs',        () => setTabSearchOpen(true), { shortcut: 'Ctrl+Shift+K' })
     action('reload',       'Reload page',             () => api().reload(activeTabId), { shortcut: 'F5', keywords: 'refresh' })
     action('find',         'Find in page',            () => window.dispatchEvent(new CustomEvent('dhurta:findInPage')), { shortcut: 'Ctrl+F' })
-    action('pip',          'Picture-in-picture video', () => api().pipVideoMode(), { shortcut: 'Alt+P', keywords: 'pip float video' })
+    action('pip',          'Pop out video', () => api().pipVideoMode(), { shortcut: 'Alt+P', keywords: 'pip float video' })
     action('popout',       'Pop out page',            () => api().pipOpenPage(), { keywords: 'float window always on top' })
     action('print',        'Print…',                  () => api().printPage(), { shortcut: 'Ctrl+P' })
     action('fullscreen',   'Toggle full screen',      () => api().toggleFullscreen(), { shortcut: 'F11' })

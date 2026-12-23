@@ -1063,11 +1063,11 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                     ],
                   },
                   {
-                    icon: '🍿', title: 'Picture-in-Picture',
+                    icon: '🍿', title: 'Video pop-up player',
                     lines: [
-                      'Hover over any video on a page — a ⧉ button appears in the top-right corner of the video.',
-                      'Click it to pop the video into a floating overlay window that stays on top of all apps.',
-                      'The overlay has its own back/forward buttons and an "open in main window" control.',
+                      'Move the pointer over any video: a small icon appears at its top. Click it, or press Alt+P, to float the video above every app.',
+                      'The pop-up has play/pause, 10-second skip, a seek bar, volume, speed, and a transparency slider. Space, arrow keys and M work too.',
+                      'Embedded (iframe) and copy-protected videos open in the simpler system pop-up instead.',
                     ],
                   },
                 ].map(({ icon, title, lines }) => (

@@ -1,13 +1,19 @@
 // Media downloader: lists the qualities a page offers (yt-dlp -J), then
 // downloads the one the user picks with live progress and cancel.
 //
-// yt-dlp runs with the tab's own cookies and proxy, so signed-in / age-gated /
-// region-locked videos work the same as in the tab, and VPN/Tor routing is
-// respected. Ghost tabs never hand their cookies to disk.
+// Three ways to save, from least to most intrusive for the site:
+//   1. a direct media file    → the browser's own downloader (ipc.ts)
+//   2. record what is playing → no extra requests at all (videoPlayer.js)
+//   3. yt-dlp                 → runs only when the user clicks for it
+//
+// yt-dlp follows the tab's proxy, so VPN/Tor routing is respected. It gets the
+// tab's cookies only if the user ticks "use my sign-in" (a site can flag an
+// account that is used by a downloader), and never from a Ghost tab.
 import { app, ipcMain, shell, type BrowserWindow, type Session, type WebContents } from 'electron'
 import { spawn, execFile, type ChildProcess } from 'child_process'
 import fs from 'fs'
 import os from 'os'
+import crypto from 'crypto'
 import path from 'path'
 import { getMediaToolsStatus, ytdlpCommand, ffmpegLocation } from './mediaTools'
 
@@ -22,9 +28,11 @@ export type MediaProbeResult =
 export type JobChoice = { kind: 'video'; height: number } | { kind: 'audio'; id: AudioId } | { kind: 'stream'; url: string }
 export interface MediaJob {
   id: string; title: string; label: string
-  state: 'starting' | 'downloading' | 'processing' | 'done' | 'error' | 'cancelled'
+  state: 'starting' | 'recording' | 'downloading' | 'processing' | 'done' | 'error' | 'cancelled'
   percent: number | null; speed: number | null; eta: number | null
   file?: string; error?: string
+  /** Recordings: bytes written so far and when it started. */
+  bytes?: number; startedAt?: number
 }
 
 export interface TabRef { wc: WebContents; ghost: boolean; url: string; title: string }
@@ -96,12 +104,12 @@ async function proxyFor(sess: Session, pageUrl: string): Promise<string | null> 
   } catch { return null }
 }
 
-async function commonArgs(tab: TabRef, url: string): Promise<{ args: string[]; cleanup: () => void }> {
+async function commonArgs(tab: TabRef, url: string, useSignIn: boolean): Promise<{ args: string[]; cleanup: () => void }> {
   const args = ['--no-playlist', '--no-warnings', '--user-agent', tab.wc.getUserAgent()]
   const proxy = await proxyFor(tab.wc.session, url)
   if (proxy) args.push('--proxy', proxy)
   let cookieFile: string | null = null
-  if (!tab.ghost) {
+  if (useSignIn && !tab.ghost) {
     try { cookieFile = await writeCookieFile(tab.wc.session, url) } catch { cookieFile = null }
     if (cookieFile) args.push('--cookies', cookieFile)
   }
@@ -225,8 +233,10 @@ function killTree(p: ChildProcess) {
 }
 
 // ── IPC ──────────────────────────────────────────────────────────────────────
-export function registerMediaDownloaderIpc(deps: { getTab: (tabId: number) => TabRef | null; getWindow: () => BrowserWindow | null }) {
-  const jobs = new Map<string, { job: MediaJob; proc: ChildProcess | null }>()
+/** Registers the downloader's IPC. Returns a function that stops everything running. */
+export function registerMediaDownloaderIpc(deps: { isEnabled: () => boolean; getTab: (tabId: number) => TabRef | null; getWindow: () => BrowserWindow | null }): () => void {
+  const OFF = 'Media Downloader is off.'
+  const jobs = new Map<string, { job: MediaJob; proc: ChildProcess | null; rec?: Recording }>()
   const producedFiles = new Set<string>()
   const probeCache = new Map<string, { at: number; result: MediaProbeResult }>()
 
@@ -235,17 +245,18 @@ export function registerMediaDownloaderIpc(deps: { getTab: (tabId: number) => Ta
     if (w && !w.isDestroyed()) w.webContents.send('media:job', job)
   }
 
-  ipcMain.handle('media:probe', async (_e, { tabId, url, refresh }: { tabId: number; url?: string; refresh?: boolean }): Promise<MediaProbeResult> => {
+  ipcMain.handle('media:probe', async (_e, { tabId, url, refresh, useSignIn }: { tabId: number; url?: string; refresh?: boolean; useSignIn?: boolean }): Promise<MediaProbeResult> => {
+    if (!deps.isEnabled()) return { ok: false, error: OFF }
     const tab = deps.getTab(tabId)
     const target = url || tab?.url
     if (!tab || !isHttp(target)) return { ok: false, error: 'Open a web page first.' }
     const status = await getMediaToolsStatus()
     if (!status.ytdlp.installed) return { ok: false, error: 'Install media tools to see the qualities this page offers.', needsTools: true }
-    const key = `${tab.ghost ? 'g' : 'n'}|${target}`
+    const key = `${tab.ghost ? 'g' : useSignIn ? 's' : 'n'}|${target}`
     const cached = probeCache.get(key)
     if (!refresh && cached && Date.now() - cached.at < 10 * 60_000 && cached.result.ok) return cached.result
 
-    const { args, cleanup } = await commonArgs(tab, target)
+    const { args, cleanup } = await commonArgs(tab, target, !!useSignIn)
     try {
       const r = await runCapture(ytdlpCommand(), ['-J', '--no-progress', ...args, '--', target], 90_000)
       if (r.code !== 0 || !r.out.trim()) return { ok: false, error: friendlyYtdlpError(r.err) }
@@ -267,7 +278,8 @@ export function registerMediaDownloaderIpc(deps: { getTab: (tabId: number) => Ta
     } finally { cleanup() }
   })
 
-  ipcMain.handle('media:start', async (_e, { tabId, url, title, choice }: { tabId: number; url?: string; title?: string; choice: JobChoice }) => {
+  ipcMain.handle('media:start', async (_e, { tabId, url, title, choice, useSignIn }: { tabId: number; url?: string; title?: string; choice: JobChoice; useSignIn?: boolean }) => {
+    if (!deps.isEnabled()) return { ok: false, error: OFF }
     const tab = deps.getTab(tabId)
     const target = choice?.kind === 'stream' ? choice.url : (url || tab?.url)
     if (!tab || !isHttp(target)) return { ok: false, error: 'Open a web page first.' }
@@ -281,7 +293,7 @@ export function registerMediaDownloaderIpc(deps: { getTab: (tabId: number) => Ta
     jobs.set(id, { job, proc: null })
     emit(job)
 
-    const { args: base, cleanup } = await commonArgs(tab, target)
+    const { args: base, cleanup } = await commonArgs(tab, target, !!useSignIn)
     const outDir = app.getPath('downloads')
     const args = [
       ...base, ...fmtArgs,
@@ -349,6 +361,7 @@ export function registerMediaDownloaderIpc(deps: { getTab: (tabId: number) => Ta
 
   ipcMain.handle('media:cancel', (_e, id: string) => {
     const entry = jobs.get(id)
+    if (entry?.rec) { stopRecording(id); return true }
     if (!entry || !entry.proc) return false
     entry.job.state = 'cancelled'
     killTree(entry.proc)
@@ -358,7 +371,7 @@ export function registerMediaDownloaderIpc(deps: { getTab: (tabId: number) => Ta
   ipcMain.handle('media:jobs', () => [...jobs.values()].map(j => j.job))
 
   ipcMain.handle('media:clearJobs', () => {
-    for (const [id, j] of jobs) if (!j.proc) jobs.delete(id)
+    for (const [id, j] of jobs) if (!j.proc && !j.rec) jobs.delete(id)
     return true
   })
 
@@ -372,5 +385,117 @@ export function registerMediaDownloaderIpc(deps: { getTab: (tabId: number) => Ta
 
   ipcMain.handle('media:openDownloads', () => shell.openPath(app.getPath('downloads')))
 
+  // ── Recording ───────────────────────────────────────────────────────────────
+  // The tab's preload records the playing <video> and sends chunks here. Only a
+  // recording the user started from the panel, from that same tab, is written.
+  const recFor = (id: unknown, sender: WebContents) => {
+    const entry = typeof id === 'string' ? jobs.get(id) : undefined
+    return entry?.rec && entry.rec.wc === sender ? { ...entry, rec: entry.rec } : null
+  }
+
+  const finishRecording = async (id: string) => {
+    const entry = jobs.get(id)
+    const rec = entry?.rec
+    if (!entry || !rec || rec.finishing) return
+    rec.finishing = true
+    clearTimeout(rec.killTimer)
+    const { job } = entry
+    rec.wc.removeListener('destroyed', rec.onGone)
+    rec.wc.removeListener('did-navigate', rec.onGone)
+    if (!rec.wc.isDestroyed()) rec.wc.setBackgroundThrottling(true)
+    await new Promise<void>(res => rec.out.end(() => res()))
+    if (!job.bytes) {
+      fs.rmSync(rec.part, { force: true })
+      job.state = 'error'; job.error = job.error || 'Nothing was recorded.'
+    } else {
+      job.state = 'processing'; emit(job)
+      // A live recording has no duration in its header; ffmpeg (if installed)
+      // rewrites the container so players can seek. The streams are copied as is.
+      const ff = ffmpegLocation()
+      let ok = false
+      if (ff) {
+        const r = await runCapture(path.join(ff, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'),
+          ['-y', '-v', 'error', '-i', rec.part, '-c', 'copy', '-f', 'webm', rec.file], 5 * 60_000)
+        ok = r.code === 0 && fs.existsSync(rec.file) && fs.statSync(rec.file).size > 0
+      }
+      try {
+        if (ok) fs.rmSync(rec.part, { force: true })
+        else fs.renameSync(rec.part, rec.file)
+        job.state = 'done'; job.file = rec.file; producedFiles.add(path.resolve(rec.file))
+      } catch (e) { job.state = 'error'; job.error = (e as Error).message }
+    }
+    entry.rec = undefined
+    emit(job)
+  }
+
+  const stopRecording = (id: string) => {
+    const rec = jobs.get(id)?.rec
+    if (!rec) return
+    if (rec.wc.isDestroyed()) { void finishRecording(id); return }
+    rec.wc.send('recorder:stop', id)
+    // If the page never answers, keep what has been written.
+    clearTimeout(rec.killTimer)
+    rec.killTimer = setTimeout(() => void finishRecording(id), 4000)
+  }
+
+  ipcMain.handle('media:record', (_e, { tabId, audioOnly }: { tabId: number; audioOnly?: boolean }) => {
+    if (!deps.isEnabled()) return { ok: false, error: OFF }
+    const tab = deps.getTab(tabId)
+    if (!tab || !isHttp(tab.wc.getURL())) return { ok: false, error: 'Open a web page first.' }
+    for (const j of jobs.values()) if (j.rec?.wc === tab.wc) return { ok: false, error: 'Already recording this tab.' }
+    const id = `rec-${crypto.randomUUID()}`
+    const title = tab.wc.getTitle() || 'Recording'
+    const safe = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120) || 'Recording'
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-')
+    const file = path.join(app.getPath('downloads'), `${safe} [${stamp}].webm`)
+    const part = file + '.part'
+    const out = fs.createWriteStream(part)
+    const job: MediaJob = { id, title, label: audioOnly ? 'Audio recording' : 'Recording', state: 'starting', percent: null, speed: null, eta: null, bytes: 0 }
+    out.on('error', e => { job.error = e.message; stopRecording(id) })
+    const onGone = () => void finishRecording(id)
+    jobs.set(id, { job, proc: null, rec: { wc: tab.wc, file, part, out, onGone, finishing: false, killTimer: setTimeout(onGone, 8000) } })
+    tab.wc.once('destroyed', onGone)
+    tab.wc.once('did-navigate', onGone)
+    tab.wc.setBackgroundThrottling(false)
+    emit(job)
+    tab.wc.send('recorder:start', id, !!audioOnly)
+    return { ok: true, id }
+  })
+
+  ipcMain.handle('recorder:begin', (e, id: string, error: string | null) => {
+    const r = recFor(id, e.sender)
+    if (!r || r.job.state !== 'starting') return false
+    clearTimeout(r.rec.killTimer)
+    if (error) { r.job.error = String(error).slice(0, 200); void finishRecording(id); return false }
+    r.job.state = 'recording'; r.job.startedAt = Date.now()
+    emit(r.job)
+    return true
+  })
+  ipcMain.handle('recorder:chunk', async (e, id: string, chunk: Uint8Array) => {
+    const r = recFor(id, e.sender)
+    if (!r || r.rec.finishing || !(chunk instanceof Uint8Array)) throw new Error('No such recording')
+    r.job.bytes = (r.job.bytes ?? 0) + chunk.byteLength
+    if (!r.rec.out.write(chunk)) await new Promise<void>(res => r.rec.out.once('drain', () => res()))
+    emit(r.job)
+    return true
+  })
+  ipcMain.handle('recorder:end', async (e, id: string) => {
+    if (recFor(id, e.sender)) await finishRecording(id)
+    return true
+  })
+
   app.on('before-quit', () => { for (const j of jobs.values()) if (j.proc) killTree(j.proc) })
+
+  return () => {
+    for (const [id, j] of jobs) {
+      if (j.rec) stopRecording(id)
+      else if (j.proc) { j.job.state = 'cancelled'; killTree(j.proc) }
+    }
+    probeCache.clear()
+  }
+}
+
+interface Recording {
+  wc: WebContents; file: string; part: string; out: fs.WriteStream
+  onGone: () => void; finishing: boolean; killTimer: ReturnType<typeof setTimeout>
 }

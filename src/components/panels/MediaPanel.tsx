@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Panel, PanelHeader, PanelBody, SectionLabel, Segmented, Btn, IconBtn, StatusPill } from './PanelKit'
+import { Panel, PanelHeader, PanelBody, SectionLabel, Segmented, Btn, IconBtn, StatusPill, Toggle } from './PanelKit'
+import { useMediaEnabled } from '../../useMediaEnabled'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 const api = () => (window as any).dhurta
@@ -14,9 +15,11 @@ type Probe =
 type Choice = { kind: 'video'; height: number } | { kind: 'audio'; id: AudioId } | { kind: 'stream'; url: string }
 interface Job {
   id: string; title: string; label: string
-  state: 'starting' | 'downloading' | 'processing' | 'done' | 'error' | 'cancelled'
+  state: 'starting' | 'recording' | 'downloading' | 'processing' | 'done' | 'error' | 'cancelled'
   percent: number | null; speed: number | null; eta: number | null; file?: string; error?: string
+  bytes?: number; startedAt?: number
 }
+const ACTIVE: Job['state'][] = ['starting', 'recording', 'downloading', 'processing']
 interface FoundItem { url: string; mimeType?: string; isStream?: boolean; tag?: string; duration?: number; width?: number; height?: number; source: 'network' | 'page' }
 interface ToolStatus { installed: boolean; source: 'bundled' | 'system' | null; version: string | null }
 interface ToolsStatus { ytdlp: ToolStatus; ffmpeg: ToolStatus; canInstallYtdlp: boolean; canInstallFfmpeg: boolean; installing: boolean }
@@ -41,12 +44,35 @@ const isHttp = (u?: string) => !!u && /^https?:\/\//i.test(u)
 
 interface Props { activeTabId: number | null; activeTabUrl?: string; activeTabTitle?: string }
 
-/** Media Downloader — pick a video quality or audio format for the current page. */
-export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }: Props) {
+const ICON = <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2.5" y="4" width="15" height="12" rx="2" /><path d="M10 7v6m-2.5-2.5L10 13l2.5-2.5" /></svg>
+
+/** Media Downloader. Off by default; while off nothing on any page is inspected. */
+export default function MediaPanel(props: Props) {
+  const [enabled, setEnabled] = useMediaEnabled()
+  const toggle = <Toggle checked={!!enabled} onChange={setEnabled} disabled={enabled === null} label={enabled ? 'Turn Media Downloader off' : 'Turn Media Downloader on'} />
+  if (enabled) return <MediaPanelOn {...props} toggle={toggle} />
+  return (
+    <Panel>
+      <PanelHeader title="Media Downloader" icon={ICON} actions={toggle} />
+      <PanelBody className="pb-3">
+        {enabled === false && (
+          <div className="mx-3 mt-3 flex flex-col gap-3 rounded-[10px] bg-surface-2 p-3">
+            <p className="text-[12px] leading-[18px] text-text">Media Downloader is off.</p>
+            <p className="text-[12px] leading-[18px] text-muted">While it is off, Dhurta does not look for media on pages and nothing can be downloaded or recorded from here. Turn it on when you want to save a video or song.</p>
+            <Btn variant="primary" className="w-full" onClick={() => setEnabled(true)}>Turn on</Btn>
+          </div>
+        )}
+      </PanelBody>
+    </Panel>
+  )
+}
+
+function MediaPanelOn({ activeTabId, activeTabUrl, activeTabTitle, toggle }: Props & { toggle: React.ReactNode }) {
   const [tools, setTools] = useState<ToolsStatus | null>(null)
   const [install, setInstall] = useState<InstallProgress | null>(null)
   const [probe, setProbe] = useState<Probe | null>(null)
   const [probing, setProbing] = useState(false)
+  const [useSignIn, setUseSignIn] = useState(false)
   const [tab, setTab] = useState<'video' | 'audio'>('video')
   const [jobs, setJobs] = useState<Job[]>([])
   const [found, setFound] = useState<FoundItem[]>([])
@@ -67,12 +93,13 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
   }, [])
 
   // Read the qualities this page offers (yt-dlp -J, cached in main for 10 min).
+  // Runs only when the user asks: the site sees it as an extra visitor.
   const runProbe = useCallback(async (refresh = false) => {
     if (!isElectron || !activeTabId || !isHttp(activeTabUrl)) return
     const seq = ++probeSeq.current
     setProbing(true)
     try {
-      const r: Probe = await api().mediaProbe({ tabId: activeTabId, url: activeTabUrl, refresh })
+      const r: Probe = await api().mediaProbe({ tabId: activeTabId, url: activeTabUrl, refresh, useSignIn })
       if (seq !== probeSeq.current) return
       setProbe(r)
       if (r.ok) setTab(r.video.length ? 'video' : 'audio')
@@ -81,18 +108,15 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
     } finally {
       if (seq === probeSeq.current) setProbing(false)
     }
-  }, [activeTabId, activeTabUrl])
+  }, [activeTabId, activeTabUrl, useSignIn])
 
   useEffect(() => { refreshTools() }, [refreshTools])
 
-  // New page → forget the old results; probe automatically once tools are ready.
+  // New page → forget the old results.
   useEffect(() => {
     probeSeq.current++
     setProbe(null); setProbing(false); setFound([])
   }, [activeTabId, activeTabUrl])
-  useEffect(() => {
-    if (tools?.ytdlp.installed && !probe && !probing && isHttp(activeTabUrl)) runProbe()
-  }, [tools?.ytdlp.installed, probe, probing, activeTabUrl, runProbe])
 
   // Live events: jobs, tool install progress, network-detected files.
   useEffect(() => {
@@ -132,13 +156,18 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
     const res = await api().mediaInstallTools({ updateYtdlp })
     if (!res?.ok && !res?.cancelled) setInstall({ stage: 'error', message: res?.error || 'Install failed' })
     await refreshTools()
-    if (res?.ok) runProbe(true)
   }
 
   const start = async (choice: Choice, title?: string) => {
     if (!isElectron || !activeTabId) return
-    const r = await api().mediaStart({ tabId: activeTabId, url: activeTabUrl, title: title ?? (probe?.ok ? probe.title : activeTabTitle), choice })
+    const r = await api().mediaStart({ tabId: activeTabId, url: activeTabUrl, title: title ?? (probe?.ok ? probe.title : activeTabTitle), choice, useSignIn })
     if (!r?.ok) flash(r?.error || 'Could not start the download', false)
+  }
+
+  const record = async (audioOnly: boolean) => {
+    if (!isElectron || !activeTabId) return
+    const r = await api().mediaRecord({ tabId: activeTabId, audioOnly })
+    if (!r?.ok) flash(r?.error || 'Could not start recording', false)
   }
 
   const scan = async () => {
@@ -160,13 +189,14 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
 
   const ytReady = !!tools?.ytdlp.installed
   const options = probe?.ok ? (tab === 'video' ? probe.video : probe.audio) : []
-  const running = jobs.filter(j => j.state === 'starting' || j.state === 'downloading' || j.state === 'processing')
+  const running = jobs.filter(j => ACTIVE.includes(j.state))
 
   return (
     <Panel>
       <PanelHeader
         title="Media Downloader"
-        icon={<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2.5" y="4" width="15" height="12" rx="2" /><path d="M10 7v6m-2.5-2.5L10 13l2.5-2.5" /></svg>}
+        icon={ICON}
+        actions={toggle}
         subtitle={running.length ? `${running.length} active` : undefined}
       />
 
@@ -178,8 +208,18 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
           </div>
         )}
 
+        {/* ── Record: no extra requests, works wherever the video plays ──── */}
+        <SectionLabel>Record what is playing</SectionLabel>
+        <div className="mx-3 flex flex-col gap-3 rounded-[10px] bg-surface-2 p-3">
+          <p className="text-[12px] leading-[18px] text-muted">Saves the video from where it is now, as it plays, including any ads. Nothing extra is requested from the site. Copy-protected video cannot be recorded.</p>
+          <div className="flex gap-2">
+            <Btn variant="primary" className="flex-1" disabled={!isHttp(activeTabUrl)} onClick={() => record(false)}>Record video</Btn>
+            <Btn variant="secondary" className="flex-1" disabled={!isHttp(activeTabUrl)} onClick={() => record(true)}>Sound only</Btn>
+          </div>
+        </div>
+
         {/* ── This page ─────────────────────────────────────────────────── */}
-        <SectionLabel right={probe?.ok ? <button type="button" onClick={() => runProbe(true)} className="text-[11px] text-muted hover:text-text" title="Read the qualities again">Refresh</button> : undefined}>This page</SectionLabel>
+        <SectionLabel right={probe?.ok ? <button type="button" onClick={() => runProbe(true)} className="text-[11px] text-muted hover:text-text" title="Read the qualities again">Refresh</button> : undefined}>Full file by quality</SectionLabel>
         <div className="mx-3 flex flex-col gap-3 rounded-[10px] bg-surface-2 p-3">
           {!isHttp(activeTabUrl) ? (
             <p className="text-[12px] leading-[18px] text-muted">Open a page with a video or song (YouTube, Vimeo, Instagram, SoundCloud and 1,800+ other sites) to see the qualities you can save.</p>
@@ -272,13 +312,19 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
           ) : (
             <Btn variant="secondary" className="w-full" onClick={() => runProbe()}>Find video &amp; audio qualities</Btn>
           )}
+          {ytReady && isHttp(activeTabUrl) && (
+            <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-[16px] text-muted">
+              <input type="checkbox" checked={useSignIn} onChange={e => { setUseSignIn(e.target.checked); setProbe(null) }} className="mt-0.5 h-3 w-3 accent-accent" />
+              <span>Use my sign-in for this site. Needed for private or age-restricted video, but the site can link the download to your account.</span>
+            </label>
+          )}
         </div>
 
         {/* ── Downloads ─────────────────────────────────────────────────── */}
         {jobs.length > 0 && (
           <>
-            <SectionLabel right={jobs.some(j => !['starting', 'downloading', 'processing'].includes(j.state)) ? (
-              <button type="button" onClick={async () => { await api().mediaClearJobs(); setJobs(prev => prev.filter(j => ['starting', 'downloading', 'processing'].includes(j.state))) }} className="text-[11px] text-muted hover:text-text">Clear finished</button>
+            <SectionLabel right={jobs.some(j => !ACTIVE.includes(j.state)) ? (
+              <button type="button" onClick={async () => { await api().mediaClearJobs(); setJobs(prev => prev.filter(j => ACTIVE.includes(j.state))) }} className="text-[11px] text-muted hover:text-text">Clear finished</button>
             ) : undefined}>Downloads</SectionLabel>
             <ul className="mx-3 flex flex-col gap-2">
               {jobs.map(j => <JobRow key={j.id} job={j} />)}
@@ -349,10 +395,11 @@ export default function MediaPanel({ activeTabId, activeTabUrl, activeTabTitle }
 }
 
 function JobRow({ job }: { job: Job }) {
-  const active = job.state === 'starting' || job.state === 'downloading' || job.state === 'processing'
+  const active = ACTIVE.includes(job.state)
   const status =
     job.state === 'starting' ? 'Starting…'
-    : job.state === 'processing' ? 'Merging & converting…'
+    : job.state === 'recording' ? [`Recording ${fmtTime((Date.now() - (job.startedAt ?? Date.now())) / 1000)}`, fmtBytes(job.bytes)].filter(Boolean).join(' · ')
+    : job.state === 'processing' ? 'Finishing the file…'
     : job.state === 'downloading' ? [job.percent !== null ? `${job.percent.toFixed(0)}%` : '', job.speed ? `${fmtBytes(job.speed)}/s` : '', job.eta ? `${fmtTime(job.eta)} left` : ''].filter(Boolean).join(' · ') || 'Downloading…'
     : job.state === 'done' ? 'Saved to Downloads'
     : job.state === 'cancelled' ? 'Cancelled'
@@ -364,7 +411,7 @@ function JobRow({ job }: { job: Job }) {
         <p className="min-w-0 flex-1 truncate text-[12px] text-text" title={job.title}>{job.title}</p>
         <StatusPill tone={tone}>{job.label}</StatusPill>
         {active ? (
-          <IconBtn label="Cancel download" tone="danger" onClick={() => api().mediaCancel(job.id)}>✕</IconBtn>
+          <IconBtn label={job.state === 'recording' ? 'Stop and save' : 'Cancel download'} tone="danger" onClick={() => api().mediaCancel(job.id)}>{job.state === 'recording' ? '■' : '✕'}</IconBtn>
         ) : job.state === 'done' && job.file ? (
           <IconBtn label="Show in folder" onClick={() => api().mediaShowFile(job.file)}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" /></svg>

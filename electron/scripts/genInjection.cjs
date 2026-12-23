@@ -1,18 +1,17 @@
 /**
  * Build-time generator: emits dist-electron/injectionScripts.js from @dhurta/core.
  *
- * webviewPreload.js is copied into dist-electron verbatim and loaded as a raw
- * Electron preload (no bundler, no node_modules resolution inside the asar). To
- * keep @dhurta/core the single source of truth for the fingerprint/WebRTC
- * injection payloads without shipping the whole package into the preload, we
- * pre-render the three script strings here at build time and write a tiny,
- * self-contained CommonJS module the preload requires with a relative path.
+ * Tabs run sandboxed, and a sandboxed preload can only require('electron'). So
+ * the three script strings are rendered from @dhurta/core (the single source of
+ * truth) and then bundled, together with videoPlayer.js, into one
+ * dist-electron/webviewPreload.js.
  *
  * Run automatically by `npm run build:electron`. Regenerate manually with:
  *   node electron/scripts/genInjection.cjs
  */
 const fs = require('fs')
 const path = require('path')
+const esbuild = require('esbuild')
 
 function main() {
   // Resolve the built CJS bundle of @dhurta/core. Its `build` must have run.
@@ -51,6 +50,18 @@ function main() {
   }
   const outFile = path.join(outDir, 'injectionScripts.js')
   fs.writeFileSync(outFile, body, 'utf8')
+
+  esbuild.buildSync({
+    entryPoints: [path.resolve(process.cwd(), 'electron/webviewPreload.js')],
+    outfile: path.join(outDir, 'webviewPreload.js'),
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    target: 'chrome124',
+    external: ['electron'],
+    alias: { 'dhurta-injection-scripts': outFile },
+  })
+
   console.log(
     `[genInjection] Wrote ${outFile} ` +
       `(baseline ${baselineScript.length}b, noise ${fingerprintScript.length}b, webrtc ${webrtcBlockScript.length}b)`,

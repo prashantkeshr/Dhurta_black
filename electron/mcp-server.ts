@@ -12,7 +12,7 @@ function getBrowserState() {
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown) {
   const json = JSON.stringify(body)
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+  res.writeHead(status, { 'Content-Type': 'application/json' })
   res.end(json)
 }
 
@@ -21,9 +21,10 @@ export function startMcpServer(): Promise<{ port: number }> {
     if (server) { resolve({ port: currentPort! }); return }
 
     const s = http.createServer((req, res) => {
-      if (req.method === 'OPTIONS') {
-        res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type' })
-        res.end(); return
+      // For local tools only. Browsers always send Origin on cross-site calls, and
+      // a rebound DNS name shows up in Host, so web pages are turned away here.
+      if (req.headers.origin || !/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) {
+        res.writeHead(403); res.end(); return
       }
 
       const url = new URL(req.url ?? '/', `http://localhost`)

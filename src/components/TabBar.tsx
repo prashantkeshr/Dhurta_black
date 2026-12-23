@@ -288,7 +288,7 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
             ? { position: 'fixed', left: pipPos.x, top: pipPos.y, zIndex: 9999 }
             : { position: 'fixed', right: 150, top: 4, zIndex: 9999 }}
           className="no-drag flex h-6 cursor-grab select-none items-center gap-1.5 rounded-md border-[0.5px] border-accent/50 bg-surface-3 px-2 font-mono text-[10px] text-accent shadow-lg"
-          title="Video picture-in-picture is active — drag to move"
+          title="A video is popped out. Drag to move this label"
         >
           <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.3">
             <rect x="1" y="3" width="9" height="7" rx="1.5" />
@@ -300,8 +300,8 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
             data-close
             onClick={() => isElectron && window.dhurta.closePip()}
             className="ml-0.5 cursor-pointer text-muted transition-colors hover:text-text"
-            title="Close picture-in-picture"
-            aria-label="Close picture-in-picture"
+            title="Close video pop-up"
+            aria-label="Close video pop-up"
           >✕</button>
         </div>
       )}
