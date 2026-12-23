@@ -14,7 +14,7 @@ interface Sample { down: number; up: number }
 const EVERY = 2000, KEEP = 60
 /** How strong the background glow is and how fast it moves, both 0 to 100. */
 interface Look { glow: number; speed: number }
-const DEFAULT_LOOK: Look = { glow: 80, speed: 40 }
+const DEFAULT_LOOK: Look = { glow: 90, speed: 40 }
 /** Seconds for one pulse of the glow: 14 at the slowest, 2 at the fastest (never a flicker). */
 const beat = (speed: number) => 14 - speed * .12
 const api = () => window.dhurta
