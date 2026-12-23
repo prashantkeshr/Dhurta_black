@@ -406,6 +406,7 @@ export function sendNewnym(): Promise<void> {
     let buf = ''
     sock.on('data', (chunk) => { buf += chunk.toString() })
     sock.on('connect', () => {
+      lastUsed = ''
       sock.write('AUTHENTICATE ""\r\nSIGNAL NEWNYM\r\nQUIT\r\n')
     })
     sock.on('error', (e) => reject(e))
@@ -453,15 +454,19 @@ async function learnCountries(ids: string[]): Promise<void> {
   }
 }
 
+/** The circuit that last carried a page, so its route stays shown after the page has finished loading. */
+let lastUsed = ''
+
 /** What Tor is doing right now, or null while it isn't connected. */
 export async function getTorLive(): Promise<TorLive | null> {
   if (!torReady) return null
   try {
     const text = await askControl(['GETINFO traffic/read', 'GETINFO traffic/written', 'GETINFO circuit-status', 'GETINFO stream-status'])
     const circuits = [...text.matchAll(/^(?:250[-+]circuit-status=)?(\d+) BUILT (\S+)(.*)$/gm)]
-      .filter(m => /PURPOSE=GENERAL/.test(m[3]) && !/IS_INTERNAL|ONEHOP_TUNNEL/.test(m[3]) && m[2].split(',').length >= 3)
-    const used = [...text.matchAll(/^(?:250[-+]stream-status=)?\d+ SUCCEEDED (\d+) /gm)].pop()?.[1]
-    const inUse = circuits.find(c => c[1] === used)
+      .filter(m => /PURPOSE=(GENERAL|CONFLUX_LINKED)/.test(m[3]) && !/IS_INTERNAL|ONEHOP_TUNNEL/.test(m[3]) && m[2].split(',').length >= 3)
+    const used = [...text.matchAll(/^(?:250[-+]stream-status=)?\d+ SUCCEEDED (\d+) /gm)].map(m => m[1]).filter(id => circuits.some(c => c[1] === id)).pop()
+    if (used) lastUsed = used
+    const inUse = circuits.find(c => c[1] === lastUsed)
     const chosen = inUse ?? circuits.sort((a, b) => Number(b[1]) - Number(a[1]))[0]
     const hops = (chosen?.[2].split(',') ?? []).map(h => { const [id, name] = h.slice(1).split(/[~=]/); return { id, name: name ?? '' } })
     await learnCountries(hops.map(h => h.id))

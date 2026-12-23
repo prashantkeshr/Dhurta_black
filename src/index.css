@@ -533,35 +533,28 @@ button:focus-visible > .ntp-tile, .ntp-card:focus-visible { outline: 2px solid r
 }
 /* ── Ghost mode ────────────────────────────────────────────────────────────── */
 .ghost-on { background: radial-gradient(circle at 50% 58%, rgb(var(--color-neon) / .42), rgb(var(--color-neon) / .12) 52%, transparent 76%); }
-/* The Ghost home: always dark, calm slate with a little terminal mint. */
+/* The Ghost home. These are the default red colours; the person can change them (src/constants/ghostLook.ts). */
 .ghost-home {
-  --color-obsidian: 9 5 7; --color-surface: 15 19 24; --color-surface2: 22 30 37; --color-surface3: 32 43 51; --color-border: 38 54 62;
-  --color-text: 233 238 246; --color-text-dim: 168 180 199; --color-muted: 140 153 174; --color-neon: 240 96 116; --color-success: 128 213 172; --color-danger: 243 142 153; --omni: 104 219 186;
+  --color-obsidian: 9 5 7; --color-surface: 18 8 11; --color-surface2: 28 12 17; --color-surface3: 44 17 24; --color-border: 84 28 40;
+  --color-text: 255 236 239; --color-text-dim: 222 172 181; --color-muted: 196 144 154; --color-neon: 255 56 84; --color-success: 128 213 172; --color-danger: 255 122 140; --omni: 255 56 84;
   color-scheme: dark; color: rgb(var(--color-text));
   background: rgb(var(--color-obsidian));
 }
-/* Red from above, neon blue-green from the right. --glow is the strength, --beat the time of one pulse; both are set by the person. */
-.ghost-glow { position: absolute; inset: 0; pointer-events: none; opacity: var(--glow, 1); }
-.ghost-glow i { position: absolute; inset: 0; }
-.ghost-glow i:first-child { background: radial-gradient(ellipse 70% 60% at 50% -5%, rgb(255 31 75 / .3), transparent 70%); }
-.ghost-glow i:last-child { background: radial-gradient(ellipse 42% 72% at 104% 46%, rgb(0 232 214 / .24), transparent 72%); }
-@media (prefers-reduced-motion: no-preference) {
-  .ghost-glow[data-moving="true"] i { animation: ghost-beat var(--beat, 8s) ease-in-out infinite; }
-  .ghost-glow[data-moving="true"] i:last-child { animation-delay: calc(var(--beat, 8s) / -2); }
-}
-@keyframes ghost-beat { 50% { opacity: .7; } }
+/* One glow from above, one from the right. */
+.ghost-glow { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 70% 60% at 50% -5%, rgb(var(--glow-c) / var(--glow-a)), transparent 70%), radial-gradient(ellipse 42% 72% at 104% 46%, rgb(var(--side-c) / var(--side-a)), transparent 72%); }
 .ghost-home input[type="range"] { accent-color: rgb(var(--omni)); }
 .ghost-panel { min-width: 0; border-radius: 14px; border: 1px solid rgb(var(--omni) / .14); background: rgb(var(--color-surface) / .94); padding: 20px 22px; }
 .ghost-home h2 { font: 600 14px 'JetBrains Mono Variable', Consolas, monospace; }
 .ghost-home h2::before { content: '// '; color: rgb(var(--omni)); }
-/* Faint red digits behind the map only, fading out at its edges. */
-.ghost-rain { opacity: .2; -webkit-mask-image: radial-gradient(ellipse 54% 62% at 50% 50%, #000 45%, transparent); mask-image: radial-gradient(ellipse 54% 62% at 50% 50%, #000 45%, transparent); }
+/* Behind the map the digits fade out at its edges; behind the whole page they don't. */
+.ghost-rain-map { -webkit-mask-image: radial-gradient(ellipse 54% 62% at 50% 50%, #000 45%, transparent); mask-image: radial-gradient(ellipse 54% 62% at 50% 50%, #000 45%, transparent); }
 .ghost-btn { min-height: 34px; padding: 4px 16px; border-radius: 9px; background: rgb(var(--omni) / .16); color: rgb(var(--color-text)); font-size: 12px; font-weight: 500; transition: background .12s; }
 .ghost-btn:hover:not(:disabled) { background: rgb(var(--omni) / .28); }
 .ghost-btn:disabled { opacity: .5; cursor: default; }
 .ghost-home :is(button, select):focus-visible { outline: 2px solid rgb(var(--omni)); outline-offset: 2px; }
-.ghost-search { background: rgb(var(--color-surface2)); border: 1px solid rgb(var(--color-border)); box-shadow: 0 10px 30px rgb(0 0 0 / .3); transition: border-color .15s; }
-.ghost-search:focus-within { border-color: rgb(var(--omni) / .7); }
+.ghost-search { background: rgb(var(--color-surface2)); border: 1px solid rgb(var(--color-neon) / .65); box-shadow: 0 0 22px rgb(var(--glow-c) / .22); transition: border-color .15s, box-shadow .15s; }
+.ghost-search:focus-within { border-color: rgb(var(--color-neon)); box-shadow: 0 0 30px rgb(var(--glow-c) / .45); }
 .ghost-map { -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
 .ghost-home .omni-ink { color: rgb(var(--omni)); }
 .ghost-home .omni-scroll::-webkit-scrollbar { width: 6px; }

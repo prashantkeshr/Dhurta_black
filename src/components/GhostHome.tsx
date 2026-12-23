@@ -4,6 +4,7 @@ import { COUNTRY_POINT, TOR_EXIT_COUNTRIES } from '../constants/torCountries'
 import { DHURTA_SEARCH_NOTE, SEARCH_ENGINES } from '../constants/searchEngines'
 import { DEFAULT_ENGINE, searchUrl } from '../../electron/searchUrls'
 import { formatBytes } from './DataUsageCard'
+import { DEFAULT_LOOK, GHOST_THEMES, inkOn, lookStyle, readLook, type GhostLook } from '../constants/ghostLook'
 import { useCanvas } from './omniCanvas'
 import OmniTerminal, { type Command, type TermLine } from './OmniTerminal'
 
@@ -12,11 +13,6 @@ type Boot = { percent: number; summary: string }
 interface Sample { down: number; up: number }
 
 const EVERY = 2000, KEEP = 60
-/** How strong the background glow is and how fast it moves, both 0 to 100. */
-interface Look { glow: number; speed: number }
-const DEFAULT_LOOK: Look = { glow: 90, speed: 40 }
-/** Seconds for one pulse of the glow: 14 at the slowest, 2 at the fastest (never a flicker). */
-const beat = (speed: number) => 14 - speed * .12
 const api = () => window.dhurta
 const names = new Intl.DisplayNames(['en'], { type: 'region' })
 const country = (cc: string) => { try { return cc ? names.of(cc) ?? cc : 'Unknown place' } catch { return cc } }
@@ -35,8 +31,16 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
   const [engine, setEngine] = useState(DEFAULT_ENGINE)
   const [custom, setCustom] = useState('')
   const [text, setText] = useState('')
-  const [look, setLook] = useState<Look>(DEFAULT_LOOK)
-  const changeLook = (l: Look) => { setLook(l); api().setSetting('ghostLook', JSON.stringify(l)) }
+  const [look, setLook] = useState<GhostLook>(DEFAULT_LOOK)
+  const unsaved = useRef<{ timer: number; save: () => void } | null>(null)
+  // Dragging a slider changes the look many times a second; save once it settles.
+  const changeLook = (l: GhostLook) => {
+    setLook(l)
+    if (unsaved.current) clearTimeout(unsaved.current.timer)
+    const save = () => { unsaved.current = null; api().setSetting('ghostLook', JSON.stringify(l)) }
+    unsaved.current = { save, timer: window.setTimeout(save, 300) }
+  }
+  useEffect(() => () => { if (unsaved.current) { clearTimeout(unsaved.current.timer); unsaved.current.save() } }, [])
   const last = useRef<{ read: number; written: number; at: number } | null>(null)
   const route = useRef('')
 
@@ -50,10 +54,7 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
     api().getSetting('customSearchUrl').then(v => setCustom(v ?? '')).catch(() => {})
     api().getSetting('torExitNode').then(v => setExit(v || 'any')).catch(() => {})
     api().getTorBootstrapProgress().then(setBoot).catch(() => {})
-    api().getSetting('ghostLook').then(v => {
-      const l = JSON.parse(v || '{}'), num = (n: unknown, d: number) => typeof n === 'number' && n >= 0 && n <= 100 ? n : d
-      setLook({ glow: num(l.glow, DEFAULT_LOOK.glow), speed: num(l.speed, DEFAULT_LOOK.speed) })
-    }).catch(() => {})
+    api().getSetting('ghostLook').then(v => setLook(readLook(v))).catch(() => {})
     let told = -1
     const onBoot = (...a: unknown[]) => {
       const p = a[0] as Boot
@@ -126,8 +127,9 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
   const exitName = hops.length ? country(hops[hops.length - 1].country) : null
 
   return (
-    <div className="ghost-home relative h-full w-full select-none overflow-hidden" data-ghost-home>
-      <div aria-hidden className="ghost-glow" data-moving={look.speed > 0} style={{ '--glow': look.glow / 100, '--beat': `${beat(look.speed)}s` } as React.CSSProperties}><i /><i /></div>
+    <div className="ghost-home relative h-full w-full select-none overflow-hidden" style={lookStyle(look)} data-ghost-home>
+      <div aria-hidden className="ghost-glow" />
+      {look.area === 'page' && <Rain look={look} />}
       <div className="ghost-scroll relative h-full overflow-y-auto">
       <GlowControl look={look} onChange={changeLook} />
       <div className="relative mx-auto flex max-w-[1240px] flex-col gap-8 px-6 pb-12 pt-10">
@@ -166,8 +168,9 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
             </label>
             <button type="button" className="ghost-btn" disabled={!ready || !!busy} onClick={() => act(newRoute())}>{busy === 'route' ? 'Changing…' : 'New identity'}</button>
           </div>
-          <div className="relative mt-4"><Rain speed={look.speed} /><RouteMap hops={hops.map(h => h.country)} /></div>
-          <Hops hops={hops} ready={ready} />
+          <div className="relative mt-4">{look.area === 'map' && <Rain look={look} />}<RouteMap hops={hops.map(h => h.country)} ink={inkOn(look.main)} /></div>
+          <Hops hops={hops} ready={ready} ink={inkOn(look.main)} />
+          {hops.length > 0 && <p className="mt-4 text-[12px] text-text-dim" data-route-note>{live?.inUse ? 'The route your last page took. Another site can take a different one.' : 'A route Tor has ready. The page you open can take a different one.'}</p>}
         </section>
 
         <section className="ghost-panel">
@@ -177,7 +180,7 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
           </div>
           <dl className="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-5">
             {[
-              ['Your address', !ready ? 'Nothing yet' : exitName ? `Hidden. They see ${exitName}` : 'Hidden'],
+              ['Your address', !ready ? 'Nothing yet' : exitName && live?.inUse ? `Hidden. The last site saw ${exitName}` : 'Hidden'],
               ['Your device', 'Disguised'],
               ['WebRTC', 'Off, so it can’t leak your address'],
               ['Cookies', 'Gone when you close the tab'],
@@ -208,7 +211,11 @@ export default function GhostHome({ onNavigate, connected }: { onNavigate: (url:
   )
 }
 
-function GlowControl({ look, onChange }: { look: Look; onChange: (l: Look) => void }) {
+const COLOURS = [['bg', 'Background'], ['glow', 'Top glow'], ['side', 'Side glow'], ['digits', 'Numbers'], ['main', 'Map and buttons']] as const
+const AMOUNTS = [['glowAmount', 'Top glow', 'Off'], ['sideAmount', 'Side glow', 'Off'], ['digitsAmount', 'Numbers', 'Off'], ['speed', 'Number speed', 'Still']] as const
+const AREAS = [['map', 'Behind the map'], ['page', 'Whole page'], ['off', 'Off']] as const
+
+function GlowControl({ look, onChange }: { look: GhostLook; onChange: (l: GhostLook) => void }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -218,38 +225,62 @@ function GlowControl({ look, onChange }: { look: Look; onChange: (l: Look) => vo
     window.addEventListener('pointerdown', out); window.addEventListener('keydown', esc)
     return () => { window.removeEventListener('pointerdown', out); window.removeEventListener('keydown', esc) }
   }, [open])
+  const title = (t: string) => <p className="mb-2 mt-5 text-[12px] font-semibold">{t}</p>
   return (
     <div ref={box} className="absolute right-5 top-4 z-10" data-glow>
       <button type="button" className="ghost-btn" aria-expanded={open} onClick={() => setOpen(o => !o)}>Adjust glow</button>
       {open && (
-        <div role="group" aria-label="Background glow" className="absolute right-0 top-[calc(100%+8px)] w-[250px] rounded-xl border border-border bg-surface-2 p-4 shadow-2xl">
-          {([['glow', 'Strength', look.glow ? `${look.glow}%` : 'Off'], ['speed', 'Frequency', look.speed ? `${look.speed}%` : 'Still']] as const).map(([k, label, shown]) => (
-            <label key={k} className="mb-4 block text-[12px]">
-              <span className="flex justify-between"><span>{label}</span><span className="font-mono text-text-dim">{shown}</span></span>
-              <input type="range" min={0} max={100} step={5} value={look[k]} onChange={e => onChange({ ...look, [k]: Number(e.target.value) })} className="mt-2 w-full" />
+        <div role="group" aria-label="Adjust how this page looks" className="absolute right-0 top-[calc(100%+8px)] max-h-[calc(100vh-236px)] w-[300px] overflow-y-auto rounded-xl border border-border bg-surface-2 p-4 text-[12px] shadow-2xl">
+          <p className="mb-2 font-semibold">Theme</p>
+          <div className="grid grid-cols-3 gap-2">
+            {GHOST_THEMES.map(({ name, colours }) => {
+              const on = COLOURS.every(([k]) => look[k] === colours[k])
+              return (
+                <button key={name} type="button" aria-pressed={on} onClick={() => onChange({ ...look, ...colours })} className="flex h-9 items-center gap-2 rounded-lg border px-2" style={{ background: colours.bg, color: '#f2f4f8', borderColor: on ? colours.main : 'rgb(var(--color-border))', boxShadow: on ? `0 0 0 1px ${colours.main}` : undefined }}>
+                  <i className="h-3 w-3 shrink-0 rounded-full" style={{ background: colours.main }} />{name}
+                </button>
+              )
+            })}
+          </div>
+          {title('Colours')}
+          {COLOURS.map(([k, label]) => (
+            <label key={k} className="flex h-9 items-center justify-between">{label}
+              <input type="color" value={look[k]} onChange={e => onChange({ ...look, [k]: e.target.value })} className="h-7 w-11 cursor-pointer rounded border border-border bg-transparent p-0.5" />
             </label>
           ))}
-          <button type="button" className="ghost-btn w-full" onClick={() => onChange(DEFAULT_LOOK)}>Reset</button>
+          {title('Strength and speed')}
+          {AMOUNTS.map(([k, label, zero]) => (
+            <label key={k} className="mb-3 block">
+              <span className="flex justify-between"><span>{label}</span><span className="font-mono text-text-dim">{look[k] ? `${look[k]}%` : zero}</span></span>
+              <input type="range" min={0} max={100} step={5} value={look[k]} onChange={e => onChange({ ...look, [k]: Number(e.target.value) })} className="mt-1.5 w-full" />
+            </label>
+          ))}
+          <label className="flex h-9 items-center justify-between">Show numbers
+            <select value={look.area} onChange={e => onChange({ ...look, area: e.target.value as GhostLook['area'] })} className="h-8 rounded-md bg-surface-3 px-2 text-text">
+              {AREAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <button type="button" className="ghost-btn mt-4 w-full" onClick={() => onChange(DEFAULT_LOOK)}>Reset to default</button>
         </div>
       )}
     </div>
   )
 }
 
-/** Falling hex digits behind the map. Still when the system asks for less motion. */
-function Rain({ speed }: { speed: number }) {
+/** Falling hex digits, behind the map or the whole page. Still when the system asks for less motion. */
+function Rain({ look }: { look: GhostLook }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const now = useRef(look)
+  now.current = look
   useEffect(() => {
     const cv = ref.current, c = cv?.getContext('2d'), box = cv?.parentElement
     if (!cv || !c || !box) return
-    const CELL = 20, still = matchMedia('(prefers-reduced-motion: reduce)').matches
-    let drops: number[] = []
+    const CELL = 20, calm = matchMedia('(prefers-reduced-motion: reduce)')
+    let drops: number[] = [], timer = 0
     const step = () => {
-      if (document.hidden) return
       c.globalCompositeOperation = 'destination-out'; c.fillStyle = 'rgb(0 0 0 / .08)'; c.fillRect(0, 0, cv.width, cv.height)
-      c.globalCompositeOperation = 'source-over'; c.font = '13px "JetBrains Mono Variable", Consolas, monospace'
+      c.globalCompositeOperation = 'source-over'; c.font = '13px "JetBrains Mono Variable", Consolas, monospace'; c.fillStyle = now.current.digits
       drops.forEach((y, i) => {
-        c.fillStyle = 'rgb(255 72 100)'
         c.fillText(Math.floor(Math.random() * 16).toString(16).toUpperCase(), i * CELL, y * CELL)
         drops[i] = y * CELL > cv.height && Math.random() > .95 ? 0 : y + 1
       })
@@ -258,19 +289,24 @@ function Rain({ speed }: { speed: number }) {
       cv.width = box.clientWidth; cv.height = box.clientHeight
       const rows = cv.height / CELL
       drops = Array.from({ length: Math.ceil(cv.width / CELL) }, () => (Math.random() * 2 - 1) * rows)
-      for (let i = 0; i < 40; i++) step() // start with the page already filled
+      for (let i = 0; i < 40; i++) step() // start already filled
     }
-    size()
-    const ro = new ResizeObserver(() => { if (cv.width !== box.clientWidth || cv.height !== box.clientHeight) size() }); ro.observe(box)
     // A step every 330 ms at the slowest, every 50 ms at the fastest.
-    const t = still || !speed ? 0 : window.setInterval(step, 330 - speed * 2.8)
-    return () => { ro.disconnect(); clearInterval(t) }
-  }, [speed])
-  return <div aria-hidden className="ghost-rain pointer-events-none absolute -inset-y-4 inset-x-0"><canvas ref={ref} className="absolute left-0 top-0" /></div>
+    const loop = () => { const { speed } = now.current; if (speed && !document.hidden && !calm.matches) step(); timer = window.setTimeout(loop, 330 - speed * 2.8) }
+    size(); loop()
+    const ro = new ResizeObserver(() => { if (cv.width !== box.clientWidth || cv.height !== box.clientHeight) size() }); ro.observe(box)
+    return () => { ro.disconnect(); clearTimeout(timer) }
+  }, [])
+  // A new colour applies at once, also to digits that are standing still.
+  useEffect(() => {
+    const cv = ref.current, c = cv?.getContext('2d')
+    if (cv && c) { c.globalCompositeOperation = 'source-in'; c.fillStyle = look.digits; c.fillRect(0, 0, cv.width, cv.height) }
+  }, [look.digits])
+  return <div aria-hidden data-rain={look.area} style={{ opacity: look.digitsAmount / 100 }} className={`pointer-events-none absolute inset-x-0 ${look.area === 'map' ? 'ghost-rain-map -inset-y-4' : 'inset-y-0'}`}><canvas ref={ref} className="absolute left-0 top-0" /></div>
 }
 
 /** The world, with the relays your pages pass through. */
-function RouteMap({ hops }: { hops: string[] }) {
+function RouteMap({ hops, ink }: { hops: string[]; ink: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useCanvas(ref, 300, (c, w, h, p, moving, t) => {
     const TOP = 76, BOTTOM = -52
@@ -287,8 +323,8 @@ function RouteMap({ hops }: { hops: string[] }) {
       if (moving) { const f = (t / 1800 + k / 2) % 1, u = 1 - f; c.fillStyle = `rgb(${p.text})`; c.beginPath(); c.arc(u * u * a.x + 2 * u * f * mx + f * f * b.x, u * u * a.y + 2 * u * f * my + f * f * b.y, 2.6, 0, 7); c.fill() }
     })
     for (const q of pts) {
-      c.fillStyle = `rgb(${q.i === 2 ? p.exit : p.main})`; c.strokeStyle = 'rgb(11 14 20)'; c.lineWidth = 2; c.beginPath(); c.arc(q.x, q.y, 8, 0, 7); c.fill(); c.stroke()
-      c.fillStyle = '#0b0e14'; c.font = '600 10px "JetBrains Mono Variable", Consolas, monospace'; c.textAlign = 'center'; c.fillText(String(q.i + 1), q.x, q.y + 3.5)
+      c.fillStyle = `rgb(${q.i === 2 ? p.exit : p.main})`; c.strokeStyle = `rgb(${p.surface})`; c.lineWidth = 2; c.beginPath(); c.arc(q.x, q.y, 8, 0, 7); c.fill(); c.stroke()
+      c.fillStyle = ink; c.font = '600 10px "JetBrains Mono Variable", Consolas, monospace'; c.textAlign = 'center'; c.fillText(String(q.i + 1), q.x, q.y + 3.5)
     }
   })
   return <canvas ref={ref} className="ghost-map relative block w-full" role="img" aria-label={hops.length ? `World map. Your route goes through ${hops.map(country).join(', ')}.` : 'World map. No route yet.'} />
@@ -296,7 +332,7 @@ function RouteMap({ hops }: { hops: string[] }) {
 
 const KNOWS = ['Knows you, not the site', 'Knows neither', 'Knows the site, not you']
 
-function Hops({ hops, ready }: { hops: Live['route']; ready: boolean }) {
+function Hops({ hops, ready, ink }: { hops: Live['route']; ready: boolean; ink: string }) {
   const line = <svg aria-hidden viewBox="0 0 40 4" preserveAspectRatio="none" className="mt-[9px] hidden h-1 min-w-[12px] flex-1 sm:block"><path d="M0 2H40" stroke="rgb(var(--omni) / .6)" strokeWidth="2" vectorEffect="non-scaling-stroke" className={`ghost-hop ${hops.length ? 'ghost-hop-on' : ''}`} /></svg>
   const end = (t: string) => <span className="shrink-0 font-mono text-[13px]">{t}</span>
   return (
@@ -306,7 +342,7 @@ function Hops({ hops, ready }: { hops: Live['route']; ready: boolean }) {
         <React.Fragment key={i}>
           {line}
           <div className="min-w-0 max-w-[150px]">
-            <p className="flex items-center gap-1.5 text-[13px]"><b className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full font-mono text-[10px] text-[#0b0e14]" style={{ background: i === 2 ? 'rgb(var(--color-neon))' : 'rgb(var(--omni))' }}>{i + 1}</b><span className="truncate">{h ? country(h.country) : ready ? 'Choosing…' : 'Waiting…'}</span></p>
+            <p className="flex items-center gap-1.5 text-[13px]"><b className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full font-mono text-[10px]" style={{ color: ink, background: i === 2 ? 'rgb(var(--color-neon))' : 'rgb(var(--omni))' }}>{i + 1}</b><span className="truncate">{h ? country(h.country) : ready ? 'Choosing…' : 'Waiting…'}</span></p>
             <p className="mt-1 text-[11px] leading-snug text-text-dim">{KNOWS[i]}</p>
             {h?.name && <p className="mt-0.5 truncate font-mono text-[11px] text-muted" title={`Relay ${h.name}`}>{h.name}</p>}
           </div>
