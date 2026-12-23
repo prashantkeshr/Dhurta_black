@@ -5,6 +5,7 @@
 // player. A page can't create one itself.
 import { screen, type BrowserWindow, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
 import crypto from 'crypto'
+import { getDb } from './db'
 
 interface Armed { wc: WebContents; name: string; ratio: number; title: string; at: number }
 interface Hooks { onOpen: (title: string) => void; onClose: () => void }
@@ -14,6 +15,20 @@ let player: { win: BrowserWindow; owner: WebContents } | null = null
 let lastBounds: { x: number; y: number; width: number } | null = null
 
 const MARGIN = 24
+
+// Pinned: above every window of every app. Unpinned: an ordinary window that
+// others can cover. The choice is remembered.
+const PIN_KEY = 'videoPlayerPinned'
+function isPinned(): boolean {
+  try {
+    const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get(PIN_KEY) as { value: string } | undefined
+    return row?.value !== 'false'
+  } catch { return true }
+}
+function applyPin(win: BrowserWindow, on: boolean): void {
+  if (on) win.setAlwaysOnTop(true, 'screen-saver')
+  else win.setAlwaysOnTop(false)
+}
 const alive = (w: BrowserWindow | undefined | null): w is BrowserWindow => !!w && !w.isDestroyed()
 
 /** The open player window, optionally only if it belongs to `owner`. */
@@ -24,11 +39,11 @@ export function playerWindowFor(owner?: WebContents): BrowserWindow | null {
 export const isPlayerOpen = (owner: WebContents): boolean => !!playerWindowFor(owner)
 export function closePlayer(owner?: WebContents): void { playerWindowFor(owner)?.close() }
 
-export function armPlayer(wc: WebContents, opts: unknown): string {
+export function armPlayer(wc: WebContents, opts: unknown): { name: string; pinned: boolean } {
   const o = (opts ?? {}) as { ratio?: unknown; title?: unknown }
   const ratio = typeof o.ratio === 'number' && isFinite(o.ratio) ? Math.min(4, Math.max(0.3, o.ratio)) : 16 / 9
   armed = { wc, name: `dhurta-player-${crypto.randomUUID()}`, ratio, title: String(o.title ?? '').slice(0, 200), at: Date.now() }
-  return armed.name
+  return { name: armed.name, pinned: isPinned() }
 }
 
 export function takeArmedPlayer(wc: WebContents, frameName: string): BrowserWindowConstructorOptions | null {
@@ -48,7 +63,7 @@ export function takeArmedPlayer(wc: WebContents, frameName: string): BrowserWind
   return {
     x, y, width, height, minWidth: 260, minHeight: 146,
     frame: false, resizable: true, movable: true, maximizable: false, fullscreenable: false,
-    alwaysOnTop: true, skipTaskbar: false, hasShadow: true, backgroundColor: '#000000',
+    alwaysOnTop: isPinned(), skipTaskbar: false, hasShadow: true, backgroundColor: '#000000',
     title: a.title || 'Video',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
   }
@@ -61,7 +76,7 @@ export function attachPlayerWindow(owner: WebContents, win: BrowserWindow, frame
   armed = null
   player = { win, owner }
   win.setMenu(null)
-  win.setAlwaysOnTop(true, 'screen-saver')
+  applyPin(win, isPinned())
   win.setAspectRatio(ratio)
   // The page must keep decoding frames while its tab is in the background.
   owner.setBackgroundThrottling(false)
@@ -111,6 +126,15 @@ export function onPlayerMessage(wc: WebContents, channel: string, args: unknown[
   if (channel === 'player:opacity') {
     const v = Number(args[0])
     if (isFinite(v)) playerWindowFor(wc)?.setOpacity(Math.min(1, Math.max(0.25, v)))
+    return true
+  }
+  if (channel === 'player:pin') {
+    const win = playerWindowFor(wc)
+    if (win) {
+      const on = args[0] === true
+      applyPin(win, on)
+      try { getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(PIN_KEY, String(on)) } catch (_) {}
+    }
     return true
   }
   if (channel === 'player:result') {

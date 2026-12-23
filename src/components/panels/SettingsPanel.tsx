@@ -1067,6 +1067,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                     lines: [
                       'Move the pointer over any video: a small icon appears at its top. Click it, or press Alt+P, to float the video above every app.',
                       'The pop-up has play/pause, 10-second skip, a seek bar, volume, speed, and a transparency slider. Space, arrow keys and M work too.',
+                      'The pin button keeps it on top of all windows. Unpin it to let other windows cover it. Dhurta remembers your choice.',
                       'Embedded (iframe) and copy-protected videos open in the simpler system pop-up instead.',
                     ],
                   },

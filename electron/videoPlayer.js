@@ -22,6 +22,7 @@ const ICONS = {
   volume: ['M3 8h3l4-3.5v11L6 12H3z', 'M13 7.5a3.5 3.5 0 0 1 0 5', 'M15 5a7 7 0 0 1 0 10'],
   muted: ['M3 8h3l4-3.5v11L6 12H3z', 'M13 8l4 4', 'M17 8l-4 4'],
   toTab: ['M8 5H4.5v10.5h11V12', 'M16 4l-6 6', 'M10 6v4h4'],
+  pin: ['M7.5 3h5', 'M8.5 3v5L6 11.5h8L11.5 8V3', 'M10 11.5V17'],
   close: ['M5 5l10 10', 'M15 5L5 15'],
   opacity: ['M10 3s5 5.2 5 8.6a5 5 0 0 1-10 0C5 8.2 10 3 10 3z'],
 }
@@ -79,6 +80,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;displ
 .space{flex:1}
 button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#fff;cursor:pointer}
 button:hover{background:rgba(255,255,255,.18)}
+button[aria-pressed=true]{color:#0D1015;background:#BEDE91}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #BEDE91;outline-offset:1px}
 input[type=range]{accent-color:#BEDE91;height:14px;margin:0;cursor:pointer}
 .scrub{flex:1;min-width:0}.vol{width:62px}.op{width:58px}
@@ -92,7 +94,7 @@ function setupVideoPlayer(ipc) {
   let reported = false
 
   // ── The floating window ───────────────────────────────────────────────────
-  function buildWindow(win, firstVideo) {
+  function buildWindow(win, firstVideo, startPinned) {
     let video = firstVideo
     const doc = win.document
     const sheet = new win.CSSStyleSheet()
@@ -133,6 +135,14 @@ function setupVideoPlayer(ipc) {
     el('span', 'title', top).textContent = document.title || location.hostname
     top.appendChild(icon(doc, 'opacity', 14))
     const op = range(top, 'opacity', 'op', 'Window transparency', 25, 100, 100, setOpacity)
+    let pinned = startPinned
+    const togglePin = () => { pinned = !pinned; ipc.send('player:pin', pinned); showPin() }
+    const pin = button(top, 'pin', 'pin', 'Keep on top of all windows (P)', togglePin)
+    const showPin = () => {
+      pin.setAttribute('aria-pressed', String(pinned))
+      pin.title = pinned ? 'On top of all windows. Click to let other windows cover it (P)' : 'Other windows can cover it. Click to keep it on top (P)'
+    }
+    showPin()
     button(top, 'to-tab', 'toTab', 'Back to tab', () => ipc.send('player:back'))
     button(top, 'close', 'close', 'Close (Esc)', () => win.close())
 
@@ -169,6 +179,7 @@ function setupVideoPlayer(ipc) {
       else if (e.key === 'ArrowUp' && !onSlider && !onControl) setVolume(video.volume + 0.05)
       else if (e.key === 'ArrowDown' && !onSlider && !onControl) setVolume(video.volume - 0.05)
       else if (e.key === 'm' || e.key === 'M') video.muted = !video.muted
+      else if (e.key === 'p' || e.key === 'P') togglePin()
       else return
       e.preventDefault(); wake()
     })
@@ -221,13 +232,13 @@ function setupVideoPlayer(ipc) {
     // Protected (DRM) video can't be mirrored; the system pop-up still works.
     if (video.mediaKeys) return { needNative: true }
     const ratio = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9
-    const name = ipc.sendSync('player:arm', { ratio, title: document.title || location.hostname })
-    if (!name) return { needNative: true }
+    const armed = ipc.sendSync('player:arm', { ratio, title: document.title || location.hostname })
+    if (!armed) return { needNative: true }
     let win = null
-    try { win = window.open('about:blank', name, 'width=480,height=270') } catch (_) {}
+    try { win = window.open('about:blank', armed.name, 'width=480,height=270') } catch (_) {}
     if (!win) return { needNative: true }
     current = { win, video }
-    try { buildWindow(win, video) }
+    try { buildWindow(win, video, armed.pinned) }
     catch (e) { current = null; try { win.close() } catch (_) {} return { needNative: true, error: String(e) } }
     return { ok: true, action: 'enter' }
   }
