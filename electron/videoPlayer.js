@@ -17,6 +17,8 @@ const ICONS = {
   popout: ['M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5V9', 'M3 5.5v8A1.5 1.5 0 0 0 4.5 15H8', 'M10.5 11.5h7v5h-7z'],
   play: ['M6 4l10 6-10 6z'],
   pause: ['M6 4h3v12H6z', 'M11 4h3v12h-3z'],
+  prev: ['M15 4.5v11L7 10z', 'M4.5 4.5h1.6v11H4.5z'],
+  next: ['M5 4.5v11l8-5.5z', 'M13.9 4.5h1.6v11h-1.6z'],
   back10: ['M10 4a6.5 6.5 0 1 1-6.2 4.5', 'M10 1.5L7 4l3 2.5'],
   fwd10: ['M10 4a6.5 6.5 0 1 0 6.2 4.5', 'M10 1.5L13 4l-3 2.5'],
   volume: ['M3 8h3l4-3.5v11L6 12H3z', 'M13 7.5a3.5 3.5 0 0 1 0 5', 'M15 5a7 7 0 0 1 0 10'],
@@ -26,7 +28,7 @@ const ICONS = {
   close: ['M5 5l10 10', 'M15 5L5 15'],
   opacity: ['M10 3s5 5.2 5 8.6a5 5 0 0 1-10 0C5 8.2 10 3 10 3z'],
 }
-const FILLED = new Set(['play', 'pause'])
+const FILLED = new Set(['play', 'pause', 'prev', 'next'])
 
 function icon(doc, name, size) {
   const svg = doc.createElementNS(SVG_NS, 'svg')
@@ -65,6 +67,32 @@ function pickVideo() {
   return best
 }
 
+// Previous / next. The site's own button knows its playlist best; without one,
+// the neighbouring video on the page is used.
+const SKIP = {
+  next: { css: '.ytp-next-button,#navigation-button-down button,[data-uia="control-next"],.vjs-next-button,.jw-icon-next', label: /^(play |skip to )*next( (video|episode|track|clip|reel))?( *[([].*)?$/i },
+  prev: { css: '.ytp-prev-button,#navigation-button-up button,[data-uia="control-previous"],.vjs-prev-button,.jw-icon-prev', label: /^(play |skip to )*prev(ious)?( (video|episode|track|clip|reel))?( *[([].*)?$/i },
+}
+function usable(b) {
+  if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false
+  for (let n = b; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).display === 'none') return false
+  return true
+}
+function siteButton(video, dir) {
+  for (const b of document.querySelectorAll(SKIP[dir].css)) if (usable(b)) return b
+  let box = video.parentElement
+  for (let i = 0; box && i < 5 && box !== document.documentElement; i++, box = box.parentElement) {
+    for (const b of box.querySelectorAll('button,[role=button]')) {
+      if (SKIP[dir].label.test((b.getAttribute('aria-label') || b.title || '').trim()) && usable(b)) return b
+    }
+  }
+  return null
+}
+function neighbour(video, dir) {
+  const list = [...document.querySelectorAll('video')].filter(v => v === video || (v.readyState >= 1 && v.videoWidth >= 160 && v.getBoundingClientRect().width >= MIN_W))
+  return list[list.indexOf(video) + (dir === 'next' ? 1 : -1)] || null
+}
+
 const PLAYER_CSS = `
 *{box-sizing:border-box;user-select:none;-webkit-user-drag:none}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font:12px/1 Inter,system-ui,sans-serif}
@@ -80,13 +108,14 @@ canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;displ
 .space{flex:1}
 button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#fff;cursor:pointer}
 button:hover{background:rgba(255,255,255,.18)}
+button:disabled{opacity:.35;cursor:default;background:transparent}
 button[aria-pressed=true]{color:#0D1015;background:#BEDE91}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #BEDE91;outline-offset:1px}
 input[type=range]{accent-color:#BEDE91;height:14px;margin:0;cursor:pointer}
 .scrub{flex:1;min-width:0}.vol{width:62px}.op{width:58px}
 select{height:24px;border:0;border-radius:6px;background:rgba(255,255,255,.14);color:#fff;font:inherit;padding:0 4px;cursor:pointer}
 select option{color:#111;background:#fff}
-@media (max-width:330px){.vol,.op{width:44px}}
+@media (max-width:360px){.vol,.op{width:40px}button{width:25px}}
 `
 
 function setupVideoPlayer(ipc) {
@@ -132,7 +161,8 @@ function setupVideoPlayer(ipc) {
     const setOpacity = v => { op.value = String(v); ipc.send('player:opacity', v / 100) }
 
     const top = el('div', 'bar top', root)
-    el('span', 'title', top).textContent = document.title || location.hostname
+    const title = el('span', 'title', top)
+    title.textContent = document.title || location.hostname
     top.appendChild(icon(doc, 'opacity', 14))
     const op = range(top, 'opacity', 'op', 'Window transparency', 25, 100, 100, setOpacity)
     let pinned = startPinned
@@ -152,9 +182,28 @@ function setupVideoPlayer(ipc) {
     const scrub = range(seek, 'scrub', 'scrub', 'Seek', 0, 1000, 0, () => { scrubbing = true })
     scrub.addEventListener('change', () => { scrubbing = false; if (!live()) video.currentTime = Number(scrub.value) / 1000 * video.duration })
     const time = el('span', 'time', seek)
+    // Next moves on in the page; previous undoes that, or restarts the video.
+    let skipped = 0
+    const use = v => { if (v !== video) { video.pause(); video = v; current.video = v; lastT = -1 } video.play().catch(() => {}) }
+    const goNext = () => {
+      const b = siteButton(video, 'next')
+      if (b) { skipped++; b.click(); return }
+      const v = neighbour(video, 'next')
+      if (v) use(v)
+    }
+    const goPrev = () => {
+      const b = siteButton(video, 'prev')
+      if (b) { b.click(); return }
+      const v = neighbour(video, 'prev')
+      if (v) use(v)
+      else if (skipped > 0 && video.currentTime < 5) { skipped--; window.history.back() }
+      else if (!live()) { video.currentTime = 0; video.play().catch(() => {}) }
+    }
+    button(bottom, 'prev', 'prev', 'Previous (B)', goPrev)
     button(bottom, 'back10', 'back10', 'Back 10 seconds (←)', () => seekBy(-10))
     const play = button(bottom, 'play', 'play', 'Play (Space)', togglePlay)
     button(bottom, 'fwd10', 'fwd10', 'Forward 10 seconds (→)', () => seekBy(10))
+    const next = button(bottom, 'next', 'next', 'Next (N)', goNext)
     const mute = button(bottom, 'mute', 'volume', 'Mute (M)', () => { video.muted = !video.muted })
     const vol = range(bottom, 'volume', 'vol', 'Volume (↑ ↓)', 0, 100, Math.round(video.volume * 100), v => setVolume(v / 100))
     el('span', 'space', bottom)
@@ -164,7 +213,7 @@ function setupVideoPlayer(ipc) {
     speed.addEventListener('change', () => { video.playbackRate = Number(speed.value) })
 
     // Controls show while the pointer moves and hide after a short rest.
-    let hideTimer = 0
+    let hideTimer = 0, lastT = -1
     const wake = () => { root.classList.add('on'); win.clearTimeout(hideTimer); hideTimer = win.setTimeout(() => root.classList.remove('on'), 2200) }
     doc.addEventListener('pointermove', wake)
     doc.addEventListener('mouseleave', () => root.classList.remove('on'))
@@ -179,13 +228,15 @@ function setupVideoPlayer(ipc) {
       else if (e.key === 'ArrowUp' && !onSlider && !onControl) setVolume(video.volume + 0.05)
       else if (e.key === 'ArrowDown' && !onSlider && !onControl) setVolume(video.volume - 0.05)
       else if (e.key === 'm' || e.key === 'M') video.muted = !video.muted
+      else if (e.key === 'n' || e.key === 'N') { if (!next.disabled) goNext() }
+      else if (e.key === 'b' || e.key === 'B') goPrev()
       else if (e.key === 'p' || e.key === 'P') togglePin()
       else return
       e.preventDefault(); wake()
     })
 
     // One loop, driven by this (visible) window, draws the frame and syncs the controls.
-    let lastT = -1, lastUi = 0, lostSince = 0
+    let lastUi = 0, lastSkip = 0, lostSince = 0
     const tick = now => {
       if (win.closed || !current || current.win !== win) return
       win.requestAnimationFrame(tick)
@@ -205,6 +256,13 @@ function setupVideoPlayer(ipc) {
       if (now - lastUi < 200) return
       lastUi = now
       root.classList.toggle('paused', video.paused)
+      if (now - lastSkip > 1000) {
+        lastSkip = now
+        next.disabled = !siteButton(video, 'next') && !neighbour(video, 'next')
+        next.title = next.disabled ? 'No next video on this page' : 'Next (N)'
+        const name = document.title || location.hostname
+        if (title.textContent !== name) { title.textContent = name; doc.title = name }
+      }
       swapIcon(play, video.paused ? 'play' : 'pause', video.paused ? 'Play (Space)' : 'Pause (Space)')
       const silent = video.muted || video.volume === 0
       swapIcon(mute, silent ? 'muted' : 'volume', silent ? 'Unmute (M)' : 'Mute (M)')

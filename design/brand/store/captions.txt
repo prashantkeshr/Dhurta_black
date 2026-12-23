@@ -1,0 +1,10 @@
+Microsoft Store captions (max 200 characters each), in upload order
+
+01. Your new tab: clock, search and a wallpaper of your choice.
+02. Ghost tabs go through Tor, stay in memory and are wiped when you close them.
+03. See what is protecting you, and how many ads and trackers were blocked.
+04. Watch every request a page makes, with timing, size and status.
+05. Pop a video out and keep it on top while you work.
+06. Keep separate logins for the same site in separate containers.
+07. The Dhurta Ridges wallpaper pack comes installed and works offline.
+08. An AI assistant that can run on your own computer.

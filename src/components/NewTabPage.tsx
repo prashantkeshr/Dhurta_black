@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import type { Bookmark, SensesItem } from '../types'
 import SmartFavicon from './SmartFavicon'
+import { AppsButton } from './AppDrawer'
+import { formatBytes } from './DataUsageCard'
 import SensesBackdrop from './SensesBackdrop'
 import { useNtpSettings, SENSES_NOTICE_KEY, dismissSensesNotice } from '../hooks/useNtpSettings'
 import { SEARCH_ENGINES } from '../constants/searchEngines'
@@ -17,6 +19,7 @@ export interface ThemeDef {
   bg: string        // CSS background (used as fallback thumbnail for wallpaper themes)
   light: boolean
   src?: string      // optional: path to a built-in wallpaper image
+  pack?: 'ridges'   // optional: wallpaper pack it belongs to
 }
 
 export const THEMES: ThemeDef[] = [
@@ -34,6 +37,13 @@ export const THEMES: ThemeDef[] = [
   { id: 'paper',    label: 'Paper',      bg: 'linear-gradient(135deg,#FDFCF8 0%,#F5F2EB 100%)',                     light: true  },
   { id: 'mist',     label: 'Mist',       bg: 'linear-gradient(160deg,#EEF3FA 0%,#E4EAF5 50%,#EDF1FA 100%)',         light: true  },
 
+  // ── Dhurta Ridges wallpaper pack (own artwork, works offline) ──
+  { id: 'wp-ridge-amber',  label: 'Amber',  bg: '#3a2c18', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-amber.jpg'  },
+  { id: 'wp-ridge-sea',    label: 'Sea',    bg: '#16323c', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-sea.jpg'    },
+  { id: 'wp-ridge-rose',   label: 'Rose',   bg: '#3c1e26', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-rose.jpg'   },
+  { id: 'wp-ridge-moss',   label: 'Moss',   bg: '#24341c', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-moss.jpg'   },
+  { id: 'wp-ridge-violet', label: 'Violet', bg: '#251c40', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-violet.jpg' },
+
   // ── Built-in wallpaper themes ──
   { id: 'wp-bali',   label: 'Bali',      bg: '#0d1a0d', light: false, src: './wallpaper/dhurta-bali.png'   },
   { id: 'wp-robo',   label: 'Robo',      bg: '#0a0a1a', light: false, src: './wallpaper/dhurta-robo.png'   },
@@ -44,7 +54,8 @@ export const THEMES: ThemeDef[] = [
 ]
 
 export const GRADIENT_THEMES = THEMES.filter(t => !t.src)
-export const WALLPAPER_THEMES = THEMES.filter(t => !!t.src)
+export const RIDGE_WALLPAPERS = THEMES.filter(t => t.pack === 'ridges')
+export const WALLPAPER_THEMES = THEMES.filter(t => !!t.src && !t.pack)
 
 // ── Widget ordering ──────────────────────────────────────────────────────────
 export type WidgetId = 'logo' | 'clock' | 'search' | 'favourites' | 'status'
@@ -173,10 +184,14 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
   // Real tracker-blocked count for the privacy stats row
   const [blockedCount, setBlockedCount] = useState<number | null>(null)
+  const [usedToday, setUsedToday] = useState<number | null>(null)
   useEffect(() => {
     if (!isElectron || ghost) return
     let alive = true
-    const tick = () => window.dhurta.getBlockedCount().then(n => { if (alive) setBlockedCount(n) }).catch(() => {})
+    const tick = () => {
+      window.dhurta.getBlockedCount().then(n => { if (alive) setBlockedCount(n) }).catch(() => {})
+      window.dhurta.getDataUsage(1).then(u => { if (alive) setUsedToday(u.enabled ? u.today : null) }).catch(() => {})
+    }
     tick()
     const t = setInterval(tick, 5000)
     return () => { alive = false; clearInterval(t) }
@@ -452,7 +467,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
   const TOOL_GROUPS = [
     { label: 'Ecosystem', tools: [
-      { id: 'setu',      name: 'Dhurta Setu',     desc: 'Bridge & web index',    url: 'dhurta-tool://setu' },
+      { id: 'sync',      name: 'Dhurta Sync',     desc: 'Files & text between devices', url: 'https://sync.dhurta.com/' },
       { id: 'connect',   name: 'Dhurta Connect',  desc: 'P2P chat & file share', url: 'dhurta-tool://connect' },
     ] },
     { label: 'Built-in', tools: [
@@ -487,7 +502,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
             </p>
           </div>
         ) : (
-          <h1 className={`font-display text-[13px] font-medium uppercase tracking-[0.4em] ${tt.textDim}`}>Dhurta</h1>
+          <h1 className={`font-display text-[13px] font-medium uppercase tracking-[0.4em] ${tt.textDim}`}>Dhurta Black</h1>
         )}
       </div>
     ),
@@ -682,7 +697,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
                         className={`mb-1 flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors ${
                           exists ? 'cursor-not-allowed opacity-40 ' + tt.borderTile : `${tt.borderTile} hover:border-accent/60`
                         }`}>
-                        <SmartFavicon url={`dhurta-tool://${t.id}`} name={t.name} size={16} />
+                        <SmartFavicon url={t.id === 'sync' ? t.url : `dhurta-tool://${t.id}`} name={t.name} size={16} />
                         <div className="min-w-0">
                           <p className={`text-[12px] font-medium ${isLight ? 'text-gray-800' : 'text-text'}`}>{t.name}</p>
                           <p className={`text-[11px] ${tt.textMuted}`}>{exists ? 'Already added' : t.desc}</p>
@@ -719,6 +734,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
         {[
           { value: blockedCount === null ? '—' : blockedCount.toLocaleString(), label: 'trackers blocked' },
+          ...(usedToday === null ? [] : [{ value: formatBytes(usedToday), label: 'data used today' }]),
           { value: '0', label: 'bytes of telemetry' },
           { value: eng.label, label: 'search engine' },
         ].map(s => (
@@ -844,6 +860,8 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
           )
         })}
       </div>
+
+      <AppsButton className={`absolute right-3 top-3 z-20 ${hasWallpaper ? 'bg-black/30 text-white/85 backdrop-blur-sm hover:bg-black/50 hover:text-white' : isLight ? 'text-gray-600 hover:bg-black/5 hover:text-gray-900' : 'text-muted hover:bg-surface-2 hover:text-text'}`} />
 
       {/* Background credit + controls */}
       {sensesKind && (

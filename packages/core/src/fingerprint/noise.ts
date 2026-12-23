@@ -13,6 +13,7 @@ import { DESKTOP_PROFILE } from './profile'
  */
 export function buildNoiseScript(
   profile: FingerprintProfile = DESKTOP_PROFILE,
+  opts: { timezone?: boolean } = {},
 ): string {
   return `(function() {
   'use strict';
@@ -77,7 +78,7 @@ export function buildNoiseScript(
     if (window.WebGL2RenderingContext) pGL(WebGL2RenderingContext.prototype);
   } catch (e) {}
 
-  // Timezone → flatten to profile timezone
+${opts.timezone === false ? '' : `  // Timezone → flatten to profile timezone
   try { Date.prototype.getTimezoneOffset = function() { return 0; }; } catch (e) {}
   try {
     var _ro = Intl.DateTimeFormat.prototype.resolvedOptions;
@@ -85,5 +86,5 @@ export function buildNoiseScript(
       var o = _ro.call(this); o.timeZone = ${JSON.stringify(profile.timezone)}; return o;
     };
   } catch (e) {}
-})();`
+`}})();`
 }

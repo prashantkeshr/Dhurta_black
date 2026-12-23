@@ -30,16 +30,19 @@ import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
 import { registerMediaDownloaderIpc } from './mediaDownloader'
 import { registerSensesIpc } from './senses'
-import { unpackExtension, downloadWebStoreCrx, httpsGetFollow, stripReservedEntries, friendlyLoadError, ExtInstallError } from './extInstall'
+import { unpackExtension, downloadWebStoreCrx, httpsGetFollow, stripReservedEntries, friendlyLoadError, ExtInstallError, webStoreVersion, isNewer, describePermissions, type Progress } from './extInstall'
+import { attachStoreButtons } from './storeButtons'
+import { recordCompleted, recordTimings, getUsage, clearUsage, flushUsage, pruneUsage } from './dataUsage'
 import {
   dbGetContainers, dbCreateContainer, dbUpdateContainer, dbDeleteContainer,
   clearContainerData, getContainerSession, partitionForContainer, touchContainerSession,
 } from './containers'
 import { installIpcGuard, markAsPage } from './ipcGuard'
 import { installPermissionPolicy, answerPermission, dropPermissionRequests, storedKey, type PermissionDeps, type PromptKind } from './permissions'
-import { armPlayer, playerWindowFor, takeArmedPlayer, attachPlayerWindow, openPlayer, closePlayer, isPlayerOpen, onPlayerMessage } from './playerWindow'
+import { unpark, armPlayer, playerWindowFor, takeArmedPlayer, attachPlayerWindow, openPlayer, closePlayer, isPlayerOpen, onPlayerMessage } from './playerWindow'
 import { startMcpServer, stopMcpServer, getMcpStatus } from './mcp-server'
 import { httpsUpgrade } from './net/requestPolicy'
+import { forceUtc } from './net/ghostTimezone'
 import { getProfiles, createProfile, deleteProfile, switchProfile } from './profiles'
 
 // ── App Lock — session state ──────────────────────────────────────────────────
@@ -57,6 +60,8 @@ interface ExtEntry {
   source: 'unpacked' | 'crx' | 'webstore' | 'amo'
   enabled?: boolean
 }
+
+const extSession = () => session.fromPartition('persist:default')
 
 function _extRegistryPath() {
   return path.join(app.getPath('userData'), 'extensions-registry.json')
@@ -89,11 +94,11 @@ function removeFromExtRegistry(id: string): string | null {
 // error (made readable) instead of swallowing it, so the UI can show it.
 async function _loadExt(extPath: string, opts: { fixReserved?: boolean } = {}): Promise<{ ext?: Electron.Extension; error?: string }> {
   const load = async () => {
-    // persist:default is where normal tabs live; defaultSession hosts popups/options.
-    const ext = await session.fromPartition('persist:default').loadExtension(extPath, { allowFileAccess: true })
-    try { await session.defaultSession.loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
+    // Popups and options open in this session too, so they talk to the same
+    // running copy of the extension as the pages do.
+    const ext = await session.fromPartition('persist:default').extensions.loadExtension(extPath, { allowFileAccess: true })
     for (const sess of _containerSessions.values()) {
-      try { await sess.loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
+      try { await sess.extensions.loadExtension(extPath, { allowFileAccess: true }) } catch (_) {}
     }
     return ext
   }
@@ -128,19 +133,41 @@ async function _installArchive(
   archive: Buffer,
   destDir: string,
   source: ExtEntry['source'],
-  opts: { openPanel?: boolean; displayName?: string; polyfillFile?: string; postUnpack?: (dir: string, manifest: any) => void } = {},
+  opts: { openPanel?: boolean; displayName?: string; polyfillFile?: string; postUnpack?: (dir: string, manifest: any) => void; quiet?: boolean } = {},
 ): Promise<{ id?: string; name?: string; version?: string; error?: string }> {
   try {
     const previous = readExtRegistry().find(e => e.path === destDir)
-    if (previous) await _removeExtFromSessions(previous.id)
-    const manifest = await unpackExtension(archive, destDir, { polyfillFile: opts.polyfillFile })
+    const manifest = await unpackExtension(archive, destDir, {
+      polyfillFile: opts.polyfillFile,
+      confirm: async (m, dir) => {
+        // An update asks again only if it wants more than before.
+        const wants = describePermissions(m)
+        if (previous) {
+          let had: string[] = []
+          try { had = describePermissions(JSON.parse(fs.readFileSync(path.join(destDir, 'manifest.json'), 'utf8'))) } catch (_) {}
+          if (wants.every(w => had.includes(w))) { await _removeExtFromSessions(previous.id); return true }
+        }
+        const name = opts.displayName || resolveExtMessage(m.name, dir, m.default_locale)
+        const { response } = await dialog.showMessageBox(getMainWindow()!, {
+          type: 'question', title: 'Dhurta Black', noLink: true,
+          message: previous ? `“${name}” wants more access. Allow it?` : `Add “${name}”?`,
+          detail: (wants.length ? `It can:\n${wants.map(w => `• ${w}`).join('\n')}` : 'It asks for no special access.')
+            // The engine ignores extensions' request rules while the browser filters requests itself.
+            + ([...(m.permissions ?? []), ...(m.optional_permissions ?? [])].some((p: unknown) => /^(declarativeNetRequest|webRequestBlocking)/.test(String(p)))
+              ? '\n\nNote: its own request blocking does not run in Dhurta. To block ads and trackers, use the Ad Blocker in the Security panel.' : ''),
+          buttons: [previous ? 'Update' : 'Add extension', 'Cancel'], defaultId: 0, cancelId: 1,
+        })
+        if (response === 0 && previous) await _removeExtFromSessions(previous.id)
+        return response === 0
+      },
+    })
     opts.postUnpack?.(destDir, manifest)
     const { ext, error } = await _loadExt(destDir)
     if (!ext) return { error: error || 'The extension could not be loaded.' }
     const name = opts.displayName || ext.name
     addToExtRegistry({ id: ext.id, name, path: destDir, source })
     const win = getMainWindow()
-    if (win) {
+    if (win && !opts.quiet) {
       win.webContents.send('extension:installed', { id: ext.id, name })
       if (opts.openPanel) win.webContents.send('menu:action', { action: 'panel', panel: 'extensions' })
     }
@@ -174,10 +201,10 @@ function _applyFirefoxPolyfill(dir: string, manifest: any): void {
 
 // Unload an extension from every browsing session it was loaded into.
 async function _removeExtFromSessions(id: string): Promise<void> {
-  try { await session.defaultSession.removeExtension(id) } catch (_) {}
-  try { await session.fromPartition('persist:default').removeExtension(id) } catch (_) {}
+  try { await session.defaultSession.extensions.removeExtension(id) } catch (_) {}
+  try { await session.fromPartition('persist:default').extensions.removeExtension(id) } catch (_) {}
   for (const sess of _containerSessions.values()) {
-    try { await sess.removeExtension(id) } catch (_) {}
+    try { await sess.extensions.removeExtension(id) } catch (_) {}
   }
 }
 
@@ -268,8 +295,8 @@ async function wireContainerSession(containerId: number): Promise<Electron.Sessi
   attachDownloadSession(sess)
   _attachMediaSniffSession(sess)
   // Mirror whatever extensions are live in the shared session.
-  for (const ext of session.fromPartition('persist:default').getAllExtensions()) {
-    try { await sess.loadExtension(ext.path, { allowFileAccess: true }) } catch (_) {}
+  for (const ext of session.fromPartition('persist:default').extensions.getAllExtensions()) {
+    try { await sess.extensions.loadExtension(ext.path, { allowFileAccess: true }) } catch (_) {}
   }
   return sess
 }
@@ -389,7 +416,6 @@ function findExtensionLaunchUrl(manifest: any, extId: string, extPath: string): 
 // extension popups.
 let _downloadPopupWin: BrowserWindow | null = null
 let _warmthPopupWin:   BrowserWindow | null = null
-let _appsPopupWin:     BrowserWindow | null = null
 let _sitePopupWin:     BrowserWindow | null = null
 
 // ── Connection-trouble popup ─────────────────────────────────────────────────
@@ -554,11 +580,29 @@ function openExtensionPopup(
     show: true,
     webPreferences: {
       nodeIntegration:  false,
-      contextIsolation: false, // extension pages handle their own isolation
-      sandbox:          false,
-      session:          session.defaultSession, // same session extension was loaded into
+      contextIsolation: true,
+      sandbox:          true,
+      session:          extSession(), // where its background page runs
+      preload:          path.join(__dirname, 'extPopupPreload.js'),
     },
   })
+
+  // Links and new tabs opened from the popup go to the browser's tab strip.
+  popup.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|chrome-extension):/.test(url)) safeSend(win, 'tab:openUrl', url)
+    return { action: 'deny' }
+  })
+
+  // Shrink the window to the popup's own size; games and wide pages keep the big one.
+  popup.webContents.once('did-finish-load', () => setTimeout(async () => {
+    if (popup.isDestroyed()) return
+    const [w, h] = await popup.webContents.executeJavaScript('(()=>{const r=document.body.getBoundingClientRect();return [Math.ceil(r.width+r.left*2),Math.ceil(r.height+r.top*2)]})()').catch(() => [0, 0]) as number[]
+    if (popup.isDestroyed()) return
+    const [cw, ch] = popup.getContentSize()
+    if (w < 200 || h < 60 || (w >= cw && h >= ch)) return
+    popup.setContentSize(Math.min(w, cw), Math.min(h, ch))
+    popup.setPosition(px + popupW - popup.getSize()[0], py)
+  }, 500))
 
   _extPopupWin = popup
 
@@ -872,6 +916,7 @@ let lockScreenUp = false
 const isLocked = () => isLockEnabled() && !_sessionUnlocked
 function attachTabView(win: BrowserWindow, tab: Tab): void {
   if (lockScreenUp || isLocked()) return
+  unpark(tab.view)
   win.addBrowserView(tab.view)
   tab.view.setBounds(getTabBounds(win))
   tab.view.setAutoResize({ width: true, height: true })
@@ -1015,6 +1060,8 @@ async function createBrowserView(ghost: boolean, containerId: number | null = nu
     view.webContents.setWebRTCIPHandlingPolicy(webrtcPolicy)
   }
 
+  if (ghost) await forceUtc(view.webContents)
+
   markAsPage(view.webContents)
   return { view }
 }
@@ -1056,11 +1103,11 @@ function attachViewEvents(tab: Tab) {
   wc.on('focus', () => { const w = getMainWindow(); if (w) safeSend(w, 'view:focused', tab.id) })
 
   consoleLogs.set(tab.id, [])
-  wc.on('console-message', (_e, level, message, line, sourceId) => {
-    if (level < 2) return
+  wc.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+    if (level !== 'warning' && level !== 'error') return
     const list = consoleLogs.get(tab.id)
     if (!list) return
-    list.push({ level: level >= 3 ? 'error' : 'warning', message: String(message).slice(0, 2000), source: sourceId, line, timestamp: Date.now() })
+    list.push({ level, message: String(message).slice(0, 2000), source: sourceId, line: lineNumber, timestamp: Date.now() })
     if (list.length > 50) list.shift()
   })
   wc.on('did-navigate', () => {
@@ -1083,7 +1130,8 @@ function attachViewEvents(tab: Tab) {
   // switch to mobile breakpoints even though the window is full-width.
   // Keyboard zoom (Ctrl+/-) still works because it goes through setZoomFactor(),
   // which is separate from the visual zoom level clamped here.
-  wc.setVisualZoomLevelLimits(1, 1)
+  // Needs a live page, so it is set again on each one.
+  wc.on('dom-ready', () => { wc.setVisualZoomLevelLimits(1, 1).catch(() => {}) })
 
   wc.on('did-start-loading', () => {
     tab.loading = true
@@ -1146,180 +1194,9 @@ function attachViewEvents(tab: Tab) {
     }
   })
 
-  // Chrome Web Store: the store is a single-page app, so one dom-ready script
-  // handles every detail page the user navigates to. It reads the extension ID
-  // from the current URL at click time, patches the native "Add to Chrome"
-  // button, and shows a floating fallback button while on a detail page.
-  // window.__dhurta comes from webviewPreload.js (contextBridge).
-  wc.on('dom-ready', () => {
-    const url = wc.getURL()
-    if (!url.includes('chromewebstore.google.com') && !url.includes('chrome.google.com/webstore')) return
-    wc.executeJavaScript(`
-      ;(function() {
-        if (window.__dhurtaStoreHook) return
-        window.__dhurtaStoreHook = true
-        var ID_RE = /\/detail\/(?:[^/]+\/)?([a-p]{32})(?:[/?#]|$)/
-        function currentId() { var m = location.href.match(ID_RE); return m ? m[1] : '' }
+  attachStoreButtons(wc)
 
-        function install(id, onDone) {
-          var bridge = window.__dhurta
-          if (!bridge || !bridge.installExt) { onDone({ error: 'Browser bridge not ready, reload the page' }); return }
-          bridge.installExt(id).then(onDone, function(e) { onDone({ error: String(e && e.message || e) }) })
-        }
 
-        // chrome.webstore.install shim for older embed code
-        if (!window.chrome) window.chrome = {}
-        if (!window.chrome.webstore) {
-          var noop = { addListener: function(){}, removeListener: function(){}, hasListener: function(){ return false } }
-          window.chrome.webstore = {
-            install: function(u, ok, fail) {
-              var m = String(u || location.href).match(/([a-p]{32})/)
-              if (!m) { fail && fail('Invalid extension id', 'INVALID_ID'); return }
-              install(m[1], function(r) { r && r.error ? (fail && fail(r.error, 'OTHER_ERROR')) : (ok && ok()) })
-            },
-            onInstallStageChanged: noop, onDownloadProgress: noop,
-          }
-        }
-
-        var COLORS = { idle: '#BEDE91', hover: '#CBE6A6', ok: '#80D5AC', err: '#F38E99', ink: '#0D1015' }
-        function setState(el, state, text) {
-          el.textContent = text
-          el.style.background = COLORS[state] || COLORS.idle
-          el.style.color = COLORS.ink
-          el.disabled = state === 'busy'
-          el.style.opacity = state === 'busy' ? '0.75' : '1'
-        }
-        function run(el) {
-          var id = currentId()
-          if (!id) return
-          var label = el.__dhurtaLabel || el.textContent
-          el.__dhurtaLabel = label
-          setState(el, 'busy', 'Installing…')
-          install(id, function(r) {
-            if (r && r.error) { setState(el, 'err', '✕ ' + r.error); el.title = r.error }
-            else setState(el, 'ok', '✓ Added to Dhurta' + (r && r.name ? ': ' + r.name : ''))
-          })
-        }
-
-        function patchNative() {
-          document.querySelectorAll('button,a[role=button]').forEach(function(el) {
-            if (el.__dhurtaPatched || el.id === '__dhurta_install_btn') return
-            var txt = (el.textContent || el.getAttribute('aria-label') || '').trim().toLowerCase()
-            if (txt !== 'add to chrome' && txt !== 'add to browser' && txt !== 'add extension') return
-            el.__dhurtaPatched = true
-            el.addEventListener('click', function(e) { e.preventDefault(); e.stopImmediatePropagation(); run(el) }, true)
-          })
-        }
-
-        var fab = null
-        function syncFab() {
-          var id = currentId()
-          if (!id) { if (fab) { fab.remove(); fab = null } return }
-          if (fab && fab.__forId === id) return
-          if (!fab) {
-            fab = document.createElement('button')
-            fab.id = '__dhurta_install_btn'
-            fab.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;border:none;padding:11px 20px;font:600 13px/1 system-ui,sans-serif;border-radius:8px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.4);max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
-            fab.onmouseenter = function() { if (!fab.disabled && fab.style.background === 'rgb(190, 222, 145)') fab.style.background = COLORS.hover }
-            fab.onmouseleave = function() { if (!fab.disabled && fab.style.background === 'rgb(203, 230, 166)') fab.style.background = COLORS.idle }
-            fab.onclick = function() { run(fab) }
-            ;(document.body || document.documentElement).appendChild(fab)
-          }
-          fab.__forId = id
-          setState(fab, 'idle', '⚡ Add to Dhurta Black')
-        }
-
-        function tick() { patchNative(); syncFab() }
-        tick()
-        new MutationObserver(tick).observe(document.documentElement, { childList: true, subtree: true })
-        window.addEventListener('popstate', tick)
-      })()
-    `).catch(() => {})
-  })
-
-  // AMO dom-ready: intercept "Add to Firefox" buttons on addons.mozilla.org
-  wc.on('dom-ready', () => {
-    const url = wc.getURL()
-    if (!url.includes('addons.mozilla.org')) return
-    // Extract slug from URL: /en-US/firefox/addon/{slug}/
-    const slugMatch = url.match(/addons\.mozilla\.org\/[^/]+\/firefox\/addon\/([^/?#]+)/)
-    const pageSlug = slugMatch ? slugMatch[1] : ''
-    wc.executeJavaScript(`
-      ;(function() {
-        var SLUG = '${pageSlug}'
-
-        function patchAMOBtn(btn) {
-          if (btn.__dhurtaAMOPatched) return
-          btn.__dhurtaAMOPatched = true
-          // Insert a sibling "Install in Dhurta" button
-          var dhBtn = document.createElement('button')
-          dhBtn.textContent = '⚡ Add to Dhurta Black'
-          dhBtn.style.cssText = [
-            'display:inline-flex','align-items:center','gap:6px',
-            'background:#BEDE91','color:#0D1015','border:none',
-            'padding:10px 18px','font:700 13px/1 system-ui',
-            'border-radius:4px','cursor:pointer','margin-left:8px',
-            'box-shadow:0 2px 8px rgba(0,0,0,.3)',
-            'transition:background .15s',
-          ].join(';')
-          dhBtn.onmouseenter = function() { dhBtn.style.background='#CBE6A6' }
-          dhBtn.onmouseleave = function() { dhBtn.style.background='#BEDE91' }
-          dhBtn.onclick = function(e) {
-            e.preventDefault()
-            e.stopImmediatePropagation()
-            var slug = SLUG
-            // Fallback: try to extract slug from current URL
-            if (!slug) {
-              var m = location.pathname.match(/\\/addon\\/([^/?#]+)/)
-              slug = m ? m[1] : ''
-            }
-            if (!slug) { alert('Could not determine extension slug'); return }
-            var bridge = window.__dhurta
-            if (!bridge || !bridge.installExtFromAMO) {
-              dhBtn.textContent = '✕ Bridge unavailable — reload page'
-              dhBtn.style.background = '#c00'
-              return
-            }
-            dhBtn.textContent = 'Installing…'
-            dhBtn.disabled = true
-            dhBtn.style.opacity = '0.7'
-            bridge.installExtFromAMO(slug).then(function(r) {
-              if (r && r.error) {
-                dhBtn.textContent = '✕ ' + r.error
-                dhBtn.style.background = '#c00'
-                dhBtn.style.opacity = '1'
-                dhBtn.disabled = false
-              } else {
-                dhBtn.textContent = '✓ Installed: ' + ((r && r.name) || slug)
-                dhBtn.style.background = '#80D5AC'
-                dhBtn.style.opacity = '1'
-                setTimeout(function() { if (dhBtn.parentNode) dhBtn.remove() }, 6000)
-              }
-            }).catch(function(e) {
-              dhBtn.textContent = '✕ ' + String(e)
-              dhBtn.style.background = '#c00'
-              dhBtn.style.opacity = '1'
-              dhBtn.disabled = false
-            })
-          }
-          btn.parentNode && btn.parentNode.insertBefore(dhBtn, btn.nextSibling)
-        }
-
-        function scanAMOButtons() {
-          document.querySelectorAll('button,a').forEach(function(el) {
-            var txt = (el.textContent || el.getAttribute('aria-label') || '').trim().toLowerCase()
-            if (txt === 'add to firefox' || txt === 'download file') {
-              patchAMOBtn(el)
-            }
-          })
-        }
-
-        scanAMOButtons()
-        var obs = new MutationObserver(scanAMOButtons)
-        obs.observe(document.documentElement, { childList:true, subtree:true })
-      })()
-    `).catch(() => {})
-  })
 
   wc.on('page-title-updated', (_e, title) => {
     tab.title = title
@@ -1445,7 +1322,14 @@ function attachViewEvents(tab: Tab) {
     if (attachPlayerWindow(wc, popupWin, frameName, {
       onOpen: title => { const w = getMainWindow(); if (w) safeSend(w, 'pip:opened', title) },
       onClose: () => { const w = getMainWindow(); if (w) safeSend(w, 'pip:closed') },
+      view: tab.view,
+      showInBrowser: () => {
+        const w = getMainWindow()
+        if (!w || w.isMinimized() || !w.isVisible() || overlayOpen || activeTabId !== tab.id || popoutTab?.id === tab.id) return
+        if (tabs.has(tab.id) && !isNewTabUrl(tab.url) && !DHURTA_INTERNAL_PAGES.has(tab.url) && !w.getBrowserViews().includes(tab.view)) attachTabView(w, tab)
+      },
     })) return
+    if (tab.ghost) forceUtc(popupWin.webContents).catch(() => { if (!popupWin.isDestroyed()) popupWin.destroy() })
     // A site's popup may not open further windows of its own.
     popupWin.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:/i.test(url)) safeSend(win, 'tab:openUrl', { url, ghost: tab.ghost, containerId: tab.containerId })
@@ -1525,6 +1409,7 @@ function attachViewEvents(tab: Tab) {
   })
   wc.on('ipc-message', (_e, channel, ...args) => {
     const w = getMainWindow()
+    if (channel === 'usage:sizes') { recordTimings(wc.id, args[0]); return }
     if (onPlayerMessage(wc, channel, args)) return
     if (channel === 'player:back') {
       closePlayer(wc)
@@ -1884,6 +1769,7 @@ function returnPoppedTab() {
 // session.defaultSession only holds Dhurta's own interface and extension popups,
 // so clearing that alone leaves every website's data in place.
 async function clearBrowsingData(scope: 'cookies' | 'everything', containers: boolean): Promise<void> {
+  if (scope === 'everything') clearUsage()
   const targets = [session.defaultSession, session.fromPartition('persist:default')]
   if (containers) targets.push(...dbGetContainers().map(c => getContainerSession(c.id)))
   await Promise.all(targets.map(async s => {
@@ -2134,6 +2020,14 @@ function _attachNetCapture(sess: Electron.Session) {
   sess.webRequest.onCompleted(filter, details => {
     const key = String(details.id)
     const p = _netPending.get(key)
+    const stated = Number(_netHeader(details.responseHeaders, 'content-length') ?? NaN)
+    const from = p ? tabs.get(p.tabId) : _netTabFor(details.webContentsId)
+    recordCompleted({
+      url: details.url, method: details.method, statusCode: details.statusCode, fromCache: details.fromCache,
+      size: isFinite(stated) && stated >= 0 ? stated : undefined,
+      page: details.resourceType === 'mainFrame' ? details.url : from?.view.webContents.isDestroyed() === false ? from.view.webContents.getURL() : details.referrer,
+      wcId: details.webContentsId, ghost: from?.ghost ?? !sess.storagePath,
+    })
     if (!p) return
     _netPending.delete(key)
     const e = p.entry
@@ -2206,6 +2100,7 @@ function _attachMediaSniffSession(sess: Electron.Session) {
 
 function setupMediaDetection() {
   _attachMediaSniffSession(session.defaultSession)
+  _attachNetCapture(session.defaultSession) // the browser's own downloads count as data used too
   _attachMediaSniffSession(session.fromPartition('persist:default'))
 }
 
@@ -2365,25 +2260,16 @@ export function registerIpcHandlers() {
     win.webContents.send('menu:action', { action: 'navigate', url })
   })
 
-  // Apps popup — native BrowserWindow positioned beside the sidebar button (like download popup)
-  ipcMain.handle('popup:showApps', (_e, pos: { x: number; y: number }) => {
-    const win = getMainWindow()
-    if (!win) return
-    if (_appsPopupWin && !_appsPopupWin.isDestroyed()) {
-      _appsPopupWin.close()
-      _appsPopupWin = null
-      return
-    }
-    _appsPopupWin = _createPopup(win, path.join(__dirname, 'appsPopup.html'), 248, 300, pos.x, pos.y)
-    _appsPopupWin.on('closed', () => { _appsPopupWin = null })
-  })
+  pruneUsage()
+  app.on('before-quit', flushUsage)
+  ipcMain.handle('usage:get', (_e, days: number) => getUsage(days))
+  ipcMain.handle('usage:clear', () => clearUsage())
 
   // Tools dispatcher — opens the selected tool in the appropriate context
   ipcMain.handle('tools:open', async (_e, toolId: string) => {
     const win = getMainWindow()
     if (!win) return
     switch (toolId) {
-      case 'setu':
       case 'connect': {
         const resolved = await resolveToolUrl(toolId)
         if (resolved) win.webContents.send('menu:action', { action: 'navigate', url: resolved })
@@ -2400,40 +2286,6 @@ export function registerIpcHandlers() {
       case 'bridge':
         win.webContents.send('menu:action', { action: 'panel', panel: 'connect' })
         break
-    }
-  })
-
-  // Read saved apps from settings DB for the apps popup
-  ipcMain.handle('popup:getApps', () => {
-    try {
-      const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get('dhurtaApps') as { value: string } | undefined
-      if (row?.value) return JSON.parse(row.value)
-    } catch (_) {}
-    return []
-  })
-
-  // Dhurta Apps favicons — fetched once and cached as base64 data URLs in the
-  // settings DB (keyed by source URL) so the apps grid renders correctly even
-  // fully offline, instead of re-fetching a remote favicon.ico every time.
-  ipcMain.handle('apps:getIconDataUrl', async (_e, url: string) => {
-    if (!url || url.startsWith('data:')) return url
-    try {
-      const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get('dhurtaAppIconCache') as { value: string } | undefined
-      const cache: Record<string, string> = row?.value ? JSON.parse(row.value) : {}
-      if (cache[url]) return cache[url]
-
-      const resp = await net.fetch(url, { signal: AbortSignal.timeout(6000) } as any)
-      if (!resp.ok) return null
-      const contentType = resp.headers.get('content-type') || 'image/x-icon'
-      const buf = Buffer.from(await resp.arrayBuffer())
-      if (buf.length === 0 || buf.length > 2_000_000) return null
-      const dataUrl = `data:${contentType};base64,${buf.toString('base64')}`
-
-      cache[url] = dataUrl
-      getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('dhurtaAppIconCache', JSON.stringify(cache))
-      return dataUrl
-    } catch (_) {
-      return null
     }
   })
 
@@ -2466,6 +2318,7 @@ export function registerIpcHandlers() {
 
   // Tab management
   ipcMain.handle('tab:create', async (_e, url?: string, ghost = false, rawContainerId?: number | null) => {
+    if (url?.startsWith('dhurta-tool://')) url = (await resolveToolUrl(url.slice(14))) ?? undefined
     const id = tabIdCounter++
     const containerId = ghost ? null : resolveContainerId(rawContainerId)
     // Await so the session's proxy (Tor for ghost, VPN/direct otherwise)
@@ -3105,8 +2958,8 @@ export function registerIpcHandlers() {
   }))
 
   ipcMain.handle('panel:setWidth', (_e, width: number) => {
-    // Shift immediately so the page doesn't sit under the panel until the renderer re-measures.
-    if (dynamicContentLeft >= 0) dynamicContentLeft = Math.max(0, dynamicContentLeft - currentPanelWidth + width)
+    // The measured left edge (layout:setChromeHeight) already includes the panel.
+    // Adding its width here as well pushed the page out of place.
     currentPanelWidth = width
     const win = getMainWindow()
     const tab = tabs.get(activeTabId)
@@ -3417,7 +3270,7 @@ export function registerIpcHandlers() {
   ipcMain.handle('extensions:getAll', () => {
     const registry = readExtRegistry()
     const loadedMap = new Map<string, Electron.Extension>()
-    for (const e of session.defaultSession.getAllExtensions()) loadedMap.set(e.id, e)
+    for (const e of extSession().extensions.getAllExtensions()) loadedMap.set(e.id, e)
 
     function _buildExtData(extPath: string, extId: string, extName: string, extEnabled: boolean) {
       let optionsPage: string | undefined
@@ -3468,7 +3321,7 @@ export function registerIpcHandlers() {
   })
 
   ipcMain.handle('extensions:openOptions', (_e, extId: string) => {
-    const ext = session.defaultSession.getAllExtensions().find(e => e.id === extId)
+    const ext = extSession().extensions.getAllExtensions().find(e => e.id === extId)
     if (!ext) return { error: 'Extension not found' }
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(ext.path, 'manifest.json'), 'utf8'))
@@ -3532,7 +3385,7 @@ export function registerIpcHandlers() {
   ipcMain.handle('extensions:openPopup', (_e, extId: string) => {
     const win = getMainWindow()
     if (!win) return { error: 'No window' }
-    const exts = session.defaultSession.getAllExtensions()
+    const exts = extSession().extensions.getAllExtensions()
     const ext  = exts.find(e => e.id === extId)
     if (!ext) {
       console.error('[ExtPopup] Extension not found in session:', extId, '— loaded:', exts.map(e => e.id))
@@ -3561,7 +3414,7 @@ export function registerIpcHandlers() {
     const win = getMainWindow()
     if (!win) return
 
-    const exts = session.defaultSession.getAllExtensions()
+    const exts = extSession().extensions.getAllExtensions()
     const menuItems: MenuItem[] = []
 
     for (const ext of exts) {
@@ -3614,17 +3467,66 @@ export function registerIpcHandlers() {
   // Install extension directly from Chrome Web Store using the extension ID.
   // Fetches the official CRX from Google's update server (same source Chrome uses),
   // extracts it, and loads it via session.loadExtension.
-  ipcMain.handle('extensions:installFromWebStore', async (_e, extId: string) => {
+  // Says how far an install is, on the store page's button and in the panel.
+  const extProgress = (sender: Electron.WebContents): Progress => {
+    let last = 0
+    return (received, total) => {
+      const t = Date.now()
+      if (t - last < 250 && received !== total) return
+      last = t
+      const mb = (n: number) => (n / 1048576).toFixed(1)
+      const text = received === total && total ? 'Installing…' : total ? `Downloading ${Math.floor(received / total * 100)}% of ${mb(total)} MB` : `Downloading ${mb(received)} MB`
+      const win = getMainWindow()
+      if (win && sender === win.webContents) safeSend(win, 'extension:progress', text)
+      else if (!sender.isDestroyed()) sender.executeJavaScript(`window.__dhurtaExtProgress&&window.__dhurtaExtProgress(${JSON.stringify(text)})`).catch(() => {})
+    }
+  }
+
+  const installWebStore = async (extId: string, onProgress?: Progress, quiet = false) => {
     if (!extId || !/^[a-p]{32}$/.test(extId)) return { error: 'Invalid extension ID' }
     let crx: Buffer
-    try { crx = await downloadWebStoreCrx(extId) }
+    try { crx = await downloadWebStoreCrx(extId, onProgress) }
     catch (e) { return { error: e instanceof ExtInstallError ? e.message : `Download failed: ${(e as Error).message}` } }
-    return _installArchive(crx, path.join(app.getPath('userData'), 'crx-extensions', `ws-${extId}`), 'webstore', { openPanel: true })
+    return _installArchive(crx, path.join(app.getPath('userData'), 'crx-extensions', `ws-${extId}`), 'webstore', { openPanel: true, quiet })
+  }
+  ipcMain.handle('extensions:installFromWebStore', (e, extId: string) => installWebStore(extId, extProgress(e.sender)))
+
+  // Store extensions with a newer version than the installed one.
+  const findExtUpdates = async () => {
+    const found: { id: string; name: string; from: string; to: string }[] = []
+    await Promise.all(readExtRegistry().map(async e => {
+      try {
+        const from = String(JSON.parse(fs.readFileSync(path.join(e.path, 'manifest.json'), 'utf8')).version)
+        const key = path.basename(e.path)
+        let to: string | null = null
+        if (e.source === 'webstore') to = await webStoreVersion(key.replace(/^ws-/, ''))
+        else if (e.source === 'amo' && !key.startsWith('file-')) {
+          const r = await httpsGetFollow(`https://addons.mozilla.org/api/v5/addons/addon/${encodeURIComponent(key)}/`, { Accept: 'application/json' })
+          if (r.status === 200) to = JSON.parse(r.body.toString('utf8'))?.current_version?.version ?? null
+        }
+        if (to && isNewer(to, from)) found.push({ id: e.id, name: e.name, from, to })
+      } catch (_) { /* offline or removed from the store */ }
+    }))
+    return found
+  }
+  ipcMain.on('ext:openedFrom', e => {
+    const from = tabs.get(activeTabId ?? -1)?.view.webContents
+    e.returnValue = _extPopupWin && !_extPopupWin.isDestroyed() && e.sender === _extPopupWin.webContents && from && !from.isDestroyed() ? from.id : 0
+  })
+  ipcMain.handle('extensions:checkUpdates', findExtUpdates)
+  ipcMain.handle('extensions:update', async (e, id: string) => {
+    const entry = readExtRegistry().find(x => x.id === id)
+    if (!entry) return { error: 'Extension not found' }
+    const key = path.basename(entry.path)
+    if (entry.source === 'webstore') return installWebStore(key.replace(/^ws-/, ''), extProgress(e.sender), true)
+    if (entry.source === 'amo' && !key.startsWith('file-')) return installAmo(key, extProgress(e.sender), true)
+    return { error: 'Only extensions from a store can be updated here.' }
   })
 
   // Install Firefox Add-on (XPI) from the Mozilla AMO catalogue.
   // Flow: AMO API → XPI URL → download → extract ZIP → patch manifest → inject polyfill → loadExtension.
-  ipcMain.handle('extensions:installFromAMO', async (_e, input: string) => {
+  ipcMain.handle('extensions:installFromAMO', (e, input: string) => installAmo(input, extProgress(e.sender)))
+  const installAmo = async (input: string, onProgress?: Progress, quiet = false) => {
     // Accept a bare slug or a full addons.mozilla.org URL.
     const slug = String(input || '').trim().match(/addons\.mozilla\.org\/[^/]+\/firefox\/addon\/([^/?#]+)/)?.[1] ?? String(input || '').trim()
     if (!slug || !/^[\w.-]+$/.test(slug)) return { error: 'Invalid add-on name. Use the part after /addon/ in the AMO link, e.g. ublock-origin.' }
@@ -3645,12 +3547,12 @@ export function registerIpcHandlers() {
         addonMeta?.slug || slug
 
       // 2. Download the XPI (redirects to the AMO CDN)
-      const xpi = await httpsGetFollow(xpiUrl)
+      const xpi = await httpsGetFollow(xpiUrl, {}, onProgress)
       if (xpi.status !== 200) return { error: `Add-on download failed (HTTP ${xpi.status}).` }
 
       // 3. Unpack, then bridge browser.* → chrome.* for Firefox-only add-ons
       return _installArchive(xpi.body, path.join(app.getPath('userData'), 'amo-extensions', slug), 'amo', {
-        openPanel: true,
+        openPanel: true, quiet,
         displayName: addonName,
         polyfillFile: 'browser-polyfill.min.js',
         postUnpack: (dir, manifest) => _applyFirefoxPolyfill(dir, manifest),
@@ -3658,7 +3560,7 @@ export function registerIpcHandlers() {
     } catch (e) {
       return { error: e instanceof ExtInstallError ? e.message : `Install failed: ${(e as Error).message}` }
     }
-  })
+  }
 
   // Bookmark update — edit URL or title of an existing bookmark
   ipcMain.handle('bookmark:update', (_e, id: number, updates: { url?: string; title?: string }) => {
@@ -3688,7 +3590,7 @@ export function registerIpcHandlers() {
     const histCount  = (db.prepare('SELECT COUNT(*) as n FROM history').get() as any).n
     const histRange  = db.prepare('SELECT MIN(visited_at) as oldest, MAX(visited_at) as newest FROM history').get() as any
     const bmCount    = (db.prepare('SELECT COUNT(*) as n FROM bookmarks').get() as any).n
-    const exts       = session.defaultSession.getAllExtensions()
+    const exts       = extSession().extensions.getAllExtensions()
     const settingRows = db.prepare('SELECT key, value FROM settings').all() as any[]
     const settingsMap: Record<string, string> = {}
     settingRows.forEach((r: any) => { settingsMap[r.key] = r.value })
@@ -3714,7 +3616,7 @@ export function registerIpcHandlers() {
     const history   = db.prepare('SELECT url, title, visited_at FROM history ORDER BY visited_at DESC').all()
     const bookmarks = db.prepare('SELECT url, title, created_at FROM bookmarks ORDER BY created_at DESC').all()
     const settings  = db.prepare('SELECT key, value FROM settings').all()
-    const exts      = session.defaultSession.getAllExtensions().map((e: any) => ({ id: e.id, name: e.name, version: e.version }))
+    const exts      = extSession().extensions.getAllExtensions().map((e: any) => ({ id: e.id, name: e.name, version: e.version }))
     return JSON.stringify({ history, bookmarks, settings, extensions: exts, exportedAt: new Date().toISOString() }, null, 2)
   })
 
@@ -4332,7 +4234,7 @@ export function registerIpcHandlers() {
       return ses.cookies.remove(`${c.secure ? 'https' : 'http'}://${d}${c.path ?? '/'}`, c.name).catch(() => {})
     }))
     for (const scheme of ['https', 'http']) {
-      await ses.clearStorageData({ origin: `${scheme}://${domain}`, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'websql', 'filesystem'] }).catch(() => {})
+      await ses.clearStorageData({ origin: `${scheme}://${domain}`, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'filesystem'] }).catch(() => {})
     }
     return true
   })

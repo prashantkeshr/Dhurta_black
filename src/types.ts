@@ -178,6 +178,15 @@ export interface BridgePeerState {
   favicon?: string
 }
 
+export interface DataUsage {
+  enabled: boolean
+  daily: { day: string; bytes: number; requests: number }[]
+  sites: { site: string; bytes: number; requests: number }[]
+  total: number
+  today: number
+  session: { bytes: number; ghostBytes: number; unsized: number; since: number }
+}
+
 export interface DhurtaAPI {
   platform: string
   minimize(): Promise<void>
@@ -328,8 +337,10 @@ export interface DhurtaAPI {
   isBookmarked(url: string): Promise<boolean>
   showThreeDotMenu(opts: { url: string; readerMode?: boolean; theme?: 'dark' | 'light'; showBookmarksBar?: boolean }): Promise<void>
   showTabContextMenu(opts: { tabId: number; tabCount: number; x: number; y: number }): Promise<void>
-  showAppsPopup(pos: { x: number; y: number }): Promise<void>
-  getAppIconDataUrl(url: string): Promise<string | null>
+  getDataUsage(days: number): Promise<DataUsage>
+  clearDataUsage(): Promise<void>
+  checkExtensionUpdates(): Promise<{ id: string; name: string; from: string; to: string }[]>
+  updateExtension(id: string): Promise<{ id?: string; name?: string; version?: string; error?: string }>
   closePip(): Promise<void>
   focusMain(): Promise<void>
   /** Move keyboard focus from the page (BrowserView) back to the browser chrome. */

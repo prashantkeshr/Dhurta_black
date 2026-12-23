@@ -1,7 +1,3 @@
-// Force UTC timezone before any module runs — affects all Node.js date operations.
-// Chromium's rendering timezone is handled separately in webviewPreload.js.
-process.env.TZ = 'UTC'
-
 import {
   app,
   BrowserWindow,
@@ -146,8 +142,8 @@ function createWindow() {
     console.error('[Dhurta] LOAD FAILED:', code, desc, url)
   })
 
-  mainWindow.webContents.on('console-message', (_e, level, msg, line, src) => {
-    if (level >= 2) console.error(`[Renderer L${level}] ${msg} (${src}:${line})`)
+  mainWindow.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+    if (level === 'warning' || level === 'error') console.error(`[Renderer ${level}] ${message} (${sourceId}:${lineNumber})`)
   })
 
   if (isDev) {

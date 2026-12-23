@@ -13,7 +13,7 @@ export function markAsPage(wc: WebContents): void { pageContents.add(wc) }
 
 const hostAllowed = (hosts: string[]) => (e: IpcMainInvokeEvent) => {
   try {
-    const u = new URL(e.senderFrame.url)
+    const u = new URL(e.senderFrame?.url ?? '')
     return u.protocol === 'https:' && hosts.includes(u.hostname)
   } catch { return false }
 }

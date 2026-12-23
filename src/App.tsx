@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBrowser, SINGLETON_PAGES } from './store/useBrowser'
 import { useTheme } from './store/useTheme'
 import TitleBar from './components/TitleBar'
+import AppDrawer, { type DrawerAnchor } from './components/AppDrawer'
 import DevStatusBar from './components/DevStatusBar'
 import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
@@ -505,7 +506,23 @@ export default function App() {
 
   // Overlays are React; the page is a native view drawn above React. While one is
   // open, swap the page for a still snapshot so the overlay is actually visible.
-  const overlayOpen = paletteOpen || tabSearchOpen
+  const [appsAnchor, setAppsAnchor] = useState<DrawerAnchor | null>(null)
+  const closeApps = useCallback(() => setAppsAnchor(null), [])
+  useEffect(() => {
+    const on = (e: Event) => setAppsAnchor(a => a ? null : (e as CustomEvent<DrawerAnchor>).detail)
+    window.addEventListener('dhurta:apps', on)
+    return () => window.removeEventListener('dhurta:apps', on)
+  }, [])
+  useEffect(() => { window.dispatchEvent(new CustomEvent('dhurta:appsOpen', { detail: !!appsAnchor })) }, [appsAnchor])
+
+  // Omni's command line opens pages.
+  useEffect(() => {
+    const on = (e: Event) => newTab((e as CustomEvent<string>).detail)
+    window.addEventListener('dhurta:openTab', on)
+    return () => window.removeEventListener('dhurta:openTab', on)
+  }, [newTab])
+
+  const overlayOpen = paletteOpen || tabSearchOpen || !!appsAnchor
   useEffect(() => {
     if (!isElectron) return
     let alive = true
@@ -714,6 +731,8 @@ export default function App() {
       onDrop={handleDrop}
       onDragOver={(e) => e.preventDefault()}
     >
+      {appsAnchor && <AppDrawer anchor={appsAnchor} onClose={closeApps} onOpen={url => url.startsWith('dhurta://') ? openPage(url) : newTab(url)} />}
+
       {/* Chrome hidden when video is fullscreen — BrowserView covers entire window */}
       {!isVideoFullscreen && <TitleBar title={activeTab?.title ?? ''} />}
 

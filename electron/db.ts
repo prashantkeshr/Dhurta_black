@@ -134,7 +134,7 @@ export function initDatabase() {
   // Seed default favourites on first run only (table starts empty)
   const bmCount = (db.prepare('SELECT COUNT(*) AS n FROM bookmarks').get() as { n: number }).n
   if (bmCount === 0) {
-    db.prepare('INSERT OR IGNORE INTO bookmarks (url, title, favicon) VALUES (?, ?, ?)').run('dhurta-tool://setu', 'Dhurta Setu', '')
+    db.prepare('INSERT OR IGNORE INTO bookmarks (url, title, favicon) VALUES (?, ?, ?)').run('https://sync.dhurta.com/', 'Dhurta Sync', '')
   }
 
   // v5 migration: enable WebRTC block + anti-fingerprint by default for all installs.
@@ -155,8 +155,11 @@ export function initDatabase() {
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('_migration_v4_bookmark_folders', '1')").run()
   }
 
-  // Backfill: ensure Dhurta Setu exists as a bookmark for existing installs
-  db.prepare('INSERT OR IGNORE INTO bookmarks (url, title, favicon) VALUES (?, ?, ?)').run('dhurta-tool://setu', 'Dhurta Setu', '')
+  // Dhurta Setu left the browser; its shortcut becomes Dhurta Sync, in the same place.
+  db.prepare("UPDATE OR IGNORE bookmarks SET url = 'https://sync.dhurta.com/', title = 'Dhurta Sync', favicon = '' WHERE url = 'dhurta-tool://setu'").run()
+  db.prepare("DELETE FROM bookmarks WHERE url = 'dhurta-tool://setu'").run()
+
+  db.exec('CREATE TABLE IF NOT EXISTS data_usage (day TEXT NOT NULL, site TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, site)) WITHOUT ROWID')
 
   // Seed default containers for new installs
   const containerCount = (db.prepare('SELECT COUNT(*) AS n FROM containers').get() as { n: number }).n

@@ -4,12 +4,11 @@ import http from 'http'
 import { pathToFileURL } from 'url'
 import type { ChildProcess } from 'child_process'
 import type { ToolEntry } from './types'
-import setu from './setu'
 import connect from './connect'
 
 export type { ToolEntry } from './types'
 
-const TOOL_REGISTRY: ToolEntry[] = [setu, connect]
+const TOOL_REGISTRY: ToolEntry[] = [connect]
 
 const _httpServers = new Map<string, http.Server>()
 const _relayProcesses = new Map<string, ChildProcess>()

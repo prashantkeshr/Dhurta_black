@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react'
+import { bundledIcon } from '../constants/apps'
 
 interface Props {
   url: string
@@ -11,7 +12,6 @@ interface Props {
 }
 
 const TOOL_ICONS: Record<string, string> = {
-  setu: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M4 24 Q16 8 28 24" fill="none" stroke="#BEDE91" stroke-width="2.5" stroke-linecap="round"/><circle cx="16" cy="18" r="3" fill="#BEDE91"/><line x1="16" y1="15" x2="16" y2="8" stroke="#BEDE91" stroke-width="2" stroke-linecap="round"/></svg>`,
   connect: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="10" cy="16" r="4" fill="none" stroke="#BEDE91" stroke-width="2"/><circle cx="22" cy="16" r="4" fill="none" stroke="#BEDE91" stroke-width="2"/><line x1="14" y1="16" x2="18" y2="16" stroke="#BEDE91" stroke-width="2" stroke-linecap="round"/></svg>`,
   developer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><polyline points="10,10 4,16 10,22" fill="none" stroke="#BEDE91" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="22,10 28,16 22,22" fill="none" stroke="#BEDE91" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="18" y1="8" x2="14" y2="24" stroke="#BEDE91" stroke-width="2" stroke-linecap="round"/></svg>`,
   omni: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M16 4L6 9v7c0 5.5 4.2 10.5 10 12 5.8-1.5 10-6.5 10-12V9L16 4z" fill="none" stroke="#BEDE91" stroke-width="2" stroke-linejoin="round"/><circle cx="16" cy="15" r="3" fill="#BEDE91"/></svg>`,
@@ -23,7 +23,7 @@ export default function SmartFavicon({ url, name, icon, size = 20, className = '
   useEffect(() => { setSrcIdx(0) }, [url])
 
   const toolIcon = useMemo(() => {
-    if (!url.startsWith('dhurta-tool://')) return null
+    if (!url.startsWith('dhurta-tool://')) return bundledIcon(url) ?? null
     const id = url.replace('dhurta-tool://', '')
     const svg = TOOL_ICONS[id]
     if (!svg) return null

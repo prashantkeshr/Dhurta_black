@@ -9,7 +9,7 @@ const api = () => window.dhurta
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 const DEFAULT_ID = '__default'
 
-/** "Chrome 124 · Windows 11" for this machine, from the real user agent. */
+/** "Chrome 156 · Windows 11" for this machine, from the real user agent. */
 function deviceLine() {
   const ua = navigator.userAgent
   const chrome = ua.match(/Chrome\/(\d+)/)?.[1]

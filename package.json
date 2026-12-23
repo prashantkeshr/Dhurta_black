@@ -1,11 +1,11 @@
 {
   "name": "dhurta-black",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "Dhurta Black — developer and advanced privacy browser by Dhurta.inc.",
   "main": "dist-electron/main.js",
   "author": {
     "name": "Dhurta.inc",
-    "email": "contact@dhurta.com",
+    "email": "contact@dhurta.org",
     "url": "https://dhurta.com"
   },
   "homepage": "https://dhurta.com",
@@ -27,7 +27,7 @@
     "build": "vite build && npm run build:electron && electron-builder",
     "build:renderer": "vite build",
     "build:core": "npm run build -w @dhurta/core",
-    "build:electron": "npm run build:core && tsc -p tsconfig.electron.json && node electron/scripts/genInjection.cjs && node -e \"const fs=require('fs');fs.copyFileSync('electron/offline.html','dist-electron/offline.html');fs.copyFileSync('electron/torConnecting.html','dist-electron/torConnecting.html');fs.copyFileSync('electron/popupPreload.js','dist-electron/popupPreload.js');fs.copyFileSync('electron/downloadPopup.html','dist-electron/downloadPopup.html');fs.copyFileSync('electron/warmthPopup.html','dist-electron/warmthPopup.html');fs.copyFileSync('electron/appsPopup.html','dist-electron/appsPopup.html');fs.copyFileSync('electron/sitePopup.html','dist-electron/sitePopup.html');fs.copyFileSync('electron/connectionTroublePopup.html','dist-electron/connectionTroublePopup.html');fs.copyFileSync('electron/popoutPreload.js','dist-electron/popoutPreload.js');try{fs.copyFileSync('electron/browser-polyfill.min.js','dist-electron/browser-polyfill.min.js')}catch(_){}\"",
+    "build:electron": "npm run build:core && tsc -p tsconfig.electron.json && node electron/scripts/genInjection.cjs && node -e \"const fs=require('fs');fs.copyFileSync('electron/offline.html','dist-electron/offline.html');fs.copyFileSync('electron/torConnecting.html','dist-electron/torConnecting.html');fs.copyFileSync('electron/popupPreload.js','dist-electron/popupPreload.js');fs.copyFileSync('electron/downloadPopup.html','dist-electron/downloadPopup.html');fs.copyFileSync('electron/warmthPopup.html','dist-electron/warmthPopup.html');fs.copyFileSync('electron/sitePopup.html','dist-electron/sitePopup.html');fs.copyFileSync('electron/connectionTroublePopup.html','dist-electron/connectionTroublePopup.html');fs.copyFileSync('electron/popoutPreload.js','dist-electron/popoutPreload.js');fs.copyFileSync('electron/extCompat.js','dist-electron/extCompat.js');fs.copyFileSync('electron/extPopupPreload.js','dist-electron/extPopupPreload.js');try{fs.copyFileSync('electron/browser-polyfill.min.js','dist-electron/browser-polyfill.min.js')}catch(_){}\"",
     "preview": "vite preview",
     "test:privacy": "electron test/privacy.cjs",
     "postinstall": "node scripts/postinstall.cjs"
@@ -39,7 +39,7 @@
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@mlc-ai/web-llm": "^0.2.89",
-    "better-sqlite3": "^9.4.3",
+    "better-sqlite3": "^13.2.0",
     "cross-fetch": "^4.0.0",
     "electron-updater": "^6.3.9",
     "react": "^19.2.7",
@@ -54,8 +54,8 @@
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.19",
     "concurrently": "^8.2.2",
-    "electron": "^30.5.1",
-    "electron-builder": "^24.13.3",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.3",
     "typescript": "^5.4.5",
@@ -87,15 +87,6 @@
       {
         "from": "resources/tor",
         "to": "tor"
-      },
-      {
-        "from": "tools/setu",
-        "to": "tools/setu",
-        "filter": [
-          "**/*",
-          "!**/node_modules/**",
-          "!**/.git/**"
-        ]
       },
       {
         "from": "tools/connect",
@@ -131,10 +122,12 @@
       ],
       "icon": "build/icon.ico",
       "requestedExecutionLevel": "asInvoker",
-      "signingHashAlgorithms": [
-        "sha256"
-      ],
-      "rfc3161TimeStampServer": "http://timestamp.digicert.com"
+      "signtoolOptions": {
+        "signingHashAlgorithms": [
+          "sha256"
+        ],
+        "rfc3161TimeStampServer": "http://timestamp.digicert.com"
+      }
     },
     "nsis": {
       "oneClick": false,

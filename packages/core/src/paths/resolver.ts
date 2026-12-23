@@ -32,12 +32,12 @@ export interface ToolPathSpec {
   readonly id: string
   /**
    * Directory name of the tool inside the bundled `tools/` resources folder
-   * when packaged (e.g. 'setu', 'connect'). Used to build the packaged path.
+   * when packaged (e.g. 'connect'). Used to build the packaged path.
    */
   readonly bundleDir: string
   /**
    * Relative path from the workspace root to the tool's project directory in a
-   * dev checkout (e.g. '../Dhurta Setu'). Resolved against {@link PathHostAdapter.appPath}.
+   * dev checkout (e.g. '../Dhurta Connect'). Resolved against {@link PathHostAdapter.appPath}.
    */
   readonly devRelativeRoot: string
   /** Env var that, when set, overrides the resolved root entirely. */
@@ -73,7 +73,7 @@ export function resolveToolRoot(
 
 /**
  * Builds the conventional env-var name for a tool root override so hosts and
- * docs never disagree on spelling: id 'setu' → 'DHURTA_TOOL_SETU_ROOT'.
+ * docs never disagree on spelling: id 'connect' → 'DHURTA_TOOL_CONNECT_ROOT'.
  */
 export function toolRootEnvVar(id: string): string {
   return `DHURTA_TOOL_${id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ROOT`
@@ -81,22 +81,15 @@ export function toolRootEnvVar(id: string): string {
 
 /**
  * The canonical tool path specifications. These replace the hard-coded
- * `path.join('P:', 'Project', 'Shiva', 'Dhurta Setu')` literals that previously
+ * `path.join('P:', 'Project', 'Shiva', 'Dhurta Connect')` literals that previously
  * lived in electron/tools/*.ts. The dev-relative roots assume the standard
  * sibling-directory workspace layout:
  *
  *   <workspace>/
  *     Dhurta/           ← appPath (the browser)
- *     Dhurta Setu/
  *     Dhurta Connect/
  */
 export const TOOL_PATH_SPECS: Readonly<Record<string, ToolPathSpec>> = {
-  setu: {
-    id: 'setu',
-    bundleDir: 'setu',
-    devRelativeRoot: 'tools/setu',
-    envOverride: toolRootEnvVar('setu'),
-  },
   connect: {
     id: 'connect',
     bundleDir: 'connect',

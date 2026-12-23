@@ -10,7 +10,7 @@ const _wrappers = new Map<string, Map<Function, (...args: unknown[]) => void>>()
 const VALID_CHANNELS = new Set([
   'tab:updated', 'tab:titleChanged', 'tab:faviconChanged',
   'tab:loadStart', 'tab:loadStop', 'tab:loadError', 'view:focused',
-  'interceptor:batch', 'bridge:incoming', 'tab:openUrl',
+  'interceptor:batch', 'bridge:incoming', 'extension:progress', 'tab:openUrl',
   'zoom:level', 'browser:fullscreen',
   'download:start', 'download:update', 'download:done',
   'pip:loadInMain', 'menu:action', 'context-menu:action',
@@ -209,6 +209,8 @@ contextBridge.exposeInMainWorld('dhurta', {
   loadCrxExtension: () => ipcRenderer.invoke('extensions:installCrx'),
   installExtensionFromWebStore: (extId: string) => ipcRenderer.invoke('extensions:installFromWebStore', extId),
   installExtensionFromAMO: (slug: string) => ipcRenderer.invoke('extensions:installFromAMO', slug),
+  checkExtensionUpdates: () => ipcRenderer.invoke('extensions:checkUpdates'),
+  updateExtension: (id: string) => ipcRenderer.invoke('extensions:update', id),
   getExtensions: () => ipcRenderer.invoke('extensions:getAll'),
   removeExtension: (id: string) => ipcRenderer.invoke('extensions:remove', id),
   toggleExtension: (id: string) => ipcRenderer.invoke('extensions:toggle', id),
@@ -273,8 +275,8 @@ contextBridge.exposeInMainWorld('dhurta', {
   toggleTabGroup: (groupId: number) => ipcRenderer.invoke('tabGroup:toggle', groupId),
 
   // Sidebar apps popup — native BrowserWindow like the download popup
-  showAppsPopup: (pos: { x: number; y: number }) => ipcRenderer.invoke('popup:showApps', pos),
-  getAppIconDataUrl: (url: string) => ipcRenderer.invoke('apps:getIconDataUrl', url),
+  getDataUsage: (days: number) => ipcRenderer.invoke('usage:get', days),
+  clearDataUsage: () => ipcRenderer.invoke('usage:clear') as Promise<void>,
 
   // PiP controls from the main window (tab-bar chip)
   closePip: () => ipcRenderer.invoke('pip:close'),

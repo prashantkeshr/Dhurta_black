@@ -648,7 +648,7 @@
         The ecosystem addresses three compounding market failures. First, the systematic erosion of IP anonymity through persistent browser fingerprinting, WebRTC protocol leaks, and third-party tracker networks that survive even cookie deletion. Second, the absence of a secure, zero-infrastructure communication channel for sensitive peer-to-peer collaboration. Third, the usability gap that has historically made privacy tooling the exclusive domain of technically specialised users.
       </p>
       <p>
-        Dhurta resolves these failures through a vertically integrated product suite: a primary <strong>Sovereign Browser</strong> with Chakra Shield privacy mode and one-tap Ghost Mode Tor routing; <strong>Dhurta Connect</strong>, a zero-server P2P encrypted messaging and file-transfer layer; and <strong>Dhurta Setu</strong>, a curated web index and bridge to the open information commons — all unified within a single Electron-native desktop application.
+        Dhurta resolves these failures through a vertically integrated product suite: a primary <strong>Sovereign Browser</strong> with Chakra Shield privacy mode and one-tap Ghost Mode Tor routing; <strong>Dhurta Connect</strong>, a zero-server P2P encrypted messaging and file-transfer layer; and <strong>Dhurta Sync</strong>, private file sharing and chat between a person's own devices — all unified within a single Electron-native desktop application.
       </p>
       <p>
         The value proposition is singular: <em>the user retains complete sovereignty over every byte of data generated in the course of their digital activity</em>, with no exceptions, no opt-outs required, and no external dependencies that can be compelled, subpoenaed, or compromised.
@@ -743,9 +743,9 @@
       </div>
     </div>
 
-    <h3 class="sub">2.3 — Dhurta Setu: Web Index &amp; Information Bridge</h3>
+    <h3 class="sub">2.3 — Dhurta Sync: Device-to-Device Sharing</h3>
     <div class="prose">
-      <p>Dhurta Setu is the ecosystem's curated information gateway — a locally served web index that provides access to the open information commons without routing queries through centralised search infrastructure. Setu runs entirely within the local Dhurta context, rendering from a file-based entry point with no external API dependency. It is accessible directly from the browser's home tab Favourites dock, loading instantly as a native tool.</p>
+      <p>Dhurta Sync (sync.dhurta.com) sends files and messages directly between devices and needs no account. It opens from the sidebar, the Apps drawer and the Home Tab.</p>
     </div>
   </div>
 
@@ -791,7 +791,7 @@
         <span class="sop-num">05</span>
         <div class="sop-body">
           <div class="sop-title">Navigate and Browse</div>
-          <div class="sop-desc">Use the Search or URL bar to navigate. The address bar's security badge reflects the current page's certificate status. Use the Favourites dock on the Home Tab for quick access to Dhurta tools (Setu, Connect, Omni) and your saved sites.</div>
+          <div class="sop-desc">Use the Search or URL bar to navigate. The address bar's security badge reflects the current page's certificate status. Use the Favourites dock on the Home Tab for quick access to Dhurta tools (Sync, Connect, Omni) and your saved sites.</div>
         </div>
       </li>
     </ol>
@@ -918,7 +918,7 @@
             <td><strong>Package Manager</strong></td>
             <td>pnpm (monorepo)</td>
             <td>9.x</td>
-            <td>Workspace management across Browser, Setu, and Connect sub-projects</td>
+            <td>Workspace management across Browser and Connect sub-projects</td>
             <td><span class="badge badge-ok">Production</span></td>
           </tr>
           <tr>
@@ -1133,7 +1133,6 @@ pnpm install --frozen-lockfile</div>
 │   │   <span class="path-dir">└── tools\</span>                           <span class="path-note">Tool registry (one file per tool)</span>
 │   │       <span class="path-file">├── index.ts</span>                     <span class="path-note">resolveToolUrl(), shutdownAllTools()</span>
 │   │       <span class="path-file">├── types.ts</span>                     <span class="path-note">ToolEntry interface</span>
-│   │       <span class="path-file">├── setu.ts</span>                      <span class="path-note">Dhurta Setu config (static type)</span>
 │   │       <span class="path-file">└── connect.ts</span>                   <span class="path-note">Dhurta Connect config (server type)</span>
 │   <span class="path-dir">├── src\</span>                                  <span class="path-note">← Renderer process source</span>
 │   │   <span class="path-dir">├── components\</span>                      <span class="path-note">UI components (Sidebar, URLBar…)</span>
@@ -1143,7 +1142,6 @@ pnpm install --frozen-lockfile</div>
 │   <span class="path-file">├── tsconfig.json</span>                         <span class="path-note">Renderer TypeScript config</span>
 │   <span class="path-file">└── tsconfig.electron.json</span>               <span class="path-note">Main process TypeScript config</span>
 │
-<span class="path-dir">├── Dhurta Setu\</span>                              <span class="path-note">← Dhurta Setu (static type tool)</span>
 │   <span class="path-file">└── index.html</span>                           <span class="path-note">Entry point; loaded via file:// by browser</span>
 │
 <span class="path-dir">├── Dhurta Connect\</span>                           <span class="path-note">← Dhurta Connect (server type tool)</span>
@@ -1155,7 +1153,7 @@ pnpm install --frozen-lockfile</div>
 
     <h3 class="sub">7.1 — Tool Registry Path Configuration</h3>
     <div class="prose">
-      <p>Each tool's absolute path is declared in <code>electron/tools/{toolName}.ts</code> as the <code>projectRoot</code> field of the <code>ToolEntry</code> interface. Static-type tools (Setu) specify an <code>entryFile</code> resolved relative to <code>projectRoot</code>, loaded as a <code>file://</code> URL. Server-type tools (Connect) specify <code>relayEntry</code>, <code>relayPort</code>, and <code>clientPort</code>; the relay is spawned as a child process and the client SPA is served by an in-process Node HTTP server.</p>
+      <p>Each tool's absolute path is declared in <code>electron/tools/{toolName}.ts</code> as the <code>projectRoot</code> field of the <code>ToolEntry</code> interface. Static-type tools specify an <code>entryFile</code> resolved relative to <code>projectRoot</code>, loaded as a <code>file://</code> URL. Server-type tools (Connect) specify <code>relayEntry</code>, <code>relayPort</code>, and <code>clientPort</code>; the relay is spawned as a child process and the client SPA is served by an in-process Node HTTP server.</p>
       <p>The <code>resolveToolUrl(id)</code> function in <code>electron/tools/index.ts</code> is the single resolution point for all <code>dhurta-tool://</code> protocol navigation. It handles both tool types and returns a <code>Promise&lt;string | null&gt;</code> — null indicates the tool could not be started and navigation should be aborted.</p>
     </div>
   </div>

@@ -7,10 +7,10 @@ interface Props {
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
 
-/** Figma "Title bar" (2:294): 32px, Dhurta mark + "Dhurta" + dev badge, drag region, window controls. */
+/** Figma "Title bar" (2:294): 32px, Dhurta mark + "Dhurta Black" + "Dev Browser" badge, drag region, window controls. */
 export default function TitleBar({ title }: Props) {
   useEffect(() => {
-    document.title = title ? `${title} — Dhurta` : 'Dhurta'
+    document.title = title ? `${title} — Dhurta Black` : 'Dhurta Black Dev Browser'
   }, [title])
 
   const showWinControls = !isElectron || window.dhurta.platform !== 'darwin'
@@ -18,8 +18,8 @@ export default function TitleBar({ title }: Props) {
   return (
     <div className="drag-region relative z-[9999] flex h-8 shrink-0 select-none items-center gap-2 bg-obsidian pl-3">
       <img src="./dhurta-mark-64.png" alt="" width={16} height={16} draggable={false} className="h-4 w-4 shrink-0 object-contain" />
-      <span className="text-[11px] font-medium leading-none text-muted">Dhurta</span>
-      <span className="flex h-4 items-center rounded bg-surface-2 px-1.5 font-mono text-[10px] leading-none text-accent">dev</span>
+      <span className="text-[11px] font-medium leading-none text-text">Dhurta Black</span>
+      <span className="flex h-4 items-center rounded bg-surface-2 px-1.5 font-mono text-[10px] leading-none text-accent">Dev Browser</span>
       <div className="h-full flex-1" />
 
       {showWinControls && (

@@ -1,199 +1,119 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { LAND } from '../constants/land'
+import { asPlace, latLon, useCanvas, type Place } from './omniCanvas'
 
-interface Props {
-  lat?: number
-  lon?: number
-  label?: string
-  size?: number
-}
+const RAD = Math.PI / 180
+type V3 = [number, number, number]
+const vec = (lat: number, lon: number): V3 => [Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(lon * RAD)]
+const DOTS = LAND.filter(([lat], i) => i % (Math.abs(lat) > 60 ? 3 : 1) === 0).map(([lat, lon]) => vec(lat, lon))
+const GRID = [
+  ...[-60, -30, 0, 30, 60].map(lat => Array.from({ length: 61 }, (_, i) => vec(lat, i * 6))),
+  ...Array.from({ length: 12 }, (_, k) => Array.from({ length: 31 }, (_, i) => vec(-90 + i * 6, k * 30))),
+]
 
-// Procedural wireframe globe — no external map tiles/textures (stays fully
-// offline, matches the "no external leaks" ethos of a privacy dashboard).
-// Auto-rotates; drag or scroll to spin manually. Plots a pulsing marker at
-// the given lat/lon once an IP lookup resolves one.
-export default function OmniGlobe({ lat, lon, label, size = 300 }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const stateRef = useRef({
-    rotY: 0, rotX: 0.35, autoSpin: true,
-    dragging: false, lastX: 0, lastY: 0,
-    pulse: 0,
+interface Props { real?: Partial<Place>; seen?: Partial<Place>; hidden: boolean }
+
+/** A globe to turn by hand. Red is where you are, green is where sites think you are. */
+export default function OmniGlobe({ real, seen, hidden }: Props) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const st = useRef({ lon: 60, lat: 18, vx: 0, zoom: 1, drag: false, x: 0, y: 0, fly: null as null | { lon: number; lat: number }, touched: 0 })
+  const [at, setAt] = useState('')
+  const a = asPlace(real), b = hidden ? asPlace(seen) : null
+  const target = b ?? a
+
+  // Turn to the place that matters when it becomes known or changes.
+  useEffect(() => { if (target) st.current.fly = { lon: target.lon, lat: Math.max(-50, Math.min(50, target.lat)) } }, [target?.lat, target?.lon])
+
+  const redraw = useCanvas(ref, 'square', (c, w, h, p, moving, t) => {
+    const s = st.current, R = w * 0.4 * s.zoom, cx = w / 2, cy = h / 2
+    if (s.fly) {
+      const d = ((s.fly.lon - s.lon + 540) % 360) - 180, e = s.fly.lat - s.lat
+      if (!moving) { s.lon += d; s.lat += e; s.fly = null } else { s.lon += d * 0.05; s.lat += e * 0.05; if (Math.abs(d) + Math.abs(e) < 0.4) { s.fly = null; s.touched = t } }
+    } else if (moving && !s.drag) {
+      s.lon += s.vx; s.vx *= 0.95
+      if (t - s.touched > 6000) s.lon += 0.06
+    }
+    const sl = Math.sin(-s.lon * RAD), cl = Math.cos(-s.lon * RAD), sp = Math.sin(s.lat * RAD), cp = Math.cos(s.lat * RAD)
+    const pr = ([x, y, z]: V3): V3 => { const x1 = x * cl + z * sl, z1 = -x * sl + z * cl; return [cx + x1 * R, cy - (y * cp - z1 * sp) * R, y * sp + z1 * cp] }
+
+    const glow = c.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.25)
+    glow.addColorStop(0, `rgb(${p.main} / .22)`); glow.addColorStop(1, `rgb(${p.main} / 0)`)
+    c.fillStyle = glow; c.beginPath(); c.arc(cx, cy, R * 1.25, 0, 7); c.fill()
+    c.fillStyle = `rgb(${p.surface} / .75)`; c.strokeStyle = `rgb(${p.main} / .55)`; c.lineWidth = 1
+    c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill(); c.stroke()
+
+    c.strokeStyle = `rgb(${p.main} / .13)`
+    for (const line of GRID) {
+      c.beginPath(); let on = false
+      for (const v of line) { const [x, y, z] = pr(v); if (z > 0) { if (on) c.lineTo(x, y); else c.moveTo(x, y); on = true } else on = false }
+      c.stroke()
+    }
+    const dot = Math.max(1.3, R / 105)
+    for (let band = 0; band < 3; band++) {
+      c.fillStyle = `rgb(${p.main} / ${[0.35, 0.65, 0.95][band]})`
+      for (const v of DOTS) { const [x, y, z] = pr(v); if (z > 0.02 && Math.min(2, Math.floor(z * 3)) === band) c.fillRect(x - dot / 2, y - dot / 2, dot, dot) }
+    }
+
+    if (a && b) { // the way your traffic goes
+      const A = vec(a.lat, a.lon), B = vec(b.lat, b.lon), ang = Math.acos(Math.max(-1, Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2]))) || 1e-6
+      const on = (k: number) => { const m = Math.sin((1 - k) * ang) / Math.sin(ang), n = Math.sin(k * ang) / Math.sin(ang), up = 1 + Math.sin(k * Math.PI) * Math.min(0.35, ang / 5); return pr([0, 1, 2].map(i => (A[i] * m + B[i] * n) * up) as V3) }
+      c.strokeStyle = `rgb(${p.seen} / .9)`; c.lineWidth = 1.6; c.beginPath(); let pen = false
+      for (let i = 0; i <= 48; i++) { const [x, y, z] = on(i / 48); if (z > -0.1) { if (pen) c.lineTo(x, y); else c.moveTo(x, y); pen = true } else pen = false }
+      c.stroke()
+      if (moving) for (let i = 0; i < 3; i++) { const [x, y, z] = on(((t / 2200) + i / 3) % 1); if (z > -0.1) { c.fillStyle = `rgb(${p.seen})`; c.beginPath(); c.arc(x, y, 2.6, 0, 7); c.fill() } }
+    }
+    const pin = (q: Place, color: string, name: string) => {
+      const [x, y, z] = pr(vec(q.lat, q.lon))
+      if (z < 0) return
+      const k = moving ? (t / 1600) % 1 : 0.4
+      c.strokeStyle = `rgb(${color} / ${1 - k})`; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 5 + k * 15, 0, 7); c.stroke()
+      c.fillStyle = `rgb(${color})`; c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill()
+      c.font = '600 11px "JetBrains Mono Variable", Consolas, monospace'
+      const tw = c.measureText(name).width; c.fillStyle = `rgb(${p.surface} / .9)`; c.fillRect(x + 11, y - 20, tw + 10, 17); c.fillStyle = `rgb(${p.text})`; c.fillText(name, x + 16, y - 8)
+    }
+    if (a) pin(a, p.real, `YOU ${a.label ?? ''}`.trim())
+    if (b) pin(b, p.seen, `SEEN AS ${b.label ?? ''}`.trim())
   })
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    const dpr = window.devicePixelRatio || 1
-    canvas.width = size * dpr
-    canvas.height = size * dpr
-    ctx.scale(dpr, dpr)
-
-    const R = size * 0.36
-    const cx = size / 2
-    const cy = size / 2
-    let raf = 0
-
-    function project(x: number, y: number, z: number, rotY: number, rotX: number) {
-      // Rotate around Y (spin)
-      const x1 = x * Math.cos(rotY) + z * Math.sin(rotY)
-      const z1 = -x * Math.sin(rotY) + z * Math.cos(rotY)
-      // Rotate around X (tilt)
-      const y2 = y * Math.cos(rotX) - z1 * Math.sin(rotX)
-      const z2 = y * Math.sin(rotX) + z1 * Math.cos(rotX)
-      return { x: x1, y: y2, z: z2 }
-    }
-
-    function sphereToXYZ(latDeg: number, lonDeg: number) {
-      const latR = (latDeg * Math.PI) / 180
-      const lonR = (lonDeg * Math.PI) / 180
-      return {
-        x: R * Math.cos(latR) * Math.sin(lonR),
-        y: R * Math.sin(latR),
-        z: R * Math.cos(latR) * Math.cos(lonR),
+    const cv = ref.current
+    if (!cv) return
+    const s = st.current
+    const down = (e: PointerEvent) => { s.drag = true; s.fly = null; s.vx = 0; s.x = e.clientX; s.y = e.clientY; cv.setPointerCapture(e.pointerId) }
+    const move = (e: PointerEvent) => {
+      const r = cv.getBoundingClientRect(), R = r.width * 0.4 * s.zoom
+      if (s.drag) {
+        s.vx = -(e.clientX - s.x) * 57 / R; s.lon += s.vx; s.lat = Math.max(-85, Math.min(85, s.lat + (e.clientY - s.y) * 57 / R)); s.x = e.clientX; s.y = e.clientY; s.touched = performance.now(); redraw.current()
       }
+      // the point of the globe under the pointer
+      const X = (e.clientX - r.left - r.width / 2) / R, Y = -(e.clientY - r.top - r.height / 2) / R, q = 1 - X * X - Y * Y
+      if (q <= 0) { setAt(''); return }
+      const Z = Math.sqrt(q), f = s.lat * RAD, y = Y * Math.cos(f) + Z * Math.sin(f), z = Z * Math.cos(f) - Y * Math.sin(f)
+      setAt(latLon(Math.asin(y) / RAD, ((Math.atan2(X, z) / RAD + s.lon + 540) % 360 + 360) % 360 - 180))
     }
+    const up = () => { s.drag = false; s.touched = performance.now() }
+    const wheel = (e: WheelEvent) => { if (!e.ctrlKey && !e.shiftKey) return; e.preventDefault(); e.stopPropagation(); zoom(e.deltaY < 0 ? 1.1 : 0.9) }
+    cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('wheel', wheel, { passive: false })
+    return () => { cv.removeEventListener('pointerdown', down); cv.removeEventListener('pointermove', move); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); cv.removeEventListener('wheel', wheel) }
+  }, [])
 
-    function draw() {
-      const st = stateRef.current
-      ctx!.clearRect(0, 0, size, size)
-
-      // Outer glow ring (atmosphere)
-      const grad = ctx!.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.35)
-      grad.addColorStop(0, 'rgba(133,200,189,0.28)')
-      grad.addColorStop(1, 'rgba(133,200,189,0)')
-      ctx!.fillStyle = grad
-      ctx!.beginPath()
-      ctx!.arc(cx, cy, R * 1.35, 0, Math.PI * 2)
-      ctx!.fill()
-
-      // Sphere base fill (very dark, subtle)
-      ctx!.fillStyle = 'rgba(19,23,30,0.65)'
-      ctx!.beginPath()
-      ctx!.arc(cx, cy, R, 0, Math.PI * 2)
-      ctx!.fill()
-      ctx!.strokeStyle = 'rgba(133,200,189,0.35)'
-      ctx!.lineWidth = 1
-      ctx!.stroke()
-
-      // Latitude circles
-      for (let latDeg = -60; latDeg <= 60; latDeg += 30) {
-        ctx!.beginPath()
-        let started = false
-        for (let lonDeg = 0; lonDeg <= 360; lonDeg += 6) {
-          const p = sphereToXYZ(latDeg, lonDeg)
-          const r = project(p.x, p.y, p.z, st.rotY, st.rotX)
-          const sx = cx + r.x
-          const sy = cy - r.y
-          const alpha = r.z > 0 ? 0.55 : 0.08
-          if (!started) { ctx!.moveTo(sx, sy); started = true } else { ctx!.lineTo(sx, sy) }
-          ctx!.strokeStyle = `rgba(133,200,189,${alpha})`
-        }
-        ctx!.stroke()
-      }
-
-      // Longitude meridians
-      for (let lonDeg = 0; lonDeg < 360; lonDeg += 30) {
-        ctx!.beginPath()
-        let started = false
-        for (let latDeg = -90; latDeg <= 90; latDeg += 6) {
-          const p = sphereToXYZ(latDeg, lonDeg)
-          const r = project(p.x, p.y, p.z, st.rotY, st.rotX)
-          const sx = cx + r.x
-          const sy = cy - r.y
-          const alpha = r.z > 0 ? 0.4 : 0.06
-          if (!started) { ctx!.moveTo(sx, sy); started = true } else { ctx!.lineTo(sx, sy) }
-          ctx!.strokeStyle = `rgba(192,170,240,${alpha})`
-        }
-        ctx!.stroke()
-      }
-
-      // IP marker
-      if (typeof lat === 'number' && typeof lon === 'number') {
-        const p = sphereToXYZ(lat, lon)
-        const r = project(p.x, p.y, p.z, st.rotY, st.rotX)
-        const sx = cx + r.x
-        const sy = cy - r.y
-        const visible = r.z > -R * 0.15
-        if (visible) {
-          st.pulse = (st.pulse + 0.045) % (Math.PI * 2)
-          const pulseR = 4 + Math.sin(st.pulse) * 2.5
-          const opacity = Math.max(0.35, Math.min(1, (r.z + R) / (R * 1.3)))
-
-          // Outer pulse ring
-          ctx!.beginPath()
-          ctx!.arc(sx, sy, pulseR + 6, 0, Math.PI * 2)
-          ctx!.strokeStyle = `rgba(243,142,153,${0.5 * opacity})`
-          ctx!.lineWidth = 1.5
-          ctx!.stroke()
-
-          // Core dot
-          ctx!.beginPath()
-          ctx!.arc(sx, sy, pulseR, 0, Math.PI * 2)
-          ctx!.fillStyle = `rgba(243,142,153,${opacity})`
-          ctx!.shadowColor = 'rgba(243,142,153,0.9)'
-          ctx!.shadowBlur = 12
-          ctx!.fill()
-          ctx!.shadowBlur = 0
-
-          if (label) {
-            ctx!.font = '9px Consolas, monospace'
-            ctx!.fillStyle = `rgba(255,255,255,${opacity})`
-            ctx!.fillText(label, sx + 8, sy - 6)
-          }
-        }
-      }
-
-      if (st.autoSpin && !st.dragging) st.rotY += 0.0028
-      raf = requestAnimationFrame(draw)
-    }
-
-    draw()
-
-    // ── Drag to rotate ──
-    const onDown = (e: PointerEvent) => {
-      stateRef.current.dragging = true
-      stateRef.current.autoSpin = false
-      stateRef.current.lastX = e.clientX
-      stateRef.current.lastY = e.clientY
-      canvas.setPointerCapture(e.pointerId)
-    }
-    const onMove = (e: PointerEvent) => {
-      if (!stateRef.current.dragging) return
-      const dx = e.clientX - stateRef.current.lastX
-      const dy = e.clientY - stateRef.current.lastY
-      stateRef.current.rotY += dx * 0.006
-      stateRef.current.rotX = Math.max(-1.2, Math.min(1.2, stateRef.current.rotX + dy * 0.004))
-      stateRef.current.lastX = e.clientX
-      stateRef.current.lastY = e.clientY
-    }
-    const onUp = () => { stateRef.current.dragging = false }
-    // ── Scroll gesture to rotate ──
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      stateRef.current.autoSpin = false
-      stateRef.current.rotY += e.deltaY * 0.0025 + e.deltaX * 0.0025
-    }
-
-    canvas.addEventListener('pointerdown', onDown)
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    canvas.addEventListener('wheel', onWheel, { passive: false })
-
-    return () => {
-      cancelAnimationFrame(raf)
-      canvas.removeEventListener('pointerdown', onDown)
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      canvas.removeEventListener('wheel', onWheel)
-    }
-  }, [lat, lon, label, size])
-
+  const zoom = (k: number) => { const s = st.current; s.zoom = Math.max(0.8, Math.min(2.6, s.zoom * k)); redraw.current() }
+  const home = () => { const s = st.current; s.zoom = 1; if (target) s.fly = { lon: target.lon, lat: Math.max(-50, Math.min(50, target.lat)) }; redraw.current() }
+  const key = (e: React.KeyboardEvent) => {
+    const s = st.current, d = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, 6], ArrowDown: [0, -6] }[e.key]
+    if (d) { s.fly = null; s.touched = performance.now(); s.lon += d[0]; s.lat = Math.max(-85, Math.min(85, s.lat + d[1])); redraw.current() } else if (e.key === '+' || e.key === '=') zoom(1.15); else if (e.key === '-') zoom(0.87); else return
+    e.preventDefault()
+  }
   return (
-    <canvas
-      ref={canvasRef}
-      style={{ width: size, height: size, cursor: 'grab', touchAction: 'none' }}
-      title="Drag or scroll to rotate"
-    />
+    <div className="relative mx-auto w-full max-w-[420px] overflow-hidden" data-globe>
+      <canvas ref={ref} tabIndex={0} role="img" onKeyDown={key} onDoubleClick={home} onPointerLeave={() => setAt('')} className="block w-full cursor-grab touch-none rounded-lg active:cursor-grabbing"
+        aria-label={`Globe. ${a ? `You are near ${latLon(a.lat, a.lon)}.` : ''} ${b ? `Sites see you near ${latLon(b.lat, b.lon)}.` : ''} Arrow keys turn it.`} />
+      <div className="absolute bottom-1 right-1 flex gap-1">
+        <button type="button" className="omni-tool" aria-label="Zoom in" onClick={() => zoom(1.2)}>+</button>
+        <button type="button" className="omni-tool" aria-label="Zoom out" onClick={() => zoom(0.83)}>−</button>
+        <button type="button" className="omni-tool" aria-label="Back to your location" title="Back to your location" onClick={home}>⌖</button>
+      </div>
+      <p className="pointer-events-none absolute bottom-2 left-1 font-mono text-[11px] tabular-nums text-text-dim">{at || 'Drag to turn'}</p>
+    </div>
   )
 }

@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Build & typecheck @dhurta/core
         # Build from the repo ROOT, not packages/core: a subdir install produces
         # broken dependency hoisting (esbuild becomes unresolvable for tsup). The
@@ -76,7 +76,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       # Python 3 is required by node-gyp to compile better-sqlite3 on Windows.
       # windows-2022 runners ship Python 3.x but pip may not find it by default.
@@ -316,7 +316,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Install dependencies
         run: npm install --legacy-peer-deps
       - name: Rebuild native modules for Electron (host arch)
@@ -541,7 +541,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

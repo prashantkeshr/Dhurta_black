@@ -96,7 +96,7 @@ export default function PrivacyPage() {
         <div className={C.section}>
           <h3 className={C.h3}>8. Contact</h3>
           <p className={C.p}>Questions about this privacy policy can be directed to:<br/>
-            <a href="mailto:contact@dhurta.com" className={C.link}>contact@dhurta.com</a>
+            <a href="mailto:contact@dhurta.org" className={C.link}>contact@dhurta.org</a>
             &nbsp;·&nbsp;
             <a href="https://dhurta.com" className={C.link}>dhurta.com</a>
           </p>

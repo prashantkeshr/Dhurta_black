@@ -3,18 +3,44 @@
 // The page's preload asks for a window with a one-time name; only a window.open
 // carrying that name within a second is allowed through as an always-on-top
 // player. A page can't create one itself.
-import { screen, type BrowserWindow, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
+import { screen, BrowserWindow, type BrowserView, type BrowserWindowConstructorOptions, type WebContents } from 'electron'
 import crypto from 'crypto'
 import { getDb } from './db'
 
 interface Armed { wc: WebContents; name: string; ratio: number; title: string; at: number }
-interface Hooks { onOpen: (title: string) => void; onClose: () => void }
+interface Hooks {
+  onOpen: (title: string) => void
+  onClose: () => void
+  /** The tab's page. */
+  view: BrowserView
+  /** Put the page back in the browser window, if its tab is the one showing. */
+  showInBrowser: () => void
+}
 
 let armed: Armed | null = null
 let player: { win: BrowserWindow; owner: WebContents } | null = null
 let lastBounds: { x: number; y: number; width: number } | null = null
 
 const MARGIN = 24
+
+// The engine draws a page that no window shows only 4 times a second, and the
+// player copies its pictures from the page. So while the tab isn't showing, the
+// page sits in the player window with a single pixel of its corner inside.
+let parked: BrowserView | null = null
+function park(view: BrowserView, win: BrowserWindow): void {
+  const { width, height } = view.getBounds()
+  view.setAutoResize({ width: false, height: false })
+  win.addBrowserView(view)
+  view.setBounds({ x: 1 - width, y: 1 - height, width, height })
+  parked = view
+}
+/** Call before attaching a page to another window. */
+export function unpark(view?: BrowserView): void {
+  if (!parked || (view && parked !== view)) return
+  const v = parked
+  parked = null
+  if (player && alive(player.win)) { try { player.win.removeBrowserView(v) } catch (_) {} }
+}
 
 // Pinned: above every window of every app. Unpinned: an ordinary window that
 // others can cover. The choice is remembered.
@@ -89,12 +115,25 @@ export function attachPlayerWindow(owner: WebContents, win: BrowserWindow, frame
   win.on('moved', remember)
   win.on('resized', remember)
 
+  // Tabs are taken out of the browser window in many places, so look instead of
+  // relying on each of them to say so.
+  const keepDrawing = () => {
+    if (!alive(win) || owner.isDestroyed()) return
+    const shown = BrowserWindow.getAllWindows().some(w => w !== win && w.isVisible() && !w.isMinimized() && w.getBrowserViews().includes(hooks.view))
+    if (shown) return
+    if (parked) hooks.showInBrowser()
+    else park(hooks.view, win)
+  }
+  const watch = setInterval(keepDrawing, 300)
+  win.on('close', () => { clearInterval(watch); unpark() })
+
   const closeOnLeave = () => { if (alive(win)) win.close() }
   owner.on('did-navigate', closeOnLeave)
   owner.once('destroyed', closeOnLeave)
   owner.once('render-process-gone', closeOnLeave)
   win.once('closed', () => {
-    if (player?.win === win) player = null
+    clearInterval(watch)
+    if (player?.win === win) { player = null; parked = null }
     if (!owner.isDestroyed()) {
       owner.removeListener('did-navigate', closeOnLeave)
       owner.removeListener('destroyed', closeOnLeave)
@@ -103,6 +142,7 @@ export function attachPlayerWindow(owner: WebContents, win: BrowserWindow, frame
       owner.send('player:closed')
     }
     hooks.onClose()
+    hooks.showInBrowser()
   })
   hooks.onOpen(title)
   return true

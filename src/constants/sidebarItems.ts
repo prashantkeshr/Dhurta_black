@@ -38,7 +38,8 @@ export const SIDEBAR_ITEMS: SidebarItemDef[] = [
   { id: 'history',      label: 'History',            group: 'browse',    url: 'dhurta://history',   shortcut: 'Ctrl+H', keywords: 'visited' },
   { id: 'downloads',    label: 'Downloads',          group: 'browse',    url: 'dhurta://downloads', shortcut: 'Ctrl+J', keywords: 'files' },
   { id: 'media',        label: 'Media Downloader',   group: 'browse',    panel: 'media', keywords: 'video audio youtube save mp3 mp4 yt-dlp' },
-  { id: 'apps',         label: 'Dhurta Apps',        group: 'browse',    action: 'apps', keywords: 'setu connect tools' },
+  { id: 'apps',         label: 'Dhurta Apps',        group: 'browse',    action: 'apps', keywords: 'connect tools drawer launcher' },
+  { id: 'sync',         label: 'Dhurta Sync',        group: 'browse',    url: 'https://sync.dhurta.com/', keywords: 'send files devices share phone' },
 
   { id: 'interceptor',  label: 'API Interceptor',    group: 'developer', panel: 'interceptor', keywords: 'requests mock rewrite' },
   { id: 'network',      label: 'Network Monitor',    group: 'developer', panel: 'network', keywords: 'traffic waterfall requests' },

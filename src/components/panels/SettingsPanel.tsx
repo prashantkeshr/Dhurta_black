@@ -1,6 +1,6 @@
 import { lockWaitText } from '../LockScreen'
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { GRADIENT_THEMES, WALLPAPER_THEMES, WIDGET_LABELS, parseLayout, type WidgetConfig, type WidgetAlign } from '../NewTabPage'
+import { GRADIENT_THEMES, RIDGE_WALLPAPERS, WALLPAPER_THEMES, WIDGET_LABELS, parseLayout, type WidgetConfig, type WidgetAlign } from '../NewTabPage'
 import { useNtpSettings, SENSES_TOPICS, type NtpBackground } from '../../hooks/useNtpSettings'
 import { SIDEBAR_ITEMS, SIDEBAR_GROUPS, SIDEBAR_DEFAULT_HIDDEN, useSidebarHidden } from '../../constants/sidebarItems'
 import { useTheme } from '../../store/useTheme'
@@ -532,7 +532,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                 {([
                   { id: 'senses-image', label: 'Photos',      hint: 'Default · online' },
                   { id: 'senses-video', label: 'Slow motion', hint: 'Senses clips · online' },
-                  { id: 'theme',        label: 'Theme',       hint: 'Offline' },
+                  { id: 'theme',        label: 'Theme',       hint: 'Wallpapers & colours · offline' },
                   { id: 'custom',       label: 'My images',   hint: wallpapers.length ? `${wallpapers.length} added · offline` : 'Upload your own' },
                 ] as { id: NtpBackground; label: string; hint: string }[]).map(o => (
                   <button
@@ -553,7 +553,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
               <p className={NOTE}>
                 Photos is on by default. Photos and Slow motion load from senses.dhurta.org and cdn.pixabay.com
                 to show a background. Choose Theme or My images to keep new tabs fully offline.
-                Ghost tabs always use a plain theme, and their search box shows no suggestions, so nothing is fetched outside Tor.
+                Ghost tabs always use an offline theme or wallpaper, and their search box shows no suggestions, so nothing is fetched outside Tor.
               </p>
             </SettingGroup>
 
@@ -637,36 +637,14 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
 
             {ntp.background === 'theme' && (
               <>
-            {/* ── Gradient themes ── */}
-            <SettingGroup title="Gradient Themes">
-              <div className="grid grid-cols-4 gap-2">
-                {GRADIENT_THEMES.map(t => (
-                  <button
-                    key={t.id}
-                    title={t.label}
-                    onClick={() => {
-                      setActiveTheme(t.id)
-                      saveAndNotify('newTabTheme', t.id)
-                      setNtp('background', 'theme')
-                    }}
-                    className={[
-                      'flex flex-col items-center gap-1.5 rounded-lg p-1.5 transition-colors',
-                      activeTheme === t.id
-                        ? 'bg-secondary-tint ring-1 ring-accent'
-                        : 'bg-obsidian hover:bg-surface-2',
-                    ].join(' ')}
-                  >
-                    <div className="h-8 w-full rounded-md ring-[0.5px] ring-border" style={{ background: t.bg }} />
-                    <span className="w-full truncate text-center text-[11px] text-muted">{t.label}</span>
-                  </button>
-                ))}
-              </div>
-            </SettingGroup>
-
-            {/* ── Built-in wallpaper themes ── */}
-            <SettingGroup title="Wallpaper Themes">
+            {/* ── Built-in wallpapers: the Dhurta Ridges pack, then the rest ── */}
+            {[
+              { title: 'Dhurta Ridges', items: RIDGE_WALLPAPERS, note: 'Our own wallpaper pack. Installed with the browser, so it works offline and in Ghost mode.' },
+              { title: 'Wallpaper Themes', items: WALLPAPER_THEMES, note: 'Built-in wallpapers. Your own images are kept under My images.' },
+            ].map(group => (
+            <SettingGroup key={group.title} title={group.title}>
               <div className="grid grid-cols-3 gap-2">
-                {WALLPAPER_THEMES.map(t => (
+                {group.items.map(t => (
                   <button
                     key={t.id}
                     title={t.label}
@@ -695,7 +673,34 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                   </button>
                 ))}
               </div>
-              <p className={NOTE}>Built-in wallpapers. Your own images are kept under My images.</p>
+              <p className={NOTE}>{group.note}</p>
+            </SettingGroup>
+            ))}
+
+            {/* ── Gradient themes ── */}
+            <SettingGroup title="Gradient Themes">
+              <div className="grid grid-cols-4 gap-2">
+                {GRADIENT_THEMES.map(t => (
+                  <button
+                    key={t.id}
+                    title={t.label}
+                    onClick={() => {
+                      setActiveTheme(t.id)
+                      saveAndNotify('newTabTheme', t.id)
+                      setNtp('background', 'theme')
+                    }}
+                    className={[
+                      'flex flex-col items-center gap-1.5 rounded-lg p-1.5 transition-colors',
+                      activeTheme === t.id
+                        ? 'bg-secondary-tint ring-1 ring-accent'
+                        : 'bg-obsidian hover:bg-surface-2',
+                    ].join(' ')}
+                  >
+                    <div className="h-8 w-full rounded-md ring-[0.5px] ring-border" style={{ background: t.bg }} />
+                    <span className="w-full truncate text-center text-[11px] text-muted">{t.label}</span>
+                  </button>
+                ))}
+              </div>
             </SettingGroup>
 
               </>
@@ -1022,7 +1027,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                     lines: [
                       'Enable via Security panel or Chakra Shield.',
                       'Adds invisible noise to Canvas and AudioContext to defeat fingerprint trackers.',
-                      'Spoofs: WebGL GPU info, screen resolution (1920×1080), hardware concurrency (8), device memory (8 GB), platform (Win32), languages (en-US), and timezone.',
+                      'Spoofs: WebGL GPU info, screen resolution (1920×1080), hardware concurrency (8), device memory (8 GB), platform (Win32), and languages (en-US). Ghost tabs also report UTC as the time zone.',
                       'Removes Battery API and Network Info API — both common leak vectors.',
                       'Takes effect on new tabs and after page reload.',
                     ],
@@ -1103,7 +1108,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                 {[
                   ['Publisher', 'Dhurta'],
                   ['Address',   'Main Road, Ranchi, Jharkhand, India'],
-                  ['Support',   'Support@dhurta.com'],
+                  ['Contact',   'contact@dhurta.org'],
                 ].map(([k, v]) => (
                   <div key={k} className="flex gap-4">
                     <span className="w-20 shrink-0 text-[11px] text-muted">{k}</span>

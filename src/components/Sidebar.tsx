@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react'
 import type { Panel } from '../types'
+import { AppsDots, toggleApps } from './AppDrawer'
 import { SIDEBAR_ITEMS, SIDEBAR_GROUPS, SIDEBAR_DEFAULT_HIDDEN, useSidebarHidden, type SidebarItemDef } from '../constants/sidebarItems'
 
 const isElectron = typeof window !== 'undefined' && typeof (window as any).dhurta !== 'undefined'
@@ -124,13 +125,6 @@ export default function Sidebar({
     return () => clearTimeout(t)
   }, [chakraWarning, onDismissChakraWarning])
 
-  const handleAppsClick = async () => {
-    if (!isElectron || !appsRef.current) return
-    const rect = appsRef.current.getBoundingClientRect()
-    const [wx, wy] = await window.dhurta.getWindowPos()
-    await window.dhurta.showAppsPopup({ x: Math.round(wx + rect.right + 4), y: Math.round(wy + rect.top) })
-  }
-
   // Opera-style setup: right-click any rail button (or the ⋯ button) for a
   // native menu — it draws above the page, which React popovers can't.
   const openSetupMenu = async (target?: SidebarItemDef) => {
@@ -181,12 +175,14 @@ export default function Sidebar({
         )
       case 'apps':
         return (
-          <RailBtn {...common} ref={appsRef} label="Dhurta Apps" onClick={handleAppsClick}>
-            <Glyph>
-              <circle cx="5" cy="5" r="1.2" /><circle cx="10" cy="5" r="1.2" /><circle cx="15" cy="5" r="1.2" />
-              <circle cx="5" cy="10" r="1.2" /><circle cx="10" cy="10" r="1.2" /><circle cx="15" cy="10" r="1.2" />
-              <circle cx="5" cy="15" r="1.2" /><circle cx="10" cy="15" r="1.2" /><circle cx="15" cy="15" r="1.2" />
-            </Glyph>
+          <RailBtn {...common} ref={appsRef} label="Dhurta Apps" onClick={() => appsRef.current && toggleApps(appsRef.current, 'right')}>
+            <AppsDots size={18} />
+          </RailBtn>
+        )
+      case 'sync':
+        return (
+          <RailBtn {...common} label="Dhurta Sync — send files and text between your devices" onClick={() => onNavigate?.(item.url!)}>
+            <img src="./apps/sync.png" alt="" width={20} height={20} draggable={false} className="h-5 w-5 shrink-0 object-contain" />
           </RailBtn>
         )
       case 'network':

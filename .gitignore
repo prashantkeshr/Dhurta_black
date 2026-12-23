@@ -11,7 +11,7 @@ node_modules/
 # ── Build output (packages) ───────────────────────────────────
 packages/*/dist/
 
-# ── Consolidated tools (tools/setu, tools/connect) ────────────
+# ── Consolidated tools (tools/connect) ────────────
 # Ship their source + the prebuilt connect client dist, but never their
 # dependencies. NOTE: tools/connect/client/dist IS committed intentionally so
 # the bundled Connect tool works without a build step.

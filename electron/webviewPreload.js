@@ -18,6 +18,24 @@ try {
   }
 } catch (_) {}
 
+// ── Data usage ───────────────────────────────────────────────────────────────
+// Sizes of responses that didn't state one (dataUsage.ts matches them up).
+;(function reportSizes() {
+  try {
+    if (!/^https?:$/.test(location.protocol)) return
+    var ipc = require('electron').ipcRenderer, batch = [], timer = 0
+    var send = function () { clearTimeout(timer); timer = 0; if (batch.length) ipc.send('usage:sizes', batch.splice(0)) }
+    new PerformanceObserver(function (list) {
+      list.getEntries().forEach(function (e) {
+        if (e.transferSize > 0 && /^https?:/.test(e.name)) batch.push([e.name, e.transferSize])
+      })
+      if (batch.length > 200) send()
+      else if (batch.length && !timer) timer = setTimeout(send, 2500)
+    }).observe({ entryTypes: ['resource', 'navigation'] })
+    window.addEventListener('pagehide', send)
+  } catch (_) {}
+})()
+
 // ── HTML5 fullscreen relay → main process ─────────────────────────────────────
 // The built-in enter-html-full-screen event on webContents sometimes doesn't fire
 // for shadow-DOM video players (YouTube, Netflix). Listening to fullscreenchange

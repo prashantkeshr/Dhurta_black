@@ -28,7 +28,10 @@ function main() {
   const { buildBaselineScript, buildNoiseScript, buildWebRTCBlockScript, DESKTOP_PROFILE } = core
 
   const baselineScript = buildBaselineScript(DESKTOP_PROFILE)
-  const fingerprintScript = buildNoiseScript(DESKTOP_PROFILE)
+  const fingerprintScript = buildNoiseScript(DESKTOP_PROFILE, {
+    // Desktop sets the time zone in the engine, for Ghost tabs only (net/ghostTimezone.ts).
+    timezone: false,
+  })
   const webrtcBlockScript = buildWebRTCBlockScript()
 
   const banner =
@@ -57,7 +60,7 @@ function main() {
     bundle: true,
     format: 'cjs',
     platform: 'browser',
-    target: 'chrome124',
+    target: 'chrome156',
     external: ['electron'],
     alias: { 'dhurta-injection-scripts': outFile },
   })

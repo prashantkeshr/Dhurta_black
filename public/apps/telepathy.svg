@@ -1,0 +1,16 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" rx="14" fill="#0B0C10"/>
+  <path d="M10 23C10 15.8203 15.8203 10 23 10C30.1797 10 36 15.8203 36 23C36 30.1797 30.1797 36 23 36" stroke="url(#tp_a)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M54 41C54 48.1797 48.1797 54 41 54C33.8203 54 28 48.1797 28 41C28 33.8203 33.8203 28 41 28" stroke="url(#tp_b)" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="6" fill="#E7E9EE"/>
+  <defs>
+    <linearGradient id="tp_a" x1="10" y1="10" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7C8CF8"/>
+      <stop offset="1" stop-color="#4ADEDE"/>
+    </linearGradient>
+    <linearGradient id="tp_b" x1="28" y1="28" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4ADEDE"/>
+      <stop offset="1" stop-color="#7C8CF8"/>
+    </linearGradient>
+  </defs>
+</svg>

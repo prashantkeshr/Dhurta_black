@@ -1,7 +1,11 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
-import type { SecuritySettings, TransparencyData, RequestEntry, DhurtaAPI } from '../types'
+import type { DataUsage, SecuritySettings, TransparencyData, RequestEntry, DhurtaAPI } from '../types'
 import OmniGlobe from '../components/OmniGlobe'
 import OmniWorldMap from '../components/OmniWorldMap'
+import OmniTerminal, { type Command, type TermLine } from '../components/OmniTerminal'
+import { VPN_COUNTRIES } from '../constants/vpnCountries'
+import DataUsageCard, { formatBytes } from '../components/DataUsageCard'
+import OmniCustomize, { OMNI_COLORS, SECTION_LABELS, useOmniLayout, type SectionId } from '../components/OmniCustomize'
 
 const api = () => window.dhurta
 
@@ -9,7 +13,6 @@ type IpInfo = Awaited<ReturnType<DhurtaAPI['checkPublicIp']>>
 
 interface LayerDef {
   id: string
-  icon: string
   title: string
   desc: string
   active: boolean
@@ -36,6 +39,26 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
+
+  const [layout, setLayout] = useOmniLayout()
+  const [customizing, setCustomizing] = useState(false)
+
+  // ── Data used today and download speed, all tabs ─────────────────────────
+  const [live, setLive] = useState<DataUsage | null>(null)
+  const [speed, setSpeed] = useState<number[]>([])
+  useEffect(() => {
+    if (typeof window.dhurta === 'undefined') return
+    let last: { bytes: number; at: number } | null = null
+    const poll = () => api().getDataUsage(1).then(u => {
+      const at = Date.now()
+      if (last) { const v = Math.max(0, (u.session.bytes - last.bytes) / ((at - last.at) / 1000)); setSpeed(s => [...s.slice(-59), v]) }
+      last = { bytes: u.session.bytes, at }
+      setLive(u)
+    }).catch(() => {})
+    poll()
+    const t = setInterval(poll, 2000)
+    return () => clearInterval(t)
+  }, [])
 
   // ── IP / DNS leak check ──────────────────────────────────────────────────
   const [ipInfo, setIpInfo] = useState<IpInfo | null>(null)
@@ -275,11 +298,11 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
   }
 
   // ── VPN widget handlers ───────────────────────────────────────────────────
-  const vpnConnectFull = async () => {
+  const vpnConnectFull = async (country = vpnCountry) => {
     setVpnBusy(true)
     setVpnMsg('Connecting…')
     try {
-      const res = await api().vpnConnect(vpnCountry)
+      const res = await api().vpnConnect(country)
       if (res.success) {
         setSettings(s => ({ ...s, ipRotation: true }))
         notify('security_ipRotation', 'true')
@@ -419,23 +442,21 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
   const layers: LayerDef[] = [
     {
       id: 'ghost',
-      icon: '👻',
-      title: 'Ghost Mode — Tor Routing',
-      desc: 'In-memory session, fingerprint spoofed, WebRTC blocked, traffic routed through Tor.',
+      title: 'Ghost Mode',
+      desc: 'A tab that goes through Tor, hides your fingerprint and is forgotten when you close it.',
       active: ghostMode,
       enableLabel: ghostMode ? 'Disable' : 'Enable Ghost Mode',
       onEnable: toggleGhost,
       steps: [
-        'Click the 👻 Ghost Mode icon near the bottom of the sidebar.',
+        'Click the Ghost Mode icon near the bottom of the sidebar.',
         'A Ghost tab opens right away. Its pages wait while Tor starts (about 15–25 s).',
         'When the banner clears, pages load through Tor.',
       ],
     },
     {
       id: 'ipRotation',
-      icon: '🛡️',
-      title: 'VPN / IP Rotation',
-      desc: 'Routes normal-tab traffic through a proxy server so your real IP is hidden from sites you visit outside Ghost Mode.',
+      title: 'VPN',
+      desc: 'Sends normal tabs through another server, so sites don\'t see your real address.',
       active: settings.ipRotation,
       enableLabel: settings.ipRotation ? undefined : 'Connect VPN',
       onEnable: settings.ipRotation ? undefined : connectVpn,
@@ -447,9 +468,8 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
     },
     {
       id: 'antiFingerprint',
-      icon: '🎭',
-      title: 'Anti-Fingerprint Engine (heavy)',
-      desc: 'Adds noise to Canvas/Audio output and spoofs WebGL GPU info on top of baseline. Can occasionally affect DRM-protected video.',
+      title: 'Stronger fingerprint protection',
+      desc: 'Disguises your graphics card and changes how pages draw and play sound. Can affect some protected video.',
       active: settings.antiFingerprint,
       enableLabel: settings.antiFingerprint ? 'Disable' : 'Enable',
       onEnable: () => toggle('antiFingerprint', !settings.antiFingerprint),
@@ -461,9 +481,8 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
     },
     {
       id: 'blockWebRTC',
-      icon: '🔇',
-      title: 'Block WebRTC Leaks',
-      desc: 'Disables WebRTC so sites can\'t discover your real IP even through a VPN/proxy tunnel. May break voice/video calls.',
+      title: 'Block WebRTC leaks',
+      desc: 'Stops sites finding your real address behind a VPN. Voice and video calls in the browser stop working.',
       active: settings.blockWebRTC,
       enableLabel: settings.blockWebRTC ? 'Disable' : 'Enable',
       onEnable: () => toggle('blockWebRTC', !settings.blockWebRTC),
@@ -475,9 +494,8 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
     },
     {
       id: 'autoClean',
-      icon: '🧹',
-      title: 'Auto-Clean on Tab Close',
-      desc: 'Instantly wipes cookies, cache, and session storage the moment a tab closes — no lingering traces between sessions.',
+      title: 'Clean up when a tab closes',
+      desc: 'Deletes cookies, cache and site storage when you close a tab. You will be signed out of sites.',
       active: settings.autoClean,
       enableLabel: settings.autoClean ? 'Disable' : 'Enable',
       onEnable: () => toggle('autoClean', !settings.autoClean),
@@ -489,9 +507,8 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
     },
     {
       id: 'baseline',
-      icon: '🖥️',
-      title: 'Ordinary-Machine Normalization',
-      desc: 'Always on. Screen resolution, plugin list, CPU core count, RAM, and language are all normalized to common values on every tab — sites can\'t single you out by hardware profile.',
+      title: 'Basic fingerprint masking',
+      desc: 'Screen size, plugins, processor, memory and languages are reported as common values on every tab.',
       active: true,
       steps: [
         'No action needed — this runs automatically on every tab, every session.',
@@ -501,10 +518,6 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
   ]
 
   const activeCount = layers.filter(l => l.active).length
-  const score = Math.round((activeCount / layers.length) * 100)
-  const scoreTone: Tone = score >= 80 ? 'success' : score >= 50 ? 'accent' : 'danger'
-  const scoreColor = tc(scoreTone)
-  const suggestions = layers.filter(l => !l.active)
   // isMasked must reflect what was ACTUALLY measured, not just whether a privacy
   // toggle is on somewhere in the app. Omni renders inside its own tab (reusing
   // whatever tab was active when you opened it) — that tab is not automatically
@@ -533,528 +546,283 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
     return { uniqueHosts, thirdPartyCount: uniqueHosts.filter(h => !h.isPrimary).length }
   }, [requests])
 
-  return (
-    <div className="omni-root h-full w-full overflow-y-auto relative bg-obsidian text-text" data-omni-theme={theme}>
-      <OmniStyles />
-      <div className="omni-glow" />
+  const tone = theme === 'light' ? 1 : 0
+  const here = realIpStatus === 'done' && realIpInfo ? { lat: realIpInfo.lat, lon: realIpInfo.lon, label: realIpInfo.countryCode } : undefined
+  const there = ipStatus === 'done' && ipInfo ? { lat: ipInfo.lat, lon: ipInfo.lon, label: ipInfo.countryCode } : undefined
 
-      <div className="relative z-10 max-w-[1680px] mx-auto px-6 py-8">
-        {/* Header — theme + zoom follow the browser's own settings (☾/☀ toggle
-            in the URL bar, Ctrl+scroll), no separate controls duplicated here */}
-        <div className="flex items-center gap-4 mb-2">
-          <div className="omni-badge">
-            <img src="./dhurta-mark.png" alt="" className="w-8 h-8 object-contain" draggable={false} />
+  // ── Command line: the same actions as the buttons, plus a log of real events ──
+  const [lines, setLines] = useState<TermLine[]>([])
+  const lineId = useRef(0)
+  const print = useCallback((kind: TermLine['kind'], text: string) => {
+    const at = new Date().toLocaleTimeString([], { hour12: false })
+    setLines(l => [...l.slice(-199), { id: ++lineId.current, at, kind, text }])
+  }, [])
+  useLog(!loading && `Mode: ${{ normal: 'Normal browsing', chakra: 'Chakra Shield', ghost: 'Ghost Mode' }[currentMode]}. ${activeCount} of ${layers.length} layers on`, print)
+  useLog(ipsCompared && (isMasked ? `Address hidden. Sites see ${ipInfo?.ip} (${ipInfo?.countryCode})` : `Sites see your real address, ${realIpInfo?.ip} (${realIpInfo?.countryCode})`), print)
+  useLog(torReady !== null && `Tor is ${torReady ? 'running' : 'off'}`, print)
+  useLog(vpnMsg && `VPN: ${vpnMsg}`, print)
+  useLog(torMsg && `Tor: ${torMsg}`, print)
+  useLog(circuitCount > 0 && `Tor route changed (${circuitCount})`, print)
+  useLog(blockedCount > 0 && `${blockedCount} trackers and ads blocked so far`, print)
+  const lastRequest = requests[requests.length - 1]
+  useLog(lastRequest && (() => { try { return `${lastRequest.method} ${new URL(lastRequest.url).hostname}` } catch { return '' } })(), print)
+
+  const commands: Record<string, Command> = {
+    status: { help: 'show what is protecting you', run: () => layers.map(l => `[${l.active ? 'x' : ' '}] ${l.title}`).join('\n') },
+    ip: { help: 'check which address sites see', run: async () => { await Promise.all([checkIp(), checkRealIp()]) } },
+    vpn: { help: 'vpn on, vpn off, or a country: vpn jp', run: async arg => {
+      const a = arg.trim().toUpperCase()
+      if (a === 'OFF') { await vpnDisconnectFull(); return }
+      const c = VPN_COUNTRIES.find(v => v.code === a || v.name.toUpperCase() === a)
+      if (a && a !== 'ON' && !c) throw new Error(`Countries: ${VPN_COUNTRIES.map(v => v.code.toLowerCase()).join(' ')}`)
+      setVpnCountry(c?.code ?? 'all')
+      await vpnConnectFull(c?.code ?? 'all')
+    } },
+    normal: { help: 'browse normally', run: () => setMode('normal') },
+    chakra: { help: 'turn on Chakra Shield', run: () => setMode('chakra') },
+    ghost: { help: 'open a Ghost tab through Tor', run: () => setMode('ghost') },
+    scan: { help: 'scan the fingerprint of the active tab', run: async () => { await scanFingerprint(); return 'Done. See Fingerprint check.' } },
+    usage: { help: 'show how much data you used', run: async () => { const u = await api().getDataUsage(30); return `Today ${formatBytes(u.today)}, last 30 days ${formatBytes(u.total)}` + (u.sites[0] ? `\nMost: ${u.sites.slice(0, 3).map(s => `${s.site} ${formatBytes(s.bytes)}`).join(', ')}` : '') } },
+    open: { help: 'open a page: open example.com', run: arg => { if (!arg) throw new Error('Which page? Example: open example.com'); window.dispatchEvent(new CustomEvent('dhurta:openTab', { detail: /^[a-z-]+:\/\//i.test(arg) ? arg : `https://${arg}` })) } },
+  }
+  const modeName = { normal: 'Normal browsing', chakra: 'Chakra Shield', ghost: 'Ghost Mode' }[currentMode]
+  const visible = layout.order.filter(id => !layout.hidden.includes(id))
+
+  const sections: Record<SectionId, { wide?: boolean; aside?: React.ReactNode; body: React.ReactNode }> = {
+    usage: { wide: true, body: <DataUsageCard /> },
+
+    location: {
+      wide: true,
+      aside: <button className="omni-btn" onClick={() => { checkRealIp(); checkIp() }} disabled={realIpStatus === 'loading' || ipStatus === 'loading'}>{ipStatus === 'loading' ? 'Checking…' : 'Check again'}</button>,
+      body: (
+        <>
+          <p className={`text-[13px] ${ipsCompared ? (isMasked ? 'text-success' : 'text-danger') : 'text-text-dim'}`}>
+            {!ipsCompared ? (ipStatus === 'error' || realIpStatus === 'error' ? 'Could not compare your addresses. You may be offline.' : 'Comparing your real address with the one sites see…')
+              : isMasked ? '✓ Sites see a different address from your real one.' : '✕ Sites see your real address. Connect the VPN or use a Ghost tab to hide it.'}
+          </p>
+          {ghostMode && ipsCompared && !isMasked && (
+            <p className="mt-1 text-[12px] text-text-dim">This checks the tab you opened Omni from. Your Ghost tab is separate and goes through Tor.</p>
+          )}
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <IpBox title="Your real address" status={realIpStatus} info={realIpInfo} />
+            <IpBox title="What sites see" status={ipStatus} info={ipInfo} />
           </div>
-          <div className="flex-1">
-            <h1 className="omni-title text-2xl font-semibold">Omni <span className="text-muted font-normal">· Privacy control deck</span></h1>
-            <p className="text-xs text-muted mt-0.5">Everything here runs locally — no server, no account, zero telemetry.</p>
-          </div>
-        </div>
-
-        {loading ? (
-          <p className="text-xs text-muted mt-10 animate-pulse">Scanning local privacy state…</p>
-        ) : (
-          <>
-            {/* ── Row 1: Globe + World Map, side by side ── */}
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 mt-8">
-              <div className="omni-panel omni-cyan flex flex-col items-center justify-center py-4">
-                <p className="omni-panel-label text-secondary">◉ Egress Node — Live 3D View</p>
-                <OmniGlobe lat={ipInfo?.lat} lon={ipInfo?.lon} label={ipInfo?.countryCode} size={260} />
-                <p className="text-[11px] text-muted mt-1">drag / scroll to rotate — shows what sites currently see</p>
-              </div>
-
-              <div className="omni-panel omni-magenta p-4 flex flex-col">
-                <div className="flex items-center justify-between mb-2">
-                  <p className="omni-panel-label text-danger">🗺 Origin Location — World Map</p>
-                  <span className="text-[11px] font-mono text-muted">
-                    {realIpStatus === 'done' && realIpInfo
-                      ? `${realIpInfo.city ?? '—'}, ${realIpInfo.country ?? '—'}`
-                      : realIpStatus === 'loading' ? 'locating…' : '—'}
-                  </span>
-                </div>
-                <div className="flex-1 flex items-center justify-center">
-                  <OmniWorldMap
-                    real={realIpStatus === 'done' && realIpInfo ? { lat: realIpInfo.lat, lon: realIpInfo.lon, label: realIpInfo.countryCode } : undefined}
-                    masked={isMasked && ipStatus === 'done' && ipInfo ? { lat: ipInfo.lat, lon: ipInfo.lon, label: ipInfo.countryCode } : undefined}
-                    width={480} height={260}
-                  />
-                </div>
-                <p className="text-[11px] text-muted mt-1">
-                  {isMasked
-                    ? "Red pin is your real, unmasked location — where you're actually connecting from. Green pin is what sites currently see (your VPN/Tor exit)."
-                    : "Pin marks your real, unmasked IP's location — where you're actually connecting from, regardless of VPN/Ghost Mode."}
-                </p>
-              </div>
-            </div>
-
-            {/* ── Row: IP / DNS Leak Check — full width ── */}
-            <div className="omni-panel omni-orange mt-4 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="omni-panel-label text-accent">◈ IP / DNS Leak Check</p>
-                <button
-                  onClick={checkIp}
-                  disabled={ipStatus === 'loading'}
-                  className="text-[11px] border rounded-md border-accent/40 text-accent hover:bg-accent/10 px-2 py-1 transition-colors disabled:opacity-40"
-                >
-                  {ipStatus === 'loading' ? 'checking…' : '↻ re-check'}
-                </button>
-              </div>
-
-              {ipStatus === 'loading' && (
-                <p className="text-[11px] font-mono text-muted animate-pulse">&gt; querying external lookup service_</p>
-              )}
-              {ipStatus === 'error' && (
-                <p className="text-[11px] font-mono text-danger">✕ {ipInfo?.error ?? 'Lookup failed (offline or blocked).'}</p>
-              )}
-              {ipStatus === 'done' && ipInfo && (
-                <>
-                  <div className={[
-                    'text-[11px] font-mono px-2 py-1 mb-3 inline-block border rounded-md',
-                    isMasked ? 'text-success border-success/50 bg-success/5' : 'text-danger border-danger/50 bg-danger/5',
-                  ].join(' ')}>
-                    {isMasked ? '● MASKED — this is what a DNS/IP checker would see (not your real IP)' : '● EXPOSED — this is your REAL IP, visible to every site and checker you visit'}
-                  </div>
-                  {ghostMode && !isMasked && (
-                    <p className="text-[11px] font-mono text-muted mb-3 -mt-1">
-                      This reading is for the tab you're viewing Omni from, which is separate from any Ghost tab you opened —
-                      opening Omni doesn't move you into the Ghost tab. Switch to your Ghost tab (👻) to browse anonymously.
-                    </p>
-                  )}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-1.5">
-                    <OmniStat label="IP Address" value={ipInfo.ip ?? '—'} accent="secondary" />
-                    <OmniStat label="Country" value={`${ipInfo.country ?? '—'} (${ipInfo.countryCode ?? '—'})`} accent="secondary" />
-                    <OmniStat label="City / Region" value={`${ipInfo.city ?? '—'}, ${ipInfo.region ?? '—'}`} accent="purple" />
-                    <OmniStat label="ISP / Org" value={ipInfo.org ?? '—'} accent="purple" />
-                    <OmniStat label="Coordinates" value={ipInfo.lat != null ? `${ipInfo.lat.toFixed(2)}, ${ipInfo.lon?.toFixed(2)}` : '—'} accent="accent" />
-                    <OmniStat
-                      label="Ghost Mode"
-                      value={!ghostMode ? 'OFF' : isMasked ? 'ON (Tor)' : 'ON (this tab unprotected)'}
-                      accent={ghostMode && isMasked ? 'success' : ghostMode ? 'danger' : 'muted'}
-                    />
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* ── Row: Real (unmasked) vs. Currently-Seen IP comparison ── */}
-            <div className="omni-panel omni-cyan mt-4 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="omni-panel-label text-secondary">⇄ Real IP vs. What Sites Currently See</p>
-                <button
-                  onClick={() => { checkRealIp(); checkIp() }}
-                  disabled={realIpStatus === 'loading' || ipStatus === 'loading'}
-                  className="text-[11px] border rounded-md border-secondary/40 text-secondary hover:bg-secondary/10 px-2 py-1 transition-colors disabled:opacity-40"
-                >
-                  ↻ re-check both
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="border rounded-lg border-border p-3">
-                  <p className="text-[11px] text-muted uppercase tracking-widest mb-1.5">Your Real IP (forced direct)</p>
-                  {realIpStatus === 'loading' && <p className="text-[11px] font-mono text-muted animate-pulse">checking…</p>}
-                  {realIpStatus === 'error' && <p className="text-[11px] font-mono text-danger">✕ {realIpInfo?.error ?? 'lookup failed'}</p>}
-                  {realIpStatus === 'done' && realIpInfo && (
-                    <>
-                      <p className="text-xs font-mono text-accent">{realIpInfo.ip}</p>
-                      <p className="text-[11px] font-mono text-muted mt-0.5">{realIpInfo.country} ({realIpInfo.countryCode}) · {realIpInfo.org}</p>
-                    </>
-                  )}
-                </div>
-                <div className="border rounded-lg border-border p-3">
-                  <p className="text-[11px] text-muted uppercase tracking-widest mb-1.5">What A Site Sees Right Now</p>
-                  {ipStatus === 'loading' && <p className="text-[11px] font-mono text-muted animate-pulse">checking…</p>}
-                  {ipStatus === 'error' && <p className="text-[11px] font-mono text-danger">✕ {ipInfo?.error ?? 'lookup failed'}</p>}
-                  {ipStatus === 'done' && ipInfo && (
-                    <>
-                      <p className="text-xs font-mono" style={{ color: tc(isMasked ? 'success' : 'danger') }}>{ipInfo.ip}</p>
-                      <p className="text-[11px] font-mono text-muted mt-0.5">{ipInfo.country} ({ipInfo.countryCode}) · {ipInfo.org}</p>
-                    </>
-                  )}
-                </div>
-              </div>
-              {realIpStatus === 'done' && ipStatus === 'done' && realIpInfo && ipInfo && (
-                <p className={['text-[11px] font-mono mt-2', realIpInfo.ip !== ipInfo.ip ? 'text-success' : 'text-danger'].join(' ')}>
-                  {realIpInfo.ip !== ipInfo.ip
-                    ? '✓ These differ — your protection is genuinely masking your IP.'
-                    : '✕ These match — nothing is masking your IP right now. Enable VPN or Ghost Mode below.'}
-                </p>
-              )}
-            </div>
-
-            {/* ── Row: Browsing Level — the same 3 modes as the sidebar, one mutually-
-                 exclusive selector instead of independent toggles ── */}
-            <div className="omni-panel omni-magenta mt-4 p-4">
-              <p className="omni-panel-label text-text mb-3">◈ Browsing Level</p>
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-                {/* Normal */}
-                <ModeCard
-                  active={currentMode === 'normal'}
-                  busy={chakraBusy}
-                  accent="secondary"
-                  iconSrc="./mode-normal.svg"
-                  title="Normal Browsing"
-                  subtitle="No extra protection layer"
-                  desc="Default state. Sites see your real IP and standard fingerprint baseline — fine for everyday, non-sensitive browsing."
-                  steps={['Click here, or disable Chakra/Ghost from the sidebar icons.']}
-                  onClick={() => setMode('normal')}
-                  buttonLabel={currentMode === 'normal' ? 'Currently Active' : 'Switch to Normal'}
-                />
-                {/* Chakra — Moderate */}
-                <ModeCard
-                  active={currentMode === 'chakra'}
-                  busy={chakraBusy}
-                  accent="accent"
-                  iconSrc="./chakra.svg"
-                  title="Chakra Shield"
-                  subtitle="Moderate — everyday protection"
-                  desc="VPN + Anti-Fingerprint + WebRTC block + Cookie Guard + Ad Blocker, bundled in one switch. Fast, most sites keep working normally."
-                  steps={['Click here, or the Chakra icon in the sidebar.', 'VPN connects automatically (a few seconds).']}
-                  onClick={() => setMode('chakra')}
-                  buttonLabel={currentMode === 'chakra' ? 'Currently Active' : 'Switch to Chakra Shield'}
-                />
-                {/* Ghost — Extreme */}
-                <ModeCard
-                  active={currentMode === 'ghost'}
-                  busy={chakraBusy || busy === 'ghost'}
-                  accent="purple"
-                  iconSrc="./dhurta-mark.png"
-                  iconGlow
-                  title="Ghost Mode"
-                  subtitle="Extreme — maximum anonymity"
-                  desc="In-memory session, real Tor onion routing, fingerprint spoofed, WebRTC killed. Slower, but nothing survives the session."
-                  steps={['Click here, or the Dhurta (Ghost Mode) icon in the sidebar.', 'Wait for the Tor circuit to connect.', 'A fresh Ghost tab opens automatically.']}
-                  onClick={() => setMode('ghost')}
-                  buttonLabel={currentMode === 'ghost' ? 'Currently Active' : 'Switch to Ghost Mode'}
-                />
-              </div>
-            </div>
-
-            {/* ── Row: Tor configuration status — is onion routing actually ready? ── */}
-            <div className="omni-panel omni-cyan mt-4 p-4">
-              <div className="flex items-center justify-between">
-                <p className="omni-panel-label text-secondary">🧅 Tor / Onion Routing Configuration</p>
-                <span className={[
-                  'text-[11px] font-mono px-2 py-1 border rounded-md',
-                  torReady ? 'text-success border-success/50 bg-success/5' : 'text-danger border-danger/50 bg-danger/5',
-                ].join(' ')}>
-                  {torReady === null ? '· CHECKING…' : torReady ? '● TOR CONFIGURED & READY' : '○ TOR NOT RUNNING'}
-                </span>
-              </div>
-              <p className="text-[11px] text-muted mt-2 leading-relaxed">
-                {torReady
-                  ? 'The bundled Tor binary is bootstrapped and listening — Ghost Mode traffic exits through the onion network right now, not your ISP.'
-                  : 'Tor is not currently bootstrapped. It starts automatically the moment you enable Ghost Mode above (or the 👻 sidebar icon) — this is expected while Ghost Mode is off.'}
-              </p>
-            </div>
-
-            {/* ── Row: Built-in VPN + Tor/Onion control widgets ── */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
-              <div className="omni-panel omni-green p-4">
-                <p className="omni-panel-label text-success mb-2">🛡 Built-in Free VPN</p>
-                <div className="flex gap-1.5 mb-2">
-                  <select
-                    value={vpnCountry}
-                    onChange={e => setVpnCountry(e.target.value)}
-                    disabled={settings.ipRotation}
-                    className="flex-1 bg-surface-2 border border-border rounded-lg text-[11px] text-text font-mono px-2 py-1.5 outline-none focus:border-success disabled:opacity-50"
-                  >
-                    <option value="all">Auto (fastest)</option>
-                    <option value="US">United States</option>
-                    <option value="GB">United Kingdom</option>
-                    <option value="DE">Germany</option>
-                    <option value="FR">France</option>
-                    <option value="NL">Netherlands</option>
-                    <option value="CA">Canada</option>
-                    <option value="JP">Japan</option>
-                    <option value="SG">Singapore</option>
-                  </select>
-                </div>
-                <div className="flex gap-1.5">
-                  {settings.ipRotation ? (
-                    <>
-                      <button onClick={vpnRotateFull} disabled={vpnBusy} className="flex-1 text-[11px] font-medium border rounded-md border-success/40 text-success hover:bg-success/10 py-1.5 transition-colors disabled:opacity-40">
-                        {vpnBusy ? '…' : '↻ Switch Server'}
-                      </button>
-                      <button onClick={vpnDisconnectFull} disabled={vpnBusy} className="flex-1 text-[11px] font-medium border rounded-md border-border text-muted hover:text-text py-1.5 transition-colors disabled:opacity-40">
-                        Disconnect
-                      </button>
-                    </>
-                  ) : (
-                    <button onClick={vpnConnectFull} disabled={vpnBusy} className="w-full text-[11px] font-medium border rounded-md border-success text-success hover:bg-success/10 py-1.5 transition-colors disabled:opacity-40">
-                      {vpnBusy ? 'Connecting…' : 'Connect VPN'}
-                    </button>
-                  )}
-                </div>
-                {vpnMsg && <p className="text-[11px] font-mono text-muted mt-1.5 truncate">{vpnMsg}</p>}
-              </div>
-
-              <div className="omni-panel omni-magenta p-4">
-                <p className="omni-panel-label text-danger mb-2">🧅 Built-in Tor — Onion Routing</p>
-                <div className="flex gap-1.5 mb-2">
-                  <select
-                    value={exitCountry}
-                    onChange={e => setExitCountry(e.target.value)}
-                    disabled={torBusy}
-                    className="flex-1 bg-surface-2 border border-border rounded-lg text-[11px] text-text font-mono px-2 py-1.5 outline-none focus:border-purple disabled:opacity-50"
-                  >
-                    <option value="any">Any exit country</option>
-                    <option value="US">United States</option>
-                    <option value="DE">Germany</option>
-                    <option value="NL">Netherlands</option>
-                    <option value="FR">France</option>
-                    <option value="GB">United Kingdom</option>
-                    <option value="CH">Switzerland</option>
-                    <option value="SE">Sweden</option>
-                    <option value="JP">Japan</option>
-                  </select>
-                  <button onClick={applyExitNode} disabled={torBusy} className="text-[11px] border rounded-md border-purple/50 text-purple hover:bg-purple/10 px-2.5 py-1.5 transition-colors disabled:opacity-40">
-                    Apply
-                  </button>
-                </div>
-                <button onClick={toggleGhost} disabled={busy === 'ghost'} className={[
-                  'w-full text-[11px] border rounded-md py-1.5 transition-colors disabled:opacity-40',
-                  ghostMode ? 'border-purple text-purple bg-purple/10' : 'border-border text-muted hover:text-text',
-                ].join(' ')}>
-                  {busy === 'ghost' ? '…' : ghostMode ? '● Ghost Mode ON — click to disable' : 'Enable Ghost Mode (Tor)'}
-                </button>
-                {ghostMode && torReady && (
-                  <div className="mt-2 border-t border-border pt-2">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[11px] font-mono text-purple/70 tracking-widest">CIRCUIT #{circuitCount} · AUTO-ROTATES EVERY 5 MIN</span>
-                      {lastRotation && (
-                        <span className="text-[11px] font-mono text-muted">last: {lastRotation.toLocaleTimeString()}</span>
-                      )}
-                    </div>
-                    <button
-                      onClick={requestNewnym}
-                      disabled={newnymBusy}
-                      className="w-full text-[11px] font-medium border rounded-md border-purple/40 text-purple hover:bg-purple/10 py-1.5 transition-colors disabled:opacity-40"
-                    >
-                      {newnymBusy ? '↻ requesting…' : '↻ New Circuit (NEWNYM)'}
-                    </button>
-                  </div>
-                )}
-                {torMsg && <p className="text-[11px] font-mono text-muted mt-1.5 truncate">{torMsg}</p>}
-              </div>
-            </div>
-
-            {/* ── Row: Fingerprint surface scanner ── */}
-            <div className="omni-panel omni-orange mt-4 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="omni-panel-label text-accent">◎ Fingerprint Surface Scanner — Active Tab</p>
-                <button
-                  onClick={scanFingerprint}
-                  disabled={fpStatus === 'loading'}
-                  className="text-[11px] border rounded-md border-accent/40 text-accent hover:bg-accent/10 px-2 py-1 transition-colors disabled:opacity-40"
-                >
-                  {fpStatus === 'loading' ? 'scanning…' : '↻ rescan'}
-                </button>
-              </div>
-              {fpStatus === 'error' && (
-                <p className="text-[11px] font-mono text-muted">{fp?.error ?? 'Could not scan — open a website in the active tab.'}</p>
-              )}
-              {fpStatus === 'done' && fp && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <FpRow label="Screen size" value={`${fp.screenWidth}×${fp.screenHeight}`} ok={fp.screenWidth === 1920 && fp.screenHeight === 1080} why="A unique resolution narrows you to a small population of devices." />
-                  <FpRow label="CPU cores" value={String(fp.hardwareConcurrency)} ok={fp.hardwareConcurrency === 8} why="Real core count can help correlate you across sessions." />
-                  <FpRow label="Device memory" value={`${fp.deviceMemory} GB`} ok={fp.deviceMemory === 8} why="Combined with other signals, narrows hardware class." />
-                  <FpRow label="Plugins reported" value={String(fp.pluginsCount)} ok={fp.pluginsCount === 0} why="Non-zero plugin lists are increasingly rare and stand out." />
-                  <FpRow label="Languages" value={fp.languages ?? '—'} ok={fp.languages === 'en-US, en'} why="Full OS locale list can reveal region/identity." />
-                  <FpRow label="Do Not Track" value={fp.doNotTrack ?? 'unset'} ok={fp.doNotTrack === '1'} why="Signals opt-out intent to trackers that respect it." />
-                  <FpRow label="navigator.webdriver" value={String(fp.webdriver)} ok={fp.webdriver === false} why="true reveals automation/scripted browser control." />
-                  <FpRow label="Platform" value={fp.platform ?? '—'} ok={fp.platform === 'Win32'} why="Must match the Windows User-Agent — a mismatch flags the session as spoofed." />
-                  <FpRow label="WebGL renderer" value={fp.webglRenderer || '—'} ok={!!fp.webglRenderer && fp.webglRenderer.includes('GTX 1060')} why="Real GPU strings are a strong device fingerprint (WebGL1 + WebGL2 both spoofed)." />
-                  <FpRow label="Timezone" value={fp.timezone ?? '—'} ok={fp.timezone === 'UTC' ? true : null} why="UTC under Ghost/Anti-Fingerprint so a Tor exit country can't be contradicted by your real timezone. Real (local) timezone is expected in Normal mode." />
-                  <FpRow label="User-Agent" value={fp.userAgent ?? '—'} ok={null} why="Pinned to one consistent Windows Chrome identity (no more self-contradicting rotation)." />
-                </div>
-              )}
-            </div>
-
-            {/* ── Row 2: Score + Live Requests (network feed gets extra width) ── */}
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.4fr] gap-4 mt-4">
-              <div className="omni-panel omni-green p-5 flex items-center gap-5">
-                <div className="omni-score-ring shrink-0" >
-                  <svg width="82" height="82" viewBox="0 0 88 88">
-                    <circle cx="44" cy="44" r="38" fill="none" className="stroke-surface-3" strokeWidth="6" />
-                    <circle
-                      cx="44" cy="44" r="38" fill="none" stroke={scoreColor} strokeWidth="6"
-                      strokeDasharray={`${(score / 100) * 238.76} 238.76`}
-                      strokeLinecap="round"
-                      transform="rotate(-90 44 44)"
-                      style={{ transition: 'stroke-dasharray .6s ease' }}
-                    />
-                  </svg>
-                  <span className="omni-score-num" style={{ color: scoreColor }}>{score}</span>
-                </div>
-                <div className="flex-1">
-                  <p className="omni-panel-label text-success">◆ Privacy Posture</p>
-                  <p className="text-[11px] text-muted mt-1 leading-relaxed">
-                    {activeCount}/{layers.length} layers active.{' '}
-                    {score === 100 ? 'Maximally hardened.' : `${layers.length - activeCount} suggested below.`}
-                  </p>
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-2 text-[11px] font-mono">
-                    <span className="text-muted">History:<span className="text-text/80"> {data?.history?.count ?? 0}</span></span>
-                    <span className="text-muted">Bookmarks:<span className="text-text/80"> {data?.bookmarks?.count ?? 0}</span></span>
-                    <span className="text-muted">Extensions:<span className="text-text/80"> {data?.extensions?.count ?? 0}</span></span>
-                    <span className="text-muted">DB:<span className="text-text/80"> {data?.dbSizeKb ?? 0} KB</span></span>
-                    <span className="text-muted">Trackers blocked:<span className="text-success"> {blockedCount}</span></span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="omni-panel omni-orange p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <p className="omni-panel-label text-accent">▣ Live Request Feed — Active Tab</p>
-                  <span className="text-[11px] font-mono text-muted">{requests.length} captured</span>
-                </div>
-                <div className="omni-scroll max-h-56 overflow-y-auto space-y-1 pr-1">
-                  {requests.length === 0 && (
-                    <p className="text-[11px] font-mono text-muted/50">No requests captured yet — navigate in the active tab.</p>
-                  )}
-                  {[...requests].reverse().slice(0, 60).map(r => (
-                    <div key={r.id} className="flex items-center gap-2 text-[11px] font-mono border-b border-border/60 pb-1">
-                      <span className={[
-                        'shrink-0 px-1 border rounded-md w-11 text-center',
-                        r.method === 'POST' ? 'text-danger border-danger/40'
-                          : r.method === 'GET' ? 'text-secondary border-secondary/40'
-                          : 'text-purple border-purple/40',
-                      ].join(' ')}>{r.method}</span>
-                      <span className="text-muted shrink-0">{r.status ?? '…'}</span>
-                      <span className="text-text-dim truncate flex-1" title={r.url}>{r.url}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* ── Row: Other data leaving the browser (destinations breakdown) ── */}
-            <div className="omni-panel omni-cyan mt-4 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="omni-panel-label text-secondary">📤 Other Data Leaving This Browser</p>
-                <span className="text-[11px] font-mono text-muted">{dataLeaving.uniqueHosts.length} destination(s)</span>
-              </div>
-              {dataLeaving.uniqueHosts.length === 0 ? (
-                <p className="text-[11px] font-mono text-muted/50">No outbound destinations captured yet.</p>
-              ) : (
-                <>
-                  <p className="text-[11px] text-muted mb-2 leading-relaxed">
-                    Every request below carries, at minimum, your IP address, User-Agent, and — for same-domain
-                    requests — any cookies set by that site. The primary domain (most-contacted) is where you're
-                    browsing; every other domain is a <span className="text-danger">third party</span> that also
-                    now knows you visited that page.
-                  </p>
-                  <div className="omni-scroll max-h-32 overflow-y-auto space-y-1 pr-1">
-                    {dataLeaving.uniqueHosts.map(({ host, count, isPrimary }) => (
-                      <div key={host} className="flex items-center gap-2 text-[11px] font-mono border-b border-border/60 pb-1">
-                        <span className={[
-                          'shrink-0 px-1 border rounded-md w-16 text-center',
-                          isPrimary ? 'text-success border-success/40' : 'text-danger border-danger/40',
-                        ].join(' ')}>{isPrimary ? '1ST-PARTY' : '3RD-PARTY'}</span>
-                        <span className="text-text-dim truncate flex-1">{host}</span>
-                        <span className="text-muted shrink-0">{count}×</span>
-                      </div>
-                    ))}
-                  </div>
-                  {dataLeaving.thirdPartyCount > 0 && (
-                    <p className="text-[11px] font-mono text-danger mt-2">
-                      ⚠ {dataLeaving.thirdPartyCount} of {dataLeaving.uniqueHosts.length} destinations are third parties — the ad blocker already strips known trackers, but not every third-party request is a tracker.
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* Suggestions */}
-            {suggestions.length > 0 && (
-              <div className="omni-panel omni-orange mt-4 p-4">
-                <p className="omni-panel-label text-accent mb-2">⚠ Suggested Next Steps</p>
-                <div className="flex flex-wrap gap-2">
-                  {suggestions.map(s => (
-                    <button
-                      key={s.id}
-                      onClick={() => setExpanded(s.id)}
-                      className="text-[11px] border rounded-md border-accent/40 text-accent/90 hover:bg-accent/10 hover:border-accent px-2.5 py-1.5 transition-colors"
-                    >
-                      {s.icon} {s.title}
-                    </button>
-                  ))}
-                </div>
+          <div className="mt-4">
+            <OmniWorldMap real={here} seen={there} hidden={isMasked} picked={vpnCountry} connected={settings.ipRotation} onPick={setVpnCountry} />
+            {!settings.ipRotation && vpnCountry !== 'all' && (
+              <div className="omni-in mt-3 flex flex-wrap items-center gap-3">
+                <button onClick={() => vpnConnectFull()} disabled={vpnBusy} className="omni-btn omni-btn-main">{vpnBusy ? 'Connecting…' : `Connect through ${VPN_COUNTRIES.find(v => v.code === vpnCountry)?.name}`}</button>
+                <button onClick={() => setVpnCountry('all')} disabled={vpnBusy} className="omni-btn">Cancel</button>
+                {vpnMsg && <span role="status" className="text-[12px] text-text-dim">{vpnMsg}</span>}
               </div>
             )}
+          </div>
+        </>
+      ),
+    },
 
-            {/* Layers grid */}
-            <div className="mt-4 grid grid-cols-1 gap-3">
-              {layers.map((layer, i) => {
-                const colors: Tone[] = ['secondary', 'purple', 'info', 'success', 'accent', 'warning']
-                const c = colors[i % colors.length]
-                return (
-                  <div key={layer.id} className="omni-panel p-4" style={{ borderColor: layer.active ? tc(c, .4) : undefined }}>
-                    <div className="flex items-start gap-3">
-                      <span className="text-lg leading-none mt-0.5">{layer.icon}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-[13px] font-semibold text-text">{layer.title}</p>
-                          <span className={[
-                            'text-[11px] font-mono px-1.5 py-px border rounded-md shrink-0',
-                            layer.active ? 'border-success/50 text-success' : 'text-muted border-border',
-                          ].join(' ')}>
-                            {layer.active ? '● ACTIVE' : '○ INACTIVE'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-muted mt-1 leading-relaxed">{layer.desc}</p>
+    modes: {
+      wide: true,
+      body: (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <ModeCard active={currentMode === 'normal'} busy={chakraBusy} accent="secondary" iconSrc="./mode-normal.svg" title="Normal" subtitle="Everyday browsing"
+            desc="Sites see your real address. Basic fingerprint masking stays on in every mode." onClick={() => setMode('normal')} buttonLabel="Switch to Normal" />
+          <ModeCard active={currentMode === 'chakra'} busy={chakraBusy} accent="accent" iconSrc="./chakra.svg" title="Chakra Shield" subtitle="Stronger, still fast"
+            desc="VPN, anti-fingerprint, WebRTC block, cookie guard and ad blocker in one switch. The VPN takes a few seconds to connect." onClick={() => setMode('chakra')} buttonLabel="Switch to Chakra" />
+          <ModeCard active={currentMode === 'ghost'} busy={chakraBusy || busy === 'ghost'} accent="purple" iconSrc="./dhurta-mark.png" title="Ghost Mode" subtitle="Most private, slower"
+            desc="Opens a Ghost tab that goes through Tor and is forgotten when you close it. Tor needs 15 to 25 seconds to start." onClick={() => setMode('ghost')} buttonLabel="Switch to Ghost" />
+        </div>
+      ),
+    },
 
-                        <div className="flex items-center gap-2 mt-2">
-                          {layer.onEnable && (
-                            <button
-                              onClick={layer.onEnable}
-                              disabled={busy === layer.id}
-                              style={{ borderColor: tc(c, .5), color: tc(c) }}
-                              className="text-[11px] border rounded-md px-2 py-1 transition-colors disabled:opacity-40 hover:bg-hover"
-                            >
-                              {busy === layer.id ? '…' : layer.enableLabel}
-                            </button>
-                          )}
-                          <button
-                            onClick={() => setExpanded(expanded === layer.id ? null : layer.id)}
-                            className="text-[11px] text-muted hover:text-text px-2 py-1 transition-colors"
-                          >
-                            {expanded === layer.id ? '▲ Hide steps' : '▼ How to set up'}
-                          </button>
-                        </div>
+    tunnels: {
+      wide: true,
+      body: (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div>
+            <Status on={settings.ipRotation} label="Free VPN" text={settings.ipRotation ? 'Connected' : 'Off'} />
+            <select aria-label="VPN country" value={vpnCountry} onChange={e => setVpnCountry(e.target.value)} disabled={settings.ipRotation} className="omni-select mt-3">
+              <option value="all">Auto (fastest)</option>
+              {VPN_COUNTRIES.map(v => <option key={v.code} value={v.code}>{v.name}</option>)}
+            </select>
+            <div className="mt-2 flex gap-2">
+              {settings.ipRotation ? (
+                <>
+                  <button onClick={vpnRotateFull} disabled={vpnBusy} className="omni-btn omni-btn-main flex-1">{vpnBusy ? 'Working…' : 'Switch server'}</button>
+                  <button onClick={vpnDisconnectFull} disabled={vpnBusy} className="omni-btn flex-1">Disconnect</button>
+                </>
+              ) : <button onClick={() => vpnConnectFull()} disabled={vpnBusy} className="omni-btn omni-btn-main flex-1">{vpnBusy ? 'Connecting…' : 'Connect VPN'}</button>}
+            </div>
+            {vpnMsg && <p role="status" className="mt-2 truncate text-[12px] text-text-dim" title={vpnMsg}>{vpnMsg}</p>}
+          </div>
+          <div>
+            <Status on={!!torReady} label="Tor" text={torReady === null ? 'Checking' : torReady ? 'Running' : 'Off. It starts with Ghost Mode'} />
+            <div className="mt-3 flex gap-2">
+              <select aria-label="Tor exit country" value={exitCountry} onChange={e => setExitCountry(e.target.value)} disabled={torBusy} className="omni-select">
+                <option value="any">Any exit country</option><option value="US">United States</option><option value="DE">Germany</option><option value="NL">Netherlands</option>
+                <option value="FR">France</option><option value="GB">United Kingdom</option><option value="CH">Switzerland</option><option value="SE">Sweden</option><option value="JP">Japan</option>
+              </select>
+              <button onClick={applyExitNode} disabled={torBusy} className="omni-btn">Apply</button>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button onClick={toggleGhost} disabled={busy === 'ghost'} className={`omni-btn flex-1 ${ghostMode ? '' : 'omni-btn-main'}`}>{busy === 'ghost' ? 'Working…' : ghostMode ? 'Turn off Ghost Mode' : 'Turn on Ghost Mode'}</button>
+              {ghostMode && torReady && <button onClick={requestNewnym} disabled={newnymBusy} className="omni-btn flex-1">{newnymBusy ? 'Requesting…' : 'New Tor route'}</button>}
+            </div>
+            {ghostMode && torReady && (
+              <p className="mt-2 text-[12px] text-text-dim">Route {circuitCount}, changes every 5 minutes{lastRotation && `. Last change ${lastRotation.toLocaleTimeString()}`}</p>
+            )}
+            {torMsg && <p role="status" className="mt-2 truncate text-[12px] text-text-dim" title={torMsg}>{torMsg}</p>}
+          </div>
+        </div>
+      ),
+    },
 
-                        {expanded === layer.id && (
-                          <div className="mt-2 pl-3 space-y-1" style={{ borderLeft: `2px solid ${tc(c, .4)}` }}>
-                            {layer.steps.map((step, si) => (
-                              <p key={si} className="text-[11px] text-text-dim leading-relaxed">
-                                <span style={{ color: tc(c, .8) }}>{si + 1}.</span> {step}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
+    traffic: {
+      wide: true,
+      aside: <span className="text-[12px] tabular-nums text-text-dim">{requests.length} requests from the active tab</span>,
+      body: (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.4fr_1fr]">
+          <div className="min-w-0">
+            <h3 className="text-[12px] font-medium text-text-dim">Latest requests</h3>
+            <div className="omni-scroll mt-2 max-h-56 overflow-y-auto pr-1">
+              {requests.length === 0 && <p className="text-[12px] text-muted">Nothing yet. Open a page in this tab, then come back.</p>}
+              {[...requests].reverse().slice(0, 60).map(r => (
+                <div key={r.id} className="omni-row flex items-center gap-2 border-b border-border/60 py-1 font-mono text-[11px]">
+                  <span className="w-12 shrink-0 text-text">{r.method}</span>
+                  <span className={`w-8 shrink-0 tabular-nums ${(r.status ?? 0) >= 400 ? 'text-danger' : 'text-text-dim'}`}>{r.status ?? '…'}</span>
+                  <span className="flex-1 truncate text-text-dim" title={r.url}>{r.url}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-[12px] font-medium text-text-dim">Who it talked to</h3>
+            <div className="omni-scroll mt-2 max-h-56 overflow-y-auto pr-1">
+              {dataLeaving.uniqueHosts.length === 0 && <p className="text-[12px] text-muted">No destinations yet.</p>}
+              {dataLeaving.uniqueHosts.map(({ host, count, isPrimary }) => (
+                <div key={host} className="flex items-center gap-2 border-b border-border/60 py-1 text-[12px]">
+                  <span className="flex-1 truncate text-text" title={host}>{host}</span>
+                  <span className="shrink-0 text-text-dim">{isPrimary ? 'main site' : 'other company or server'}</span>
+                  <span className="w-9 shrink-0 text-right tabular-nums text-text-dim">{count}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ),
+    },
+
+    fingerprint: {
+      aside: <button onClick={scanFingerprint} disabled={fpStatus === 'loading'} className="omni-btn">{fpStatus === 'loading' ? 'Scanning…' : 'Scan again'}</button>,
+      body: (
+        <>
+          <p className="text-[12px] leading-relaxed text-text-dim">What a website can read about this computer. Common values make you harder to tell apart.</p>
+          {fpStatus === 'error' && <p className="mt-3 text-[12px] text-muted">{fp?.error ?? 'Open a website in the active tab, then scan again.'}</p>}
+          {fpStatus === 'done' && fp && (
+            <div className="mt-2">
+              <FpRow label="Screen size" value={`${fp.screenWidth}×${fp.screenHeight}`} ok={fp.screenWidth === 1920 && fp.screenHeight === 1080} why="An unusual size narrows you down to few devices." />
+              <FpRow label="CPU cores" value={String(fp.hardwareConcurrency)} ok={fp.hardwareConcurrency === 8} why="The real number helps recognise you again." />
+              <FpRow label="Memory" value={`${fp.deviceMemory} GB`} ok={fp.deviceMemory === 8} why="Narrows down your kind of computer." />
+              <FpRow label="Plugins" value={String(fp.pluginsCount)} ok={fp.pluginsCount === 0} why="A list of plugins stands out." />
+              <FpRow label="Languages" value={fp.languages ?? 'unknown'} ok={fp.languages === 'en-US, en'} why="The full list can reveal your region." />
+              <FpRow label="Do Not Track" value={fp.doNotTrack ?? 'not set'} ok={fp.doNotTrack === '1'} why="Asks sites not to track you." />
+              <FpRow label="Automation flag" value={String(fp.webdriver)} ok={fp.webdriver === false} why="True makes the browser look like a robot." />
+              <FpRow label="Platform" value={fp.platform ?? 'unknown'} ok={fp.platform === 'Win32'} why="Must match the browser's name." />
+              <FpRow label="Graphics card" value={fp.webglRenderer || 'unknown'} ok={!!fp.webglRenderer && fp.webglRenderer.includes('GTX 1060')} why="The real name is a strong identifier." />
+              <FpRow label="Time zone" value={fp.timezone ?? 'unknown'} ok={fp.timezone === 'UTC' ? true : null} why="Your local time zone is normal here. Ghost tabs report UTC." />
+              <FpRow label="Browser name" value={fp.userAgent ?? 'unknown'} ok={null} why="The same for everyone on this version." />
+            </div>
+          )}
+        </>
+      ),
+    },
+
+    layers: {
+      aside: <span className="text-[12px] tabular-nums text-text-dim">{activeCount} of {layers.length} on</span>,
+      body: (
+        <ul>
+          {layers.map(layer => (
+            <li key={layer.id} id={`omni-layer-${layer.id}`} className="border-b border-border/60 py-3 first:pt-0 last:border-0 last:pb-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-text">{layer.title}</p>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-text-dim">{layer.desc}</p>
+                </div>
+                {layer.onEnable
+                  ? <button onClick={layer.onEnable} disabled={busy === layer.id} className={`omni-btn shrink-0 ${layer.active ? '' : 'omni-btn-main'}`}>{busy === layer.id ? 'Working…' : layer.active ? 'Turn off' : 'Turn on'}</button>
+                  : <span className="shrink-0 text-[12px] text-success">✓ {layer.id === 'baseline' ? 'Always on' : 'On'}</span>}
+              </div>
+              <button onClick={() => setExpanded(expanded === layer.id ? null : layer.id)} aria-expanded={expanded === layer.id} className="mt-1 text-[12px] text-muted hover:text-text">
+                {expanded === layer.id ? 'Hide steps' : 'How it works'}
+              </button>
+              {expanded === layer.id && (
+                <ol className="mt-1.5 list-decimal space-y-1 pl-5 text-[12px] leading-relaxed text-text-dim">{layer.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+              )}
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+  }
+
+  return (
+    <div className="omni-root h-full w-full overflow-y-auto relative bg-obsidian text-text" data-omni-theme={theme} data-motion={layout.motion ? 'on' : 'off'} data-hacker={layout.hacker ? '' : undefined}
+      style={{ '--omni': OMNI_COLORS[layout.color].rgb[tone] } as React.CSSProperties}>
+      <OmniStyles />
+      <div className="omni-glow" data-mode={currentMode} />
+      <div className="relative z-10 mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8">
+        <header className="flex items-center justify-between gap-4">
+          <h1 className="omni-title text-[26px] font-semibold">Omni</h1>
+          <button type="button" className="omni-btn" aria-expanded={customizing} onClick={() => setCustomizing(c => !c)}>Customize</button>
+        </header>
+
+        {customizing && <OmniCustomize layout={layout} theme={theme} onChange={setLayout} onClose={() => setCustomizing(false)} />}
+
+        {loading ? (
+          <p className="mt-10 text-[13px] text-muted">Reading your settings…</p>
+        ) : (
+          <>
+            <section aria-label="Status" className="omni-panel omni-in mt-5 p-5 sm:p-6">
+              <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] xl:grid-cols-[210px_minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="flex flex-col items-center text-center lg:col-span-2 lg:flex-row lg:gap-6 lg:text-left xl:col-span-1 xl:flex-col xl:gap-0 xl:text-center">
+                  <ShieldDial layers={layers} />
+                  <div className="mt-3">
+                    <p className="omni-title text-[20px] font-semibold leading-tight">{modeName}</p>
+                    <p className="mt-1 text-[12px] leading-relaxed text-text-dim">
+                      {activeCount} of {layers.length} layers on.{' '}
+                      {ipsCompared ? (isMasked ? 'Your real address is hidden.' : 'Sites can see your real address.') : ''}
+                    </p>
                   </div>
+                </div>
+                <OmniGlobe real={here} seen={there} hidden={isMasked} />
+                <div className="h-[340px] min-w-0"><OmniTerminal lines={lines} commands={commands} print={print} clear={() => setLines([])} /></div>
+              </div>
+              <div className="mt-6 grid gap-x-8 gap-y-5 border-t border-border/60 pt-5 lg:grid-cols-[1.2fr_1fr]">
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+                  <Kpi label="Trackers blocked" value={blockedCount} />
+                  <Kpi label="Data today" value={live?.today ?? 0} format={formatBytes} />
+                  <Kpi label="Pages in history" value={data?.history?.count ?? 0} />
+                  <Kpi label="Extensions" value={data?.extensions?.count ?? 0} />
+                </dl>
+                <LiveSpeed samples={speed} />
+              </div>
+            </section>
+
+            <div className="mt-4 grid grid-flow-dense grid-cols-1 gap-4 xl:grid-cols-2">
+              {visible.map((id, i) => {
+                const s = sections[id]
+                return (
+                  <section key={id} aria-label={SECTION_LABELS[id]} data-section={id} style={{ animationDelay: `${60 + i * 50}ms` }} className={`omni-panel omni-in min-w-0 self-start p-5 ${s.wide ? 'xl:col-span-2' : ''}`}>
+                    <div className="mb-3 flex min-h-[30px] items-center justify-between gap-3"><h2 className="omni-h">{SECTION_LABELS[id]}</h2>{s.aside}</div>
+                    {s.body}
+                  </section>
                 )
               })}
             </div>
+            {visible.length === 0 && <p className="mt-8 text-center text-[13px] text-text-dim">All sections are hidden. Use Customize to bring them back.</p>}
 
-            {/* Footer note */}
-            <div className="omni-panel omni-cyan mt-4 p-4">
-              <p className="omni-panel-label text-secondary mb-2">✓ What never leaves this device</p>
-              <div className="grid grid-cols-2 gap-1">
-                {[
-                  'Browsing history & bookmarks',
-                  'Passwords or payment data',
-                  'Device hardware identifiers',
-                  'Any analytics or telemetry',
-                ].map(line => (
-                  <p key={line} className="text-[11px] text-muted">✓ {line}</p>
-                ))}
-              </div>
-            </div>
-
-            <p className="text-center text-[11px] text-muted/60 mt-8 mb-4">
-              Dhurta Omni runs 100% locally · no server · no account
+            <p className="mx-auto mb-2 mt-8 max-w-[62ch] text-center text-[12px] leading-relaxed text-text-dim">
+              History, passwords, bookmarks and these numbers stay on this computer. Dhurta Black has no account and sends no telemetry. The address check asks a public lookup service.
             </p>
           </>
         )}
@@ -1063,76 +831,130 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
   )
 }
 
-function OmniStat({ label, value, accent }: { label: string; value: string; accent: Tone }) {
+/** Logs a message each time it changes to something new. */
+function useLog(text: string | false | undefined, print: (kind: TermLine['kind'], text: string) => void) {
+  useEffect(() => { if (text) print('event', text) }, [text, print])
+}
+
+/** One arc per protection layer, lit when it is on. Click one to go to its switch. */
+function ShieldDial({ layers }: { layers: LayerDef[] }) {
+  const R = 84, gap = 9, span = 360 / layers.length
+  const pt = (deg: number) => { const a = (deg - 90) * Math.PI / 180; return `${100 + R * Math.cos(a)} ${100 + R * Math.sin(a)}` }
+  const on = layers.filter(l => l.active).length
   return (
-    <div className="flex items-baseline justify-between gap-2 border-b border-border/60 pb-1">
-      <span className="text-[11px] font-mono text-muted shrink-0">{label}</span>
-      <span className="text-[11px] font-mono text-right truncate" style={{ color: tc(accent) }}>{value}</span>
+    <div className="relative mx-auto h-[200px] w-[200px]" role="img" aria-label={`${on} of ${layers.length} protection layers are on`}>
+      <span className="omni-pulse" aria-hidden />
+      <svg viewBox="0 0 200 200" className="absolute inset-0">
+        {layers.map((l, i) => {
+          const a = i * span + gap / 2, b = (i + 1) * span - gap / 2
+          return (
+            <path key={l.id} d={`M ${pt(a)} A ${R} ${R} 0 0 1 ${pt(b)}`} fill="none" strokeWidth="10" strokeLinecap="round" pathLength={1}
+              className={`omni-arc cursor-pointer ${l.active ? 'omni-arc-on' : ''}`} style={{ animationDelay: `${200 + i * 90}ms` }}
+              onClick={() => document.getElementById(`omni-layer-${l.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
+              <title>{`${l.title}: ${l.active ? 'on' : 'off'}`}</title>
+            </path>
+          )
+        })}
+      </svg>
+      <img src="./dhurta-mark.png" alt="" draggable={false} className="absolute left-1/2 top-1/2 h-[104px] w-[104px] -translate-x-1/2 -translate-y-1/2 object-contain" />
     </div>
   )
 }
 
-// ok=true → protected (green), ok=false → leaking (magenta), ok=null → informational only (neutral)
+const stillMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!document.querySelector('.omni-root[data-motion="off"]')
+
+function Kpi({ label, value, format = n => Math.round(n).toLocaleString() }: { label: string; value: number; format?: (n: number) => string }) {
+  const [shown, setShown] = useState(value)
+  const from = useRef(0)
+  useEffect(() => {
+    if (stillMotion()) { from.current = value; setShown(value); return }
+    const a = from.current, t0 = performance.now()
+    let raf = 0
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / 600), v = a + (value - a) * (1 - (1 - p) ** 3)
+      from.current = v; setShown(v)
+      if (p < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+  return (
+    <div>
+      <dt className="text-[12px] text-text-dim">{label}</dt>
+      <dd className="omni-num mt-0.5 text-[22px] font-semibold leading-tight text-text">{format(shown)}</dd>
+    </div>
+  )
+}
+
+/** Download speed over the last two minutes, all tabs together. */
+function LiveSpeed({ samples }: { samples: number[] }) {
+  const N = 60, W = 600, H = 44
+  const top = Math.max(50 * 1024, ...samples)
+  const pts = samples.map((v, i) => `${((N - samples.length + i) / (N - 1)) * W},${H - 2 - (v / top) * (H - 6)}`)
+  const now = samples[samples.length - 1] ?? 0
+  return (
+    <div>
+      <div className="flex justify-between text-[12px] text-text-dim"><span>Download speed, last 2 minutes</span><span className="tabular-nums text-text">{formatBytes(now)}/s</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-1.5 h-11 w-full" role="img" aria-label={`Download speed now ${formatBytes(now)} per second`}>
+        <line x1="0" x2={W} y1={H - 1} y2={H - 1} className="stroke-border" vectorEffect="non-scaling-stroke" />
+        {pts.length > 1 && (
+          <>
+            <polygon points={`${pts[0].split(',')[0]},${H} ${pts.join(' ')} ${W},${H}`} fill="rgb(var(--omni) / .14)" />
+            <polyline points={pts.join(' ')} fill="none" stroke="rgb(var(--omni))" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </>
+        )}
+      </svg>
+    </div>
+  )
+}
+
+function Status({ on, label, text }: { on: boolean; label: string; text: string }) {
+  return (
+    <p className="flex items-center gap-2 text-[13px]">
+      <span aria-hidden className={`h-2 w-2 rounded-full ${on ? 'bg-success' : 'border border-muted'}`} />
+      <span className="font-semibold text-text">{label}</span><span className="text-text-dim">{text}</span>
+    </p>
+  )
+}
+
+function IpBox({ title, status, info }: { title: string; status: 'idle' | 'loading' | 'done' | 'error'; info: IpInfo | null }) {
+  return (
+    <div className="rounded-lg bg-surface-2 p-3.5">
+      <p className="text-[12px] text-text-dim">{title}</p>
+      {status === 'error' ? <p className="mt-1 text-[13px] text-danger">{info?.error ?? 'Lookup failed. You may be offline.'}</p>
+        : status !== 'done' || !info ? <p className="mt-1 text-[13px] text-muted">Checking…</p> : (
+          <>
+            <p className="omni-num mt-1 select-text break-all text-[17px] font-semibold text-text">{info.ip}</p>
+            <p className="mt-0.5 text-[12px] text-text-dim">{[info.city, info.country, info.org].filter(Boolean).join(' · ')}</p>
+          </>
+        )}
+    </div>
+  )
+}
+
 function FpRow({ label, value, ok, why }: { label: string; value: string; ok: boolean | null; why: string }) {
-  const tone: Tone = ok === null ? 'muted' : ok ? 'success' : 'danger'
-  const badge = ok === null ? '· INFO' : ok ? '✓ PROTECTED' : '✕ LEAKING'
   return (
-    <div className="border rounded-lg border-border/60 p-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-mono text-muted">{label}</span>
-        <span className="text-[11px] font-mono px-1 border rounded-md" style={{ color: tc(tone), borderColor: tc(tone, .4), background: tc(tone, .08) }}>{badge}</span>
+    <div className="flex items-start gap-3 border-b border-border/60 py-2 last:border-0">
+      <div className="min-w-0 flex-1">
+        <p className="flex gap-2 text-[12px]"><span className="w-28 shrink-0 text-text-dim">{label}</span><span className="min-w-0 flex-1 truncate text-text" title={value}>{value}</span></p>
+        <p className="mt-0.5 text-[11px] text-text-dim">{why}</p>
       </div>
-      <p className="text-[11px] font-mono text-text/90 truncate mt-0.5" title={value}>{value}</p>
-      <p className="text-[11px] text-muted/60 mt-0.5 leading-relaxed">{why}</p>
+      <span className={`shrink-0 text-[12px] ${ok === null ? 'text-text-dim' : ok ? 'text-success' : 'text-danger'}`}>{ok === null ? 'Info' : ok ? '✓ Common' : '✕ Stands out'}</span>
     </div>
   )
 }
 
-function ModeCard({
-  active, busy, accent, iconSrc, title, subtitle, desc, steps, onClick, buttonLabel,
-}: {
-  active: boolean; busy: boolean; accent: Tone; iconSrc: string; iconGlow?: boolean
-  title: string; subtitle: string; desc: string; steps: string[]
-  onClick: () => void; buttonLabel: string
+function ModeCard({ active, busy, accent, iconSrc, title, subtitle, desc, onClick, buttonLabel }: {
+  active: boolean; busy: boolean; accent: Tone; iconSrc: string; title: string; subtitle: string; desc: string; onClick: () => void; buttonLabel: string
 }) {
   return (
-    <div className="border border-border rounded-[10px] p-3 flex flex-col" style={{ borderColor: active ? tc(accent, .5) : undefined, background: active ? tc(accent, .06) : undefined }}>
-      <div className="flex items-center gap-2">
-        <span
-          className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-          style={{ background: active ? tc(accent, .16) : 'rgb(var(--color-surface3))' }}
-        >
-          <img
-            src={iconSrc}
-            alt=""
-            draggable={false}
-            className="w-6 h-6 object-contain"
-            style={active
-              ? { opacity: 1 }
-              : { opacity: 0.55 }}
-          />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[13px] font-semibold text-text truncate">{title}</p>
-          <p className="text-[11px] text-muted truncate">{subtitle}</p>
-        </div>
+    <div className="flex flex-col rounded-[10px] border border-border p-4 transition-colors" style={active ? { borderColor: tc(accent, .6), background: tc(accent, .07) } : undefined}>
+      <div className="flex items-center gap-3">
+        <img src={iconSrc} alt="" draggable={false} className="h-9 w-9 shrink-0 object-contain" style={{ opacity: active ? 1 : .7 }} />
+        <div className="min-w-0"><p className="text-[14px] font-semibold text-text">{title}</p><p className="text-[12px] text-text-dim">{subtitle}</p></div>
       </div>
-      <p className="text-[11px] text-muted mt-2 leading-relaxed flex-1">{desc}</p>
-      <button
-        onClick={onClick}
-        disabled={busy || active}
-        className="mt-2 w-full text-[11px] border rounded-md py-1.5 transition-colors disabled:opacity-60"
-        style={active
-          ? { borderColor: tc(accent, .5), color: tc(accent), background: tc(accent, .12) }
-          : { borderColor: tc(accent, .4), color: tc(accent) }}
-      >
-        {busy ? '…' : buttonLabel}
-      </button>
-      <div className="mt-2 pl-2 space-y-0.5" style={{ borderLeft: `2px solid ${tc(accent, .4)}` }}>
-        {steps.map((step, i) => (
-          <p key={i} className="text-[11px] text-text-dim">{i + 1}. {step}</p>
-        ))}
-      </div>
+      <p className="mt-3 flex-1 text-[12px] leading-relaxed text-text-dim">{desc}</p>
+      <button onClick={onClick} disabled={busy || active} className="omni-btn mt-3 w-full">{active ? '✓ In use' : busy ? 'Working…' : buttonLabel}</button>
     </div>
   )
 }
@@ -1140,41 +962,64 @@ function ModeCard({
 function OmniStyles() {
   return (
     <style>{`
-      .omni-root { font-family: Inter, system-ui, sans-serif; }
-      /* Soft top glow instead of the old scanlines/neon grid — keeps a hint of
-         "control deck" depth without the noise. Uses tokens so light mode works. */
-      .omni-glow {
-        position: absolute; inset: 0 0 auto 0; height: 420px; pointer-events: none; z-index: 0;
-        background:
-          radial-gradient(ellipse 60% 70% at 15% 0%, rgb(var(--color-secondary) / .10), transparent 70%),
-          radial-gradient(ellipse 50% 60% at 85% 0%, rgb(var(--color-purple) / .08), transparent 70%);
-      }
-      .omni-badge {
-        width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
-        background: rgb(var(--color-secondary-tint));
-        border: 1px solid rgb(var(--color-secondary) / .35);
-      }
-      .omni-title { color: rgb(var(--color-text)); font-family: 'Space Grotesk', Inter, sans-serif; letter-spacing: -.01em; }
-      .omni-panel {
-        background: rgb(var(--color-surface));
-        border: 1px solid rgb(var(--color-border));
-        border-radius: 12px;
-      }
-      .omni-cyan, .omni-magenta, .omni-green, .omni-orange { box-shadow: none; }
-      .omni-panel-label {
-        font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
-        font-family: Inter, system-ui, sans-serif;
-      }
-      .omni-score-ring { position: relative; width: 82px; height: 82px; }
-      .omni-score-num {
-        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-        font-size: 20px; font-weight: 600; font-family: 'Space Grotesk', Inter, sans-serif;
-      }
+      .omni-root { font-family: 'Inter Variable', Inter, system-ui, sans-serif; }
+      /* The app's light "muted" is too faint for text this small. */
+      .omni-root[data-omni-theme="light"] { --color-muted: 88 100 124; }
+      .omni-glow { position: absolute; inset: 0 0 auto 0; height: 460px; pointer-events: none; z-index: 0; overflow: hidden;
+        background: radial-gradient(ellipse 55% 75% at 12% 0%, rgb(var(--omni) / .16), transparent 70%); }
+      .omni-glow[data-mode="ghost"] { background: radial-gradient(ellipse 55% 75% at 12% 0%, rgb(var(--color-purple) / .18), transparent 70%); }
+      .omni-title, .omni-num { font-family: 'Space Grotesk Variable', 'Space Grotesk', Inter, sans-serif; letter-spacing: -.01em; }
+      .omni-num { font-variant-numeric: tabular-nums; }
+      .omni-h { font-size: 15px; font-weight: 600; color: rgb(var(--color-text)); font-family: 'Space Grotesk Variable', 'Space Grotesk', Inter, sans-serif; }
+      .omni-panel { background: rgb(var(--color-surface)); border: 1px solid rgb(var(--color-border)); border-radius: 14px; }
+      .omni-btn { min-height: 30px; padding: 4px 12px; border-radius: 8px; border: 1px solid rgb(var(--color-border)); color: rgb(var(--color-text)); font-size: 12px; font-weight: 500; transition: background .12s, border-color .12s; }
+      .omni-btn:hover:not(:disabled) { background: rgb(var(--color-surface3)); }
+      .omni-btn:disabled { opacity: .55; cursor: default; }
+      .omni-btn-main { border-color: rgb(var(--omni) / .6); background: rgb(var(--omni) / .12); }
+      .omni-btn-main:hover:not(:disabled) { background: rgb(var(--omni) / .22); }
+      .omni-btn:focus-visible, .omni-root button:focus-visible { outline: 2px solid rgb(var(--omni)); outline-offset: 2px; }
+      .omni-select { width: 100%; min-height: 34px; padding: 4px 10px; border-radius: 8px; font-size: 12px; color: rgb(var(--color-text)); background: rgb(var(--color-surface2)); border: 1px solid rgb(var(--color-border)); }
+      .omni-select option { background: rgb(var(--color-surface2)); color: rgb(var(--color-text)); }
+      .omni-bar, .omni-fill { background: rgb(var(--omni)); }
+      .omni-arc { stroke: rgb(var(--color-surface3)); transition: stroke .3s; }
+      .omni-arc-on { stroke: rgb(var(--omni)); }
+      .omni-pulse { position: absolute; inset: 34px; border-radius: 999px; background: radial-gradient(circle, rgb(var(--omni) / .28), transparent 68%); }
       .omni-scroll::-webkit-scrollbar { width: 6px; }
       .omni-scroll::-webkit-scrollbar-thumb { background: rgb(var(--color-border)); border-radius: 6px; }
-      .omni-scroll::-webkit-scrollbar-thumb:hover { background: rgb(var(--color-hover)); }
-      .omni-scroll::-webkit-scrollbar-track { background: transparent; }
-      .omni-root select option { background: rgb(var(--color-surface2)); color: rgb(var(--color-text)); }
+      @media (prefers-reduced-motion: no-preference) {
+        [data-motion="on"] .omni-in { animation: omni-in .45s cubic-bezier(.2,.7,.3,1) backwards; }
+        [data-motion="on"] .omni-bar { transform-origin: bottom; animation: omni-grow .5s cubic-bezier(.2,.7,.3,1) backwards; transition: height .4s, opacity .12s; }
+        [data-motion="on"] .omni-fill { transition: width .4s; }
+        [data-motion="on"] .omni-arc-on { stroke-dasharray: 1; animation: omni-draw .5s ease-out backwards; }
+        [data-motion="on"] .omni-pulse { animation: omni-breathe 4.5s ease-in-out infinite; }
+        [data-motion="on"] .omni-row { animation: omni-row .25s ease-out; }
+      }
+      @keyframes omni-in { from { opacity: 0; transform: translateY(10px); } }
+      @keyframes omni-grow { from { transform: scaleY(0); } }
+      @keyframes omni-draw { from { stroke-dashoffset: 1; opacity: 0; } }
+      @keyframes omni-breathe { 50% { opacity: .45; transform: scale(1.14); } }
+      @keyframes omni-row { from { opacity: 0; } }
+      .omni-ink { color: rgb(var(--omni)); }
+      .omni-tool { min-width: 28px; height: 28px; border-radius: 7px; border: 1px solid rgb(var(--color-border)); background: rgb(var(--color-surface2) / .85); color: rgb(var(--color-text)); font-size: 14px; line-height: 1; }
+      .omni-tool:hover { border-color: rgb(var(--omni)); }
+      .omni-node { position: absolute; transform: translate(-50%, -50%); padding: 2px 5px; border-radius: 5px; font: 600 10px/1.3 'JetBrains Mono Variable', Consolas, monospace; color: rgb(var(--color-text)); background: rgb(var(--color-surface2) / .88); border: 1px solid rgb(var(--omni) / .55); transition: transform .12s, background .12s; }
+      .omni-node:hover:not(:disabled), .omni-node-on { background: rgb(var(--omni)); color: rgb(var(--color-obsidian)); transform: translate(-50%, -50%) scale(1.2); z-index: 2; }
+      .omni-node:disabled { opacity: .45; }
+      /* Hacker style: terminal type, corner marks, a faint raster over the page. */
+      [data-hacker] .omni-title, [data-hacker] .omni-num, [data-hacker] .omni-h, [data-hacker] .omni-btn { font-family: 'JetBrains Mono Variable', Consolas, monospace; letter-spacing: -.02em; }
+      [data-hacker] .omni-h::before { content: '// '; color: rgb(var(--omni)); }
+      .omni-root[data-hacker] h1::before { content: '> '; color: rgb(var(--omni)); }
+      .omni-root[data-hacker] h1::after { content: ''; display: inline-block; width: .5em; height: .95em; margin-left: .25em; vertical-align: -.1em; background: rgb(var(--omni)); }
+      [data-hacker] .omni-panel { position: relative; border-radius: 4px; border-color: rgb(var(--omni) / .22); background: rgb(var(--color-surface) / .82);
+        --c: rgb(var(--omni)); background-image: linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c));
+        background-repeat: no-repeat; background-origin: border-box; background-size: 16px 2px, 2px 16px, 16px 2px, 2px 16px, 16px 2px, 2px 16px, 16px 2px, 2px 16px; background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%; }
+      [data-hacker] .omni-btn, [data-hacker] .omni-select, [data-hacker] .omni-term { border-radius: 4px; }
+      [data-hacker] .omni-glow { height: 100%; min-height: 460px; }
+      [data-hacker] .omni-glow::after { content: ''; position: absolute; inset: 0; background-image: linear-gradient(rgb(var(--omni) / .045) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--omni) / .045) 1px, transparent 1px); background-size: 32px 32px; }
+      @media (prefers-reduced-motion: no-preference) {
+        .omni-root[data-hacker][data-motion="on"] h1::after { animation: omni-blink 1.1s steps(1) infinite; }
+      }
+      @keyframes omni-blink { 50% { opacity: 0; } }
     `}</style>
   )
 }

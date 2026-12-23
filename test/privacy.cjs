@@ -65,8 +65,8 @@ async function run() {
   check('ads are blocked when it is on', !(await get(wc, at('ads.example', '/a2'))))
   check('normal requests still load', await get(wc, at('cdn.example', '/ok')))
   check('blocked requests are counted', await api('getBlockedCount') >= 1)
-  const yt = await open(at('www.youtube.com'))
-  check('YouTube is left alone', await get(yt.wc, at('www.youtube.com', '/pagead/x')))
+  const yt = await open(at('r1.googlevideo.com'))
+  check('YouTube video is left alone', await get(yt.wc, at('r1.googlevideo.com', '/pagead/x')))
 
   // Cookie Guard: sub.shop.example is the same site, tracker.localhost is not.
   // (Chromium sends cross-site cookies only to secure hosts; *.localhost counts.)
@@ -113,7 +113,7 @@ async function run() {
   await api('clearCookies')
   check('Clear cookies removes website cookies', (await main.cookies.get({})).length === 0)
   check('Clear cookies keeps containers', (await cookies(inBox.wc.session)).length > 0)
-  await get(yt.wc, at('www.youtube.com', '/again'))
+  await get(yt.wc, at('r1.googlevideo.com', '/again'))
   await yt.wc.executeJavaScript("localStorage.setItem('k','v')")
   await api('burnSession')
   check('Burn clears everything, containers too', (await main.cookies.get({})).length + (await inBox.wc.session.cookies.get({})).length === 0)

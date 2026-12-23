@@ -45,7 +45,7 @@ export interface FingerprintProfile {
 }
 
 /**
- * The canonical desktop profile — a generic Windows/Chromium 124 machine on a
+ * The canonical desktop profile — a generic Windows/Chromium 156 machine on a
  * 1920x1080 display. Matched to the values the desktop preload already emitted
  * so behaviour is byte-identical after extraction.
  */
@@ -80,10 +80,10 @@ export const DESKTOP_PROFILE: FingerprintProfile = {
     architecture: 'x86',
     bitness: '64',
     // Must match the Chromium inside the Electron version in package.json.
-    uaFullVersion: '124.0.0.0',
+    uaFullVersion: '156.0.0.0',
     brands: [
       { brand: 'Not-A.Brand', version: '99' },
-      { brand: 'Chromium', version: '124' },
+      { brand: 'Chromium', version: '156' },
     ],
   },
   timezone: 'UTC',
