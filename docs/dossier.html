@@ -648,7 +648,7 @@
         The ecosystem addresses three compounding market failures. First, the systematic erosion of IP anonymity through persistent browser fingerprinting, WebRTC protocol leaks, and third-party tracker networks that survive even cookie deletion. Second, the absence of a secure, zero-infrastructure communication channel for sensitive peer-to-peer collaboration. Third, the usability gap that has historically made privacy tooling the exclusive domain of technically specialised users.
       </p>
       <p>
-        Dhurta resolves these failures through a vertically integrated product suite: a primary <strong>Sovereign Browser</strong> with Chakra Shield privacy mode and one-tap Ghost Mode Tor routing; <strong>Dhurta Connect</strong>, a zero-server P2P encrypted messaging and file-transfer layer; and <strong>Dhurta Sync</strong>, private file sharing and chat between a person's own devices — all unified within a single Electron-native desktop application.
+        Dhurta resolves these failures through a vertically integrated product suite: a primary <strong>Sovereign Browser</strong> with Chakra Shield privacy mode and one-tap Ghost Mode Tor routing; and <strong>Dhurta Sync</strong>, private file sharing and chat between a person's own devices — all unified within a single Electron-native desktop application.
       </p>
       <p>
         The value proposition is singular: <em>the user retains complete sovereignty over every byte of data generated in the course of their digital activity</em>, with no exceptions, no opt-outs required, and no external dependencies that can be compelled, subpoenaed, or compromised.
@@ -669,7 +669,7 @@
       <div class="feature-card">
         <div class="feature-card-label">Market Problem Solved</div>
         <div class="feature-card-title">Insecure Communication</div>
-        <div class="feature-card-desc">Conventional messaging routes through centralised servers, creating a single point of interception. Dhurta Connect establishes direct encrypted peer-to-peer tunnels that exist only for the session duration.</div>
+        <div class="feature-card-desc">Conventional messaging routes through centralised servers, creating a single point of interception. Dhurta Sync moves files and messages directly between a person's own devices.</div>
       </div>
       <div class="feature-card">
         <div class="feature-card-label">Market Problem Solved</div>
@@ -719,31 +719,7 @@
       </div>
     </div>
 
-    <h3 class="sub">2.2 — Dhurta Connect: Peer-to-Peer Secure Communications</h3>
-    <div class="feature-grid">
-      <div class="feature-card">
-        <div class="feature-card-label">Communication</div>
-        <div class="feature-card-title">P2P Text Chat</div>
-        <div class="feature-card-desc">End-to-end encrypted real-time messaging between two peers with no message storage, no server-side logging, and no account requirement. Messages exist only in the session.</div>
-      </div>
-      <div class="feature-card">
-        <div class="feature-card-label">Communication</div>
-        <div class="feature-card-title">Voice &amp; Video Calls</div>
-        <div class="feature-card-desc">Direct WebRTC-based encrypted audio and video calls established through the secure P2P signalling relay. Zero third-party media servers; media streams flow peer-to-peer after handshake.</div>
-      </div>
-      <div class="feature-card">
-        <div class="feature-card-label">File Transfer</div>
-        <div class="feature-card-title">Secure File Sharing</div>
-        <div class="feature-card-desc">File transmission occurs directly between peers over the encrypted channel. Supports share-by-direct-link and share-by-numeric-code workflows. No file data transits through any cloud intermediary.</div>
-      </div>
-      <div class="feature-card">
-        <div class="feature-card-label">Access Model</div>
-        <div class="feature-card-title">Numeric Code Pairing</div>
-        <div class="feature-card-desc">Connections are established through short numeric session codes. No user accounts, no phone numbers, no email addresses. The pairing code is the only shared credential and expires with the session.</div>
-      </div>
-    </div>
-
-    <h3 class="sub">2.3 — Dhurta Sync: Device-to-Device Sharing</h3>
+    <h3 class="sub">2.2 — Dhurta Sync: Device-to-Device Sharing</h3>
     <div class="prose">
       <p>Dhurta Sync (sync.dhurta.com) sends files and messages directly between devices and needs no account. It opens from the sidebar, the Apps drawer and the Home Tab.</p>
     </div>
@@ -791,55 +767,11 @@
         <span class="sop-num">05</span>
         <div class="sop-body">
           <div class="sop-title">Navigate and Browse</div>
-          <div class="sop-desc">Use the Search or URL bar to navigate. The address bar's security badge reflects the current page's certificate status. Use the Favourites dock on the Home Tab for quick access to Dhurta tools (Sync, Connect, Omni) and your saved sites.</div>
+          <div class="sop-desc">Use the Search or URL bar to navigate. The address bar's security badge reflects the current page's certificate status. Use the Favourites dock on the Home Tab for quick access to Dhurta tools (Sync, Search, Omni) and your saved sites.</div>
         </div>
       </li>
     </ol>
 
-    <h3 class="sub">SOP-C02 — Establishing a Dhurta Connect Secure Communication Session</h3>
-    <ol class="sop-list">
-      <li class="sop-item">
-        <span class="sop-num">01</span>
-        <div class="sop-body">
-          <div class="sop-title">Open Dhurta Connect</div>
-          <div class="sop-desc">From the Home Tab Favourites dock, click the Dhurta Connect tile (linked circles icon). Alternatively, click the Tools icon in the sidebar to open the Tools popup and select Connect. The Connect interface will load within the current tab.</div>
-        </div>
-      </li>
-      <li class="sop-item">
-        <span class="sop-num">02</span>
-        <div class="sop-body">
-          <div class="sop-title">Generate a Session Code (Host Role)</div>
-          <div class="sop-desc">If you are the session initiator, click <strong>Host Session</strong>. The system generates a short numeric session code. Share this code with your intended peer through any out-of-band channel (phone, in-person, another messaging platform).</div>
-          <div class="sop-code">Example code format: 4829</div>
-        </div>
-      </li>
-      <li class="sop-item">
-        <span class="sop-num">03</span>
-        <div class="sop-body">
-          <div class="sop-title">Join via Session Code (Peer Role)</div>
-          <div class="sop-desc">If you are the session joiner, enter the numeric code provided by the host into the <strong>Join Session</strong> field and confirm. The P2P handshake will complete, establishing a direct encrypted connection between both endpoints.</div>
-        </div>
-      </li>
-      <li class="sop-item">
-        <span class="sop-num">04</span>
-        <div class="sop-body">
-          <div class="sop-title">Communicate and Transfer Files</div>
-          <div class="sop-desc">Once connected, use the chat panel for text messages, the call controls for voice and video, and the file panel to select files for direct transfer. All data flows directly between the two endpoints. No data is stored or logged by any intermediary.</div>
-        </div>
-      </li>
-      <li class="sop-item">
-        <span class="sop-num">05</span>
-        <div class="sop-body">
-          <div class="sop-title">Terminate the Session</div>
-          <div class="sop-desc">Click <strong>End Session</strong> to close the P2P connection. The session code immediately becomes invalid. No session history, message logs, or transferred file metadata are retained in the application after session termination.</div>
-        </div>
-      </li>
-    </ol>
-
-    <div class="callout warn">
-      <div class="callout-label">Client Advisory</div>
-      Session codes are single-use identifiers valid only for the duration of the connection. Never re-use a session code across separate communication events. Generate a fresh code for each new session.
-    </div>
   </div>
 
 
@@ -864,7 +796,7 @@
 
     <div class="callout">
       <div class="callout-label">Scope</div>
-      Covers the complete runtime, build, and persistence environment across the Dhurta Browser host process, the renderer process, and the Dhurta Connect relay/client sub-stack.
+      Covers the complete runtime, build, and persistence environment across the Dhurta Browser host process and the renderer process.
     </div>
 
     <div class="table-wrap">
@@ -918,7 +850,7 @@
             <td><strong>Package Manager</strong></td>
             <td>pnpm (monorepo)</td>
             <td>9.x</td>
-            <td>Workspace management across Browser and Connect sub-projects</td>
+            <td>Workspace management</td>
             <td><span class="badge badge-ok">Production</span></td>
           </tr>
           <tr>
@@ -943,27 +875,6 @@
             <td><span class="badge badge-ok">Production</span></td>
           </tr>
           <tr>
-            <td><strong>P2P Signalling</strong></td>
-            <td>Dhurta Connect Relay</td>
-            <td>Internal v1</td>
-            <td>Node.js WebSocket relay on port 8080; bootstraps P2P WebRTC handshake, exits after connection</td>
-            <td><span class="badge badge-ok">Production</span></td>
-          </tr>
-          <tr>
-            <td><strong>P2P Transport</strong></td>
-            <td>WebRTC (simple-peer)</td>
-            <td>9.x</td>
-            <td>Encrypted data channels for chat, file transfer; getUserMedia for voice/video</td>
-            <td><span class="badge badge-ok">Production</span></td>
-          </tr>
-          <tr>
-            <td><strong>Connect Client</strong></td>
-            <td>Local HTTP Server</td>
-            <td>Node http</td>
-            <td>Serves Connect SPA on port 17710; MIME-typed, SPA fallback routing</td>
-            <td><span class="badge badge-ok">Production</span></td>
-          </tr>
-          <tr>
             <td><strong>Anonymity Layer</strong></td>
             <td>Tor (tor.exe)</td>
             <td>Latest Stable</td>
@@ -976,13 +887,6 @@
             <td>24.x</td>
             <td>Windows NSIS installer; code-signing pipeline; auto-update manifest</td>
             <td><span class="badge badge-info">Build</span></td>
-          </tr>
-          <tr>
-            <td><strong>Custom Protocol</strong></td>
-            <td>dhurta-tool://</td>
-            <td>Internal</td>
-            <td>Routes home-tab Favourite clicks to local tool URLs; resolved by <code>resolveToolUrl()</code></td>
-            <td><span class="badge badge-ok">Production</span></td>
           </tr>
           <tr>
             <td><strong>Custom Protocol</strong></td>
@@ -1004,17 +908,11 @@
 
     <h3 class="sub">5.1 — Process Architecture</h3>
     <div class="prose">
-      <p>Dhurta runs as a two-process Electron application. The <strong>Main Process</strong> (Node.js) manages all OS-level operations: BrowserWindow/BrowserView lifecycle, IPC handler registration, SQLite access via <code>electron/db.ts</code>, security service coordination, custom protocol registration, and child process spawning for Tor and Connect relay. The <strong>Renderer Process</strong> (React/Chromium) is isolated by <code>contextIsolation: true</code> and communicates exclusively through the <code>window.dhurta</code> API surface exposed by <code>electron/preload.ts</code>. No renderer code has direct access to Node.js APIs or the filesystem.</p>
+      <p>Dhurta runs as a two-process Electron application. The <strong>Main Process</strong> (Node.js) manages all OS-level operations: BrowserWindow/BrowserView lifecycle, IPC handler registration, SQLite access via <code>electron/db.ts</code>, security service coordination, custom protocol registration, and child process spawning for Tor. The <strong>Renderer Process</strong> (React/Chromium) is isolated by <code>contextIsolation: true</code> and communicates exclusively through the <code>window.dhurta</code> API surface exposed by <code>electron/preload.ts</code>. No renderer code has direct access to Node.js APIs or the filesystem.</p>
       <p>Web content is displayed within <strong>BrowserView</strong> instances — separate Chromium views attached to the main BrowserWindow. Each tab maintains its own BrowserView, allowing independent session isolation, per-tab zoom, and security policy application. Internal <code>dhurta://</code> pages suppress the BrowserView entirely and render the React component tree directly, improving performance and eliminating the BrowserView stack-layer race conditions that affected navigation from the home tab.</p>
     </div>
 
-    <h3 class="sub">5.2 — Zero-Cloud P2P Transport (Dhurta Connect)</h3>
-    <div class="prose">
-      <p>Dhurta Connect achieves zero-cloud, untraceable connectivity through a two-phase architecture. In <strong>Phase 1 (Signalling)</strong>, a lightweight WebSocket relay spawned locally on port <code>8080</code> brokers the initial ICE candidate exchange between two peers. This relay handles only the 4–8 signalling messages required for WebRTC handshake and carries no application data. In <strong>Phase 2 (Direct Transport)</strong>, the WebRTC data channel establishes a direct peer-to-peer DTLS-SRTP encrypted connection between the two endpoints. The relay may be shut down after handshake completes; the channel persists independently.</p>
-      <p>All file data, message content, and media streams are encrypted in transit by the WebRTC DTLS-SRTP layer. No message persistence layer exists; content exists only within the live session context. Session codes are short-lived, single-use identifiers with no persistent mapping. There is no user account database, no message store, and no audit trail for any communication event.</p>
-    </div>
-
-    <h3 class="sub">5.3 — Security Layer Architecture (Chakra Shield)</h3>
+    <h3 class="sub">5.2 — Security Layer Architecture (Chakra Shield)</h3>
     <div class="prose">
       <p>The Chakra Shield composite state is computed as a derived boolean: <code>ipRotation &amp;&amp; antiFingerprint &amp;&amp; blockWebRTC</code>. All three conditions must be simultaneously satisfied. The state is not stored — it is recomputed from the <code>chakraSnapshot</code> object which stays synchronised to the underlying security settings via the <code>dhurta:settingChanged</code> custom event bus. This prevents stale-state divergence between the sidebar indicator and the actual security posture.</p>
       <p>WebRTC blocking is enforced at the Electron <code>session</code> level, preventing the Chromium engine from exposing STUN/ICE candidates regardless of page-level JavaScript. Anti-Fingerprint spoofing is injected as a content script into every BrowserView before any page code executes, ensuring the spoofed values cannot be read by any site script during the page-load cycle.</p>
@@ -1073,15 +971,6 @@ pnpm dev
 pnpm electron</div>
         </div>
       </li>
-      <li class="sop-item">
-        <span class="sop-num">05</span>
-        <div class="sop-body">
-          <div class="sop-title">Initialise Sub-Project Dependencies (Dhurta Connect)</div>
-          <div class="sop-desc">Dhurta Connect maintains its own <code>node_modules</code>. Navigate to the sub-project root and install independently before the Electron process attempts to spawn the relay.</div>
-          <div class="sop-code">cd P:\Project\Shiva\Dhurta Connect
-pnpm install --frozen-lockfile</div>
-        </div>
-      </li>
     </ol>
 
     <h3 class="sub">SOP-D02 — Building a Production Distribution</h3>
@@ -1130,10 +1019,6 @@ pnpm install --frozen-lockfile</div>
 │   │   <span class="path-file">├── ipc.ts</span>                           <span class="path-note">All IPC handlers (nav, tabs, security…)</span>
 │   │   <span class="path-file">├── preload.ts</span>                       <span class="path-note">contextBridge → window.dhurta API</span>
 │   │   <span class="path-file">├── db.ts</span>                            <span class="path-note">SQLite schema, seeds, migrations</span>
-│   │   <span class="path-dir">└── tools\</span>                           <span class="path-note">Tool registry (one file per tool)</span>
-│   │       <span class="path-file">├── index.ts</span>                     <span class="path-note">resolveToolUrl(), shutdownAllTools()</span>
-│   │       <span class="path-file">├── types.ts</span>                     <span class="path-note">ToolEntry interface</span>
-│   │       <span class="path-file">└── connect.ts</span>                   <span class="path-note">Dhurta Connect config (server type)</span>
 │   <span class="path-dir">├── src\</span>                                  <span class="path-note">← Renderer process source</span>
 │   │   <span class="path-dir">├── components\</span>                      <span class="path-note">UI components (Sidebar, URLBar…)</span>
 │   │   <span class="path-dir">├── pages\</span>                           <span class="path-note">Full-page React pages (OmniPage…)</span>
@@ -1144,18 +1029,8 @@ pnpm install --frozen-lockfile</div>
 │
 │   <span class="path-file">└── index.html</span>                           <span class="path-note">Entry point; loaded via file:// by browser</span>
 │
-<span class="path-dir">├── Dhurta Connect\</span>                           <span class="path-note">← Dhurta Connect (server type tool)</span>
-│   <span class="path-dir">├── relay\</span>                               <span class="path-note">WebSocket signalling relay (port 8080)</span>
-│   <span class="path-dir">└── client\</span>                              <span class="path-note">React SPA served on port 17710</span>
-│       <span class="path-dir">└── dist\</span>                            <span class="path-note">Built client assets (served by Node http)</span>
-│
 <span class="path-dir">└── hyperlocal-express\</span>                       <span class="path-note">← Separate project (unrelated to Dhurta)</span></div>
 
-    <h3 class="sub">7.1 — Tool Registry Path Configuration</h3>
-    <div class="prose">
-      <p>Each tool's absolute path is declared in <code>electron/tools/{toolName}.ts</code> as the <code>projectRoot</code> field of the <code>ToolEntry</code> interface. Static-type tools specify an <code>entryFile</code> resolved relative to <code>projectRoot</code>, loaded as a <code>file://</code> URL. Server-type tools (Connect) specify <code>relayEntry</code>, <code>relayPort</code>, and <code>clientPort</code>; the relay is spawned as a child process and the client SPA is served by an in-process Node HTTP server.</p>
-      <p>The <code>resolveToolUrl(id)</code> function in <code>electron/tools/index.ts</code> is the single resolution point for all <code>dhurta-tool://</code> protocol navigation. It handles both tool types and returns a <code>Promise&lt;string | null&gt;</code> — null indicates the tool could not be started and navigation should be aborted.</p>
-    </div>
   </div>
 
 
@@ -1210,13 +1085,13 @@ pnpm install --frozen-lockfile</div>
             <td><strong>R-04</strong></td>
             <td><strong>Windows Child-Process Spawn Failure</strong> — Node.js <code>child_process.spawn()</code> on Windows fails silently or with ENOENT when the target script path contains spaces, uses an incorrect working directory, or when the Node.js runtime is not on the system PATH in the Electron context.</td>
             <td><span class="sev-high">High</span></td>
-            <td>Electron main process, tool relay spawn</td>
-            <td>Relay spawn in <code>electron/tools/index.ts</code> uses explicit <code>cwd</code> option set to the tool's <code>projectRoot</code>. All paths are passed as absolute strings. Runtime is resolved to the Electron-bundled Node binary, not the system PATH. Spawn errors are caught and logged to the main process console; <code>resolveToolUrl()</code> returns <code>null</code> on failure to prevent navigation hang.</td>
+            <td>Electron main process, Tor spawn</td>
+            <td>Tor is started with an absolute path to the bundled binary and an explicit data folder, never through the system PATH. Spawn errors are caught, and Ghost tabs wait instead of loading outside Tor.</td>
             <td><span class="sev-low">Low</span> — Known edge case on paths containing Unicode characters or exceeding 260 chars (MAX_PATH). Mitigated by the <code>P:\Project\Shiva\</code> path convention which stays within limits.</td>
           </tr>
           <tr>
             <td><strong>R-05</strong></td>
-            <td><strong>BrowserView Visibility Race</strong> — Navigating to a <code>dhurta-tool://</code> URL from the home tab (where all BrowserViews are removed) loads content into a hidden BrowserView, resulting in blank tab display with active background load.</td>
+            <td><strong>BrowserView Visibility Race</strong> — Navigating to a URL from the home tab (where all BrowserViews are removed) loads content into a hidden BrowserView, resulting in blank tab display with active background load.</td>
             <td><span class="sev-high">High</span></td>
             <td>Electron BrowserView lifecycle, IPC nav handler</td>
             <td>The <code>nav:loadURL</code> IPC handler explicitly sequences: remove all BrowserViews → <code>addBrowserView(tab.view)</code> → <code>setBounds()</code> → <code>setAutoResize()</code> → <code>loadURL()</code> before initiating the load. The sequence is atomic within the IPC call.</td>
@@ -1229,14 +1104,6 @@ pnpm install --frozen-lockfile</div>
             <td>Renderer preload, IPC listener registry</td>
             <td>Preload implements a <code>_wrappers</code> Map tracking the anonymous wrapper function created by each <code>.on()</code> call. The <code>.off()</code> implementation retrieves and removes the exact wrapper. Guard on <code>.on()</code> de-registers any existing wrapper for the same channel+callback before adding a new one, preventing accumulation even if <code>off()</code> is skipped.</td>
             <td><span class="sev-low">Low</span> — Fixed. Only re-emerges if a new channel is added to <code>VALID_CHANNELS</code> without following the established wrapper pattern.</td>
-          </tr>
-          <tr>
-            <td><strong>R-07</strong></td>
-            <td><strong>P2P Relay Port Conflict</strong> — Dhurta Connect relay binds to port 8080 on localhost. If another process occupies this port, relay spawn silently fails or crashes, leaving the user unable to establish Connect sessions.</td>
-            <td><span class="sev-medium">Medium</span></td>
-            <td>Dhurta Connect, tool relay</td>
-            <td>Runtime state map in <code>electron/tools/index.ts</code> tracks relay process health. <code>ensureServerTool()</code> checks whether the relay is already running before spawning a second instance. On <code>before-quit</code>, <code>shutdownAllTools()</code> terminates all relay processes and closes HTTP servers cleanly.</td>
-            <td><span class="sev-medium">Medium</span> — No automatic port fallback implemented. Manual conflict resolution required. Future: dynamic port allocation with relay advertising the selected port to the client.</td>
           </tr>
           <tr>
             <td><strong>R-08</strong></td>

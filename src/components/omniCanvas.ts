@@ -4,12 +4,12 @@ export interface Place { lat: number; lon: number; label?: string }
 export const asPlace = (p?: { lat?: number; lon?: number; label?: string }): Place | null =>
   p && typeof p.lat === 'number' && typeof p.lon === 'number' ? { lat: p.lat, lon: p.lon, label: p.label } : null
 
-export interface Palette { main: string; text: string; dim: string; real: string; seen: string; surface: string }
+export interface Palette { main: string; text: string; dim: string; real: string; seen: string; surface: string; exit: string }
 
 /** The page's own colours, as "r g b", so canvases follow the theme and highlight. */
 function palette(el: Element): Palette {
   const s = getComputedStyle(el), v = (n: string) => s.getPropertyValue(n).trim()
-  return { main: v('--omni'), text: v('--color-text'), dim: v('--color-text-dim'), real: v('--color-danger'), seen: v('--color-success'), surface: v('--color-surface2') }
+  return { main: v('--omni'), text: v('--color-text'), dim: v('--color-text-dim'), real: v('--color-danger'), seen: v('--color-success'), surface: v('--color-surface2'), exit: v('--color-neon') }
 }
 
 /**

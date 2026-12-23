@@ -6,7 +6,7 @@ import React from 'react'
  * border, background, icon and lead text; secondary copy should use
  * `text-text-dim` so it stays readable on every tint.
  */
-export type BannerTone = 'accent' | 'secondary' | 'success' | 'warning' | 'danger' | 'info' | 'purple'
+export type BannerTone = 'accent' | 'secondary' | 'success' | 'warning' | 'danger' | 'info' | 'ghost'
 
 // Static class strings so Tailwind can see them.
 const SHELL: Record<BannerTone, string> = {
@@ -16,7 +16,7 @@ const SHELL: Record<BannerTone, string> = {
   warning:   'border-warning/25 bg-warning/10 text-warning',
   danger:    'border-danger/30 bg-danger/10 text-danger',
   info:      'border-info/25 bg-info/10 text-info',
-  purple:    'border-purple/25 bg-purple/10 text-purple',
+  ghost:    'border-border bg-surface-2 text-text',
 }
 const SOLID: Record<BannerTone, string> = {
   accent:    'bg-accent text-on-accent',
@@ -25,7 +25,7 @@ const SOLID: Record<BannerTone, string> = {
   warning:   'bg-warning text-on-accent',
   danger:    'bg-danger text-white',
   info:      'bg-info text-on-accent',
-  purple:    'bg-purple text-on-accent',
+  ghost:    'bg-surface-3 text-text',
 }
 const GHOST: Record<BannerTone, string> = {
   accent:    'hover:bg-accent/15',
@@ -34,11 +34,11 @@ const GHOST: Record<BannerTone, string> = {
   warning:   'hover:bg-warning/15',
   danger:    'hover:bg-danger/15',
   info:      'hover:bg-info/15',
-  purple:    'hover:bg-purple/15',
+  ghost:    'hover:bg-surface-3',
 }
 const BAR: Record<BannerTone, string> = {
   accent: 'bg-accent', secondary: 'bg-secondary', success: 'bg-success', warning: 'bg-warning',
-  danger: 'bg-danger', info: 'bg-info', purple: 'bg-purple',
+  danger: 'bg-danger', info: 'bg-info', ghost: 'bg-neon',
 }
 
 export function Banner({ tone, icon, children, actions, onClose, closeLabel = 'Dismiss', details, className = '' }: {

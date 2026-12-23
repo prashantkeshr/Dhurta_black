@@ -159,7 +159,8 @@ export function initDatabase() {
 
   // Dhurta Setu left the browser; its shortcut becomes Dhurta Sync, in the same place.
   db.prepare("UPDATE OR IGNORE bookmarks SET url = 'https://sync.dhurta.com/', title = 'Dhurta Sync', favicon = '' WHERE url = 'dhurta-tool://setu'").run()
-  db.prepare("DELETE FROM bookmarks WHERE url = 'dhurta-tool://setu'").run()
+  // Shortcuts to tools that left the browser would open nothing.
+  db.prepare("DELETE FROM bookmarks WHERE url IN ('dhurta-tool://setu', 'dhurta-tool://connect', 'dhurta-tool://bridge')").run()
 
   db.exec('CREATE TABLE IF NOT EXISTS data_usage (day TEXT NOT NULL, site TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, site)) WITHOUT ROWID')
 

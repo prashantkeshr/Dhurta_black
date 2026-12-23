@@ -29,18 +29,18 @@ interface Props {
   page?: { url: string; ghost: boolean }
 }
 
-type Tone = 'secondary' | 'accent' | 'purple' | 'danger'
+type Tone = 'secondary' | 'accent' | 'ghost' | 'danger'
 
 const ACTIVE_TONE: Record<Tone, string> = {
   secondary: 'bg-secondary-tint text-secondary',
   accent:    'bg-accent/15 text-accent',
-  purple:    'bg-purple/15 text-purple',
+  ghost:     'ghost-on',
   danger:    'bg-danger/15 text-danger',
 }
 const MARKER_TONE: Record<Tone, string> = {
   secondary: 'bg-secondary',
   accent:    'bg-accent',
-  purple:    'bg-purple',
+  ghost:     'bg-neon',
   danger:    'bg-danger',
 }
 
@@ -98,7 +98,7 @@ function FigmaIcon({ name }: { name: string }) {
 }
 
 // Figma ships these three as full 40×32 button artwork (icon + activity badge).
-function FigmaButtonArt({ name }: { name: 'downloads' | 'network' | 'connect' }) {
+function FigmaButtonArt({ name }: { name: 'downloads' | 'network' }) {
   return <img src={`./icons/sidebar/${name}.svg`} alt="" width={40} height={32} draggable={false} className="block" />
 }
 
@@ -224,10 +224,10 @@ export default function Sidebar({
       }
       case 'ghost':
         return (
-          <RailBtn {...common} label={ghostLabel} active={ghostMode} tone="purple" onClick={onToggleGhost}>
+          <RailBtn {...common} label={ghostLabel} active={ghostMode} tone="ghost" onClick={onToggleGhost}>
             <img src="./dhurta-mark-64.png" alt="" width={20} height={20} draggable={false}
               className={['h-5 w-5 shrink-0 object-contain transition-[filter,opacity] duration-150',
-                ghostMode ? 'drop-shadow-[0_0_6px_rgb(var(--color-purple)/0.9)]' : 'opacity-75 grayscale-[40%]'].join(' ')} />
+                ghostMode ? 'drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)]' : 'opacity-75 grayscale-[40%]'].join(' ')} />
             {torConnecting && <span aria-hidden className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-warning animate-pulse" />}
           </RailBtn>
         )
@@ -263,8 +263,6 @@ export default function Sidebar({
         return <RailBtn {...common} label="My Data Hub" active={activePanel === 'data'} onClick={() => toggle('data')}><FigmaIcon name="data" /></RailBtn>
       case 'transparency':
         return <RailBtn {...common} label="Transparency Dashboard" active={activePanel === 'transparency'} onClick={() => toggle('transparency')}><FigmaIcon name="log" /></RailBtn>
-      case 'connect':
-        return <RailBtn {...common} label="Browser Connect — sync tabs between Dhurta instances" active={activePanel === 'connect'} onClick={() => toggle('connect')}><FigmaButtonArt name="connect" /></RailBtn>
       case 'lock':
         return <RailBtn {...common} label={hasLock ? 'Lock Browser' : 'Set up Browser Lock'} onClick={hasLock ? onLock : onSetupLock}><FigmaIcon name="lock" /></RailBtn>
       case 'settings':

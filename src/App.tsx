@@ -8,13 +8,13 @@ import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
 import URLBar from './components/URLBar'
 import NewTabPage from './components/NewTabPage'
+import GhostHome from './components/GhostHome'
 import HistoryPanel from './components/panels/HistoryPanel'
 import BookmarksPanel from './components/panels/BookmarksPanel'
 import InterceptorPanel from './components/panels/InterceptorPanel'
 import NetworkPanel from './components/panels/NetworkPanel'
 import SettingsPanel from './components/panels/SettingsPanel'
 import SecurityPanel from './components/panels/SecurityPanel'
-import ConnectPanel from './components/panels/ConnectPanel'
 import DownloadsPanel from './components/panels/DownloadsPanel'
 import ExtensionsPanel from './components/panels/ExtensionsPanel'
 import DataHubPanel from './components/panels/DataHubPanel'
@@ -66,7 +66,6 @@ const PANEL_WIDTHS: Record<string, number> = {
   network: 384,
   settings: 580,
   security: 300,
-  connect: 288,
   downloads: 300,
   extensions: 300,
   data: 360,
@@ -820,13 +819,6 @@ export default function App() {
                 {activePanel === 'sandbox' && <CodeSandboxPanel activeTabId={activeTabId} />}
                 {activePanel === 'animation' && <AnimationPanel activeTabId={activeTabId} />}
                 {activePanel === 'profiles' && <ProfileManagerPanel onOpenSecurity={() => setActivePanel('security')} />}
-                {activePanel === 'connect' && (
-                  <ConnectPanel
-                    activeUrl={activeTab?.url ?? ''}
-                    activeTitle={activeTab?.title ?? ''}
-                    onNavigate={handleNavigate}
-                  />
-                )}
                 {/* Pin + close — top-right of the panel header (PanelHeader reserves the space) */}
                 <div className="absolute top-1.5 right-2 z-50 flex items-center gap-0.5">
                   <button
@@ -992,10 +984,10 @@ export default function App() {
                 existing shortcut/state apply visually to these pages too — no
                 separate zoom control needed. */}
             <div style={{ zoom: zoomLevel, height: '100%' }}>
-              {isNewTab && !isVideoFullscreen && (
-                <NewTabPage
+              {isNewTab && !isVideoFullscreen && ((activeTab?.ghost ?? ghostMode)
+                ? <GhostHome onNavigate={handleNavigate} connected={torActive} />
+                : <NewTabPage
                   onNavigate={openPage}
-                  ghost={activeTab?.ghost ?? ghostMode}
                   wallpapers={wallpapers}
                   browserTheme={theme}
                 />

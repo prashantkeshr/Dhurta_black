@@ -28,10 +28,11 @@
   --color-danger:   243 142 153;/* #F38E99 */
   --color-info:     153 188 237;/* #99BCED */
   --color-purple:   192 170 240;/* #C0AAF0 */
+  --color-neon:     255 56 84;  /* Ghost mode #FF3854 */
   --color-vpn:      128 214 222;/* #80D6DE */
   /* Ghost mode tab bar */
-  --color-ghost-tab: 23 19 34;  /* ghost #171322 */
-  --color-ghost-border: 192 170 240;
+  --color-ghost-tab: 21 22 30;
+  --color-ghost-border: 255 56 84;
 }
 
 /* ── Theme: Light ──────────────────────────────────────────────────────────── */
@@ -55,10 +56,11 @@
   --color-danger:   200 50 70;
   --color-info:     40 100 190;
   --color-purple:   110 80 190;
+  --color-neon:     208 20 52;
   --color-vpn:      20 130 140;
-  /* Ghost mode tab bar — light lavender tint for light theme */
-  --color-ghost-tab: 238 232 255;
-  --color-ghost-border: 180 80 220;
+  /* Ghost mode tab bar */
+  --color-ghost-tab: 246 240 243;
+  --color-ghost-border: 208 20 52;
 }
 
 body {
@@ -496,3 +498,62 @@ input, textarea {
 @media (prefers-reduced-transparency: reduce) {
   .apps-glass, [data-theme="light"] .apps-glass { background: rgb(var(--color-surface)); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+/* Home page shortcuts. --tint is the theme's colour; the tile lets the page show through. */
+.ntp-tile {
+  display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 20px;
+  color: rgb(var(--tint)); background: rgb(var(--tint) / 0.08); border: 1px solid rgb(var(--tint) / 0.24);
+  transition: background .15s, border-color .15s, transform .15s, box-shadow .15s;
+}
+.ntp-card {
+  color: rgb(var(--tint)); background: rgb(var(--tint) / 0.08); border: 1px solid rgb(var(--tint) / 0.24); border-radius: 14px;
+  transition: background .15s, border-color .15s;
+}
+.ntp-shortcuts[data-ground="photo"] :is(.ntp-tile, .ntp-card) {
+  background: linear-gradient(rgb(var(--tint) / 0.1), rgb(var(--tint) / 0.1)), rgb(10 14 20 / 0.26); border-color: rgb(var(--tint) / 0.38);
+  backdrop-filter: blur(10px) saturate(1.3); -webkit-backdrop-filter: blur(10px) saturate(1.3);
+}
+.ntp-tile-add { border-style: dashed; }
+.group:hover > button > .ntp-tile, .group:hover > .ntp-tile, .ntp-card:hover { background: rgb(var(--tint) / 0.18); border-color: rgb(var(--tint) / 0.62); }
+.group:hover > button > .ntp-tile, .group:hover > .ntp-tile { transform: translateY(-2px); box-shadow: 0 8px 26px -8px rgb(var(--tint) / 0.45); }
+button:focus-visible > .ntp-tile, .ntp-card:focus-visible { outline: 2px solid rgb(var(--tint)); outline-offset: 2px; }
+/* A thin edge around the artwork itself keeps black logos readable on dark, and white ones on light. */
+.ntp-shortcuts[data-ground="dark"] img, .ntp-shortcuts[data-ground="photo"] img {
+  filter: drop-shadow(0 0 .6px rgb(255 255 255 / 0.85)) drop-shadow(0 0 .6px rgb(255 255 255 / 0.5));
+}
+.ntp-shortcuts[data-ground="light"] img { filter: drop-shadow(0 0 .6px rgb(20 28 44 / 0.7)); }
+@media (prefers-reduced-motion: reduce) { .ntp-tile { transition: none; } .group:hover > button > .ntp-tile { transform: none; } }
+
+/* ── Tabs ──────────────────────────────────────────────────────────────────── */
+.tab-fit { width: 190px; flex: 0 1 auto; gap: 8px; padding: 0 8px 0 10px; container-type: inline-size; }
+/* As tabs shrink, first the close button goes, then the title; the current tab keeps its close button. */
+@container (max-width: 62px) {
+  .tab-chip:not([data-active="true"]) .tab-close, .tab-sound { display: none; }
+  .tab-title { display: none; }
+}
+/* ── Ghost mode ────────────────────────────────────────────────────────────── */
+.ghost-on { background: radial-gradient(circle at 50% 58%, rgb(var(--color-neon) / .42), rgb(var(--color-neon) / .12) 52%, transparent 76%); }
+/* The Ghost home: always dark, calm slate with a little terminal mint and a soft red glow. */
+.ghost-home {
+  --color-obsidian: 9 13 17; --color-surface: 15 21 26; --color-surface2: 22 30 37; --color-surface3: 32 43 51; --color-border: 38 54 62;
+  --color-text: 233 238 246; --color-text-dim: 168 180 199; --color-muted: 140 153 174; --color-neon: 240 96 116; --color-success: 128 213 172; --color-danger: 243 142 153; --omni: 104 219 186;
+  color-scheme: dark; color: rgb(var(--color-text));
+  background: radial-gradient(ellipse 75% 460px at 50% -40px, rgb(214 40 72 / .24), rgb(150 26 54 / .09) 48%, transparent 78%) no-repeat, rgb(var(--color-obsidian));
+}
+.ghost-panel { min-width: 0; border-radius: 14px; border: 1px solid rgb(var(--omni) / .14); background: rgb(var(--color-surface) / .94); padding: 20px 22px; }
+.ghost-home h2 { font: 600 14px 'JetBrains Mono Variable', Consolas, monospace; }
+.ghost-home h2::before { content: '// '; color: rgb(var(--omni)); }
+/* Faint red digits behind the map only, fading out at its edges. */
+.ghost-rain { opacity: .15; -webkit-mask-image: radial-gradient(ellipse 54% 62% at 50% 50%, #000 45%, transparent); mask-image: radial-gradient(ellipse 54% 62% at 50% 50%, #000 45%, transparent); }
+.ghost-btn { min-height: 34px; padding: 4px 16px; border-radius: 9px; background: rgb(var(--omni) / .16); color: rgb(var(--color-text)); font-size: 12px; font-weight: 500; transition: background .12s; }
+.ghost-btn:hover:not(:disabled) { background: rgb(var(--omni) / .28); }
+.ghost-btn:disabled { opacity: .5; cursor: default; }
+.ghost-home :is(button, select):focus-visible { outline: 2px solid rgb(var(--omni)); outline-offset: 2px; }
+.ghost-search { background: rgb(var(--color-surface2)); border: 1px solid rgb(var(--color-border)); box-shadow: 0 10px 30px rgb(0 0 0 / .3); transition: border-color .15s; }
+.ghost-search:focus-within { border-color: rgb(var(--omni) / .7); }
+.ghost-map { -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
+.ghost-home .omni-ink { color: rgb(var(--omni)); }
+.ghost-home .omni-scroll::-webkit-scrollbar { width: 6px; }
+.ghost-hop { stroke-dasharray: 3 6; }
+@media (prefers-reduced-motion: no-preference) { .ghost-hop-on { animation: ghost-hop 1s linear infinite; } }
+@keyframes ghost-hop { to { stroke-dashoffset: -18; } }

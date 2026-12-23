@@ -417,6 +417,62 @@ export function sendNewnym(): Promise<void> {
   })
 }
 
+// ── Public: live route and traffic (Ghost home page) ─────────────────────────
+export interface TorRelay { name: string; country: string }
+export interface TorLive { read: number; written: number; circuits: number; inUse: boolean; route: TorRelay[] }
+
+function askControl(commands: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ port: PORTS.torControl, host: '127.0.0.1' })
+    let buf = ''
+    sock.setTimeout(3000)
+    sock.on('data', c => { buf += c.toString() })
+    sock.on('connect', () => sock.write(['AUTHENTICATE ""', ...commands, 'QUIT', ''].join('\r\n')))
+    sock.on('error', reject)
+    sock.on('timeout', () => { sock.destroy(); reject(new Error('Tor control port timeout')) })
+    sock.on('close', () => resolve(buf))
+  })
+}
+
+const relayCountry = new Map<string, string>()
+/** Fills in the countries from Tor's own bundled list, so nothing is looked up online. */
+async function learnCountries(ids: string[]): Promise<void> {
+  const unknown = ids.filter(id => !relayCountry.has(id))
+  if (!unknown.length) return
+  const ips = new Map<string, string>()
+  for (const id of unknown) {
+    const ip = (await askControl([`GETINFO ns/id/${id}`])).match(/^r .*?\s(\d+\.\d+\.\d+\.\d+)\s/m)?.[1]
+    if (ip) ips.set(id, ip)
+  }
+  if (!ips.size) return
+  const reply = await askControl([...ips.values()].map(ip => `GETINFO ip-to-country/${ip}`))
+  if (relayCountry.size > 500) relayCountry.clear()
+  for (const [id, ip] of ips) {
+    const cc = reply.split(`ip-to-country/${ip}=`)[1]?.slice(0, 2).toUpperCase()
+    if (cc && /^[A-Z]{2}$/.test(cc)) relayCountry.set(id, cc)
+  }
+}
+
+/** What Tor is doing right now, or null while it isn't connected. */
+export async function getTorLive(): Promise<TorLive | null> {
+  if (!torReady) return null
+  try {
+    const text = await askControl(['GETINFO traffic/read', 'GETINFO traffic/written', 'GETINFO circuit-status', 'GETINFO stream-status'])
+    const circuits = [...text.matchAll(/^(?:250[-+]circuit-status=)?(\d+) BUILT (\S+)(.*)$/gm)]
+      .filter(m => /PURPOSE=GENERAL/.test(m[3]) && !/IS_INTERNAL|ONEHOP_TUNNEL/.test(m[3]) && m[2].split(',').length >= 3)
+    const used = [...text.matchAll(/^(?:250[-+]stream-status=)?\d+ SUCCEEDED (\d+) /gm)].pop()?.[1]
+    const inUse = circuits.find(c => c[1] === used)
+    const chosen = inUse ?? circuits.sort((a, b) => Number(b[1]) - Number(a[1]))[0]
+    const hops = (chosen?.[2].split(',') ?? []).map(h => { const [id, name] = h.slice(1).split(/[~=]/); return { id, name: name ?? '' } })
+    await learnCountries(hops.map(h => h.id))
+    return {
+      read: Number(text.match(/traffic\/read=(\d+)/)?.[1] ?? 0), written: Number(text.match(/traffic\/written=(\d+)/)?.[1] ?? 0),
+      circuits: circuits.length, inUse: !!inUse,
+      route: hops.map(h => ({ name: h.name, country: relayCountry.get(h.id) ?? '' })),
+    }
+  } catch { return null }
+}
+
 // ── Public: stop ─────────────────────────────────────────────────────────────
 /** Force-kill Tor, wipe its data dir, and reset session state. On Windows a
  *  plain .kill() sends SIGTERM, which Tor IGNORES — leaving an orphan that holds

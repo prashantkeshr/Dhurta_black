@@ -23,6 +23,7 @@ export default {
         danger:        'rgb(var(--color-danger) / <alpha-value>)',
         info:          'rgb(var(--color-info) / <alpha-value>)',
         purple:        'rgb(var(--color-purple) / <alpha-value>)',
+        neon:          'rgb(var(--color-neon) / <alpha-value>)', // Ghost mode
         vpn:           'rgb(var(--color-vpn) / <alpha-value>)',
         surface:       'rgb(var(--color-surface) / <alpha-value>)',
         'surface-2':   'rgb(var(--color-surface2) / <alpha-value>)',

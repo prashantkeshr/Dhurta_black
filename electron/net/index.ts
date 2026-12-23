@@ -15,7 +15,7 @@ import type { BrowserWindow, Session } from 'electron'
 import type { NetContext } from './types'
 import {
   startTor, stopTor, isTorReady, isTorRunning, sendNewnym, getCircuitCount,
-  setExitNodeCountry, onTorExit, onBootstrapProgress, getBootstrapProgress,
+  setExitNodeCountry, onTorExit, onBootstrapProgress, getBootstrapProgress, getTorLive,
 } from './tor'
 import {
   vpnConnect, vpnDisconnect, vpnRotate, applyKillSwitch, releaseKillSwitch,
@@ -195,6 +195,7 @@ export function registerNetworkLayer(deps: NetHostDeps): void {
     }
   })
   ipcMain.handle('tor:circuitCount', () => getCircuitCount())
+  ipcMain.handle('tor:live', () => getTorLive())
 
   // Current bootstrap progress snapshot — for a banner that mounts after
   // bootstrap already started (e.g. re-render, or app restart mid-boot).

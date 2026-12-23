@@ -5,6 +5,7 @@ import OmniWorldMap from '../components/OmniWorldMap'
 import OmniTerminal, { type Command, type TermLine } from '../components/OmniTerminal'
 import { VPN_COUNTRIES } from '../constants/vpnCountries'
 import DataUsageCard, { formatBytes } from '../components/DataUsageCard'
+import { ActivityMap, BlockedReport, ConnectionWeb, KeptHere, PrivacyControls } from '../components/OmniSections'
 import OmniCustomize, { OMNI_COLORS, SECTION_LABELS, useOmniLayout, type SectionId } from '../components/OmniCustomize'
 
 const api = () => window.dhurta
@@ -26,7 +27,7 @@ interface Props {
   theme?: 'dark' | 'light'
 }
 
-type Tone = 'success' | 'danger' | 'secondary' | 'purple' | 'accent' | 'muted' | 'info' | 'warning'
+type Tone = 'success' | 'danger' | 'secondary' | 'purple' | 'neon' | 'accent' | 'muted' | 'info' | 'warning'
 /** Theme-aware token colour, optionally with alpha (tokens are bare RGB triplets). */
 const tc = (t: Tone, a = 1) => `rgb(var(--color-${t}) / ${a})`
 
@@ -590,6 +591,11 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
 
   const sections: Record<SectionId, { wide?: boolean; aside?: React.ReactNode; body: React.ReactNode }> = {
     usage: { wide: true, body: <DataUsageCard /> },
+    privacy: { wide: true, body: <PrivacyControls settings={settings} busy={busy} vpnBusy={vpnBusy || busy === 'ipRotation'} vpnMsg={vpnMsg} onToggle={toggle} onVpn={on => (on ? vpnConnectFull() : vpnDisconnectFull())} notify={notify} /> },
+    web: { wide: true, body: <ConnectionWeb /> },
+    blocked: { body: <BlockedReport total={blockedCount} /> },
+    activity: { body: <ActivityMap /> },
+    kept: { wide: true, body: <KeptHere data={data} /> },
 
     location: {
       wide: true,
@@ -629,7 +635,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
             desc="Sites see your real address. Basic fingerprint masking stays on in every mode." onClick={() => setMode('normal')} buttonLabel="Switch to Normal" />
           <ModeCard active={currentMode === 'chakra'} busy={chakraBusy} accent="accent" iconSrc="./chakra.svg" title="Chakra Shield" subtitle="Stronger, still fast"
             desc="VPN, anti-fingerprint, WebRTC block, cookie guard and ad blocker in one switch. The VPN takes a few seconds to connect." onClick={() => setMode('chakra')} buttonLabel="Switch to Chakra" />
-          <ModeCard active={currentMode === 'ghost'} busy={chakraBusy || busy === 'ghost'} accent="purple" iconSrc="./dhurta-mark.png" title="Ghost Mode" subtitle="Most private, slower"
+          <ModeCard active={currentMode === 'ghost'} busy={chakraBusy || busy === 'ghost'} accent="neon" iconSrc="./dhurta-mark.png" title="Ghost Mode" subtitle="Most private, slower"
             desc="Opens a Ghost tab that goes through Tor and is forgotten when you close it. Tor needs 15 to 25 seconds to start." onClick={() => setMode('ghost')} buttonLabel="Switch to Ghost" />
         </div>
       ),
@@ -770,7 +776,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
       style={{ '--omni': OMNI_COLORS[layout.color].rgb[tone] } as React.CSSProperties}>
       <OmniStyles />
       <div className="omni-glow" data-mode={currentMode} />
-      <div className="relative z-10 mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8">
+      <div className="relative z-10 mx-auto max-w-[1360px] px-5 py-8 sm:px-8 sm:py-10">
         <header className="flex items-center justify-between gap-4">
           <h1 className="omni-title text-[26px] font-semibold">Omni</h1>
           <button type="button" className="omni-btn" aria-expanded={customizing} onClick={() => setCustomizing(c => !c)}>Customize</button>
@@ -782,8 +788,8 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
           <p className="mt-10 text-[13px] text-muted">Reading your settings…</p>
         ) : (
           <>
-            <section aria-label="Status" className="omni-panel omni-in mt-5 p-5 sm:p-6">
-              <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] xl:grid-cols-[210px_minmax(0,1fr)_minmax(0,1fr)]">
+            <section aria-label="Status" className="omni-panel omni-in mt-6 p-6 sm:p-8">
+              <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] xl:grid-cols-[210px_minmax(0,1fr)_minmax(0,1fr)]">
                 <div className="flex flex-col items-center text-center lg:col-span-2 lg:flex-row lg:gap-6 lg:text-left xl:col-span-1 xl:flex-col xl:gap-0 xl:text-center">
                   <ShieldDial layers={layers} />
                   <div className="mt-3">
@@ -797,7 +803,7 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
                 <OmniGlobe real={here} seen={there} hidden={isMasked} />
                 <div className="h-[340px] min-w-0"><OmniTerminal lines={lines} commands={commands} print={print} clear={() => setLines([])} /></div>
               </div>
-              <div className="mt-6 grid gap-x-8 gap-y-5 border-t border-border/60 pt-5 lg:grid-cols-[1.2fr_1fr]">
+              <div className="mt-8 grid gap-x-12 gap-y-6 border-t border-border/60 pt-7 lg:grid-cols-[1.2fr_1fr]">
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
                   <Kpi label="Trackers blocked" value={blockedCount} />
                   <Kpi label="Data today" value={live?.today ?? 0} format={formatBytes} />
@@ -808,12 +814,12 @@ export default function OmniPage({ activeTabId, theme = 'dark' }: Props) {
               </div>
             </section>
 
-            <div className="mt-4 grid grid-flow-dense grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="mt-6 grid grid-flow-dense grid-cols-1 gap-6 xl:grid-cols-2">
               {visible.map((id, i) => {
                 const s = sections[id]
                 return (
-                  <section key={id} aria-label={SECTION_LABELS[id]} data-section={id} style={{ animationDelay: `${60 + i * 50}ms` }} className={`omni-panel omni-in min-w-0 self-start p-5 ${s.wide ? 'xl:col-span-2' : ''}`}>
-                    <div className="mb-3 flex min-h-[30px] items-center justify-between gap-3"><h2 className="omni-h">{SECTION_LABELS[id]}</h2>{s.aside}</div>
+                  <section key={id} aria-label={SECTION_LABELS[id]} data-section={id} style={{ animationDelay: `${60 + i * 50}ms` }} className={`omni-panel omni-in min-w-0 p-6 sm:p-7 ${s.wide ? 'xl:col-span-2' : ''}`}>
+                    <div className="mb-5 flex min-h-[30px] items-center justify-between gap-3"><h2 className="omni-h">{SECTION_LABELS[id]}</h2>{s.aside}</div>
                     {s.body}
                   </section>
                 )
@@ -967,10 +973,10 @@ function OmniStyles() {
       .omni-root[data-omni-theme="light"] { --color-muted: 88 100 124; }
       .omni-glow { position: absolute; inset: 0 0 auto 0; height: 460px; pointer-events: none; z-index: 0; overflow: hidden;
         background: radial-gradient(ellipse 55% 75% at 12% 0%, rgb(var(--omni) / .16), transparent 70%); }
-      .omni-glow[data-mode="ghost"] { background: radial-gradient(ellipse 55% 75% at 12% 0%, rgb(var(--color-purple) / .18), transparent 70%); }
+      .omni-glow[data-mode="ghost"] { background: radial-gradient(ellipse 55% 75% at 12% 0%, rgb(var(--color-neon) / .2), transparent 70%); }
       .omni-title, .omni-num { font-family: 'Space Grotesk Variable', 'Space Grotesk', Inter, sans-serif; letter-spacing: -.01em; }
       .omni-num { font-variant-numeric: tabular-nums; }
-      .omni-h { font-size: 15px; font-weight: 600; color: rgb(var(--color-text)); font-family: 'Space Grotesk Variable', 'Space Grotesk', Inter, sans-serif; }
+      .omni-h { font-size: 17px; font-weight: 600; color: rgb(var(--color-text)); font-family: 'Space Grotesk Variable', 'Space Grotesk', Inter, sans-serif; }
       .omni-panel { background: rgb(var(--color-surface)); border: 1px solid rgb(var(--color-border)); border-radius: 14px; }
       .omni-btn { min-height: 30px; padding: 4px 12px; border-radius: 8px; border: 1px solid rgb(var(--color-border)); color: rgb(var(--color-text)); font-size: 12px; font-weight: 500; transition: background .12s, border-color .12s; }
       .omni-btn:hover:not(:disabled) { background: rgb(var(--color-surface3)); }
@@ -994,6 +1000,9 @@ function OmniStyles() {
         [data-motion="on"] .omni-pulse { animation: omni-breathe 4.5s ease-in-out infinite; }
         [data-motion="on"] .omni-row { animation: omni-row .25s ease-out; }
       }
+      .omni-flow { stroke-dasharray: 3 7; stroke-linecap: round; }
+      @media (prefers-reduced-motion: no-preference) { [data-motion="on"] .omni-flow { animation: omni-flow 1.1s linear infinite; } }
+      @keyframes omni-flow { to { stroke-dashoffset: -20; } }
       @keyframes omni-in { from { opacity: 0; transform: translateY(10px); } }
       @keyframes omni-grow { from { transform: scaleY(0); } }
       @keyframes omni-draw { from { stroke-dashoffset: 1; opacity: 0; } }

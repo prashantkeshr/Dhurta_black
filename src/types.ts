@@ -111,7 +111,6 @@ export type Panel =
   | 'network'
   | 'settings'
   | 'security'
-  | 'connect'
   | 'downloads'
   | 'extensions'
   | 'data'
@@ -172,12 +171,6 @@ export interface SecuritySettings {
   autoClean: boolean
 }
 
-export interface BridgePeerState {
-  url: string
-  title: string
-  favicon?: string
-}
-
 export interface DataUsage {
   enabled: boolean
   daily: { day: string; bytes: number; requests: number }[]
@@ -209,6 +202,8 @@ export interface DhurtaAPI {
   setExitNode(country: string | null): Promise<{ success: boolean; restarted?: boolean; error?: string }>
   torNewnym(): Promise<{ success: boolean; count?: number; error?: string }>
   torCircuitCount(): Promise<number>
+  /** The live Tor route and traffic, or null while Tor isn't connected. */
+  torLive(): Promise<{ read: number; written: number; circuits: number; inUse: boolean; route: { name: string; country: string }[] } | null>
   getTorBootstrapProgress(): Promise<{
     percent: number; tag: string; summary: string; elapsedMs: number; etaMs: number | null
   }>
@@ -292,10 +287,6 @@ export interface DhurtaAPI {
   setBlockWebRTC(enabled: boolean): Promise<void>
   setAutoClean(enabled: boolean): Promise<void>
   rotateProxy(): Promise<{ success: boolean; proxy?: string; error?: string }>
-  bridgeHost(): Promise<{ code: string; port: number }>
-  bridgeStop(): Promise<void>
-  bridgePeek(code: string): Promise<BridgePeerState | null>
-  bridgePush(code: string, url: string, title: string): Promise<boolean>
   getRequests(tabId: number): Promise<RequestEntry[]>
   pipVideoMode(): Promise<{ success?: boolean; action?: string; error?: string }>
   pipOpenPage(url?: string): Promise<{ success?: boolean; error?: string }>

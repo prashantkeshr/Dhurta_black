@@ -5,7 +5,6 @@
  *   - the Electron desktop host (main + renderer)
  *   - the Android GeckoView host (via the JS content-script bridge + Kotlin mirrors)
  *   - the iOS WKWebView host (via WKUserScript + Swift mirrors)
- *   - the Dhurta Connect PWA
  *
  * Contains ZERO Node.js and ZERO Electron runtime dependencies by construction.
  */
@@ -42,18 +41,6 @@ export {
   serializeSafariRules,
   MAX_SAFARI_RULES,
 } from './blocklist/index'
-
-// Paths
-export type {
-  PathHostAdapter,
-  ToolPathSpec,
-  ToolResourceKind,
-} from './paths/index'
-export {
-  resolveToolRoot,
-  toolRootEnvVar,
-  TOOL_PATH_SPECS,
-} from './paths/index'
 
 // IPC + kill-switch
 export * from './ipc/index'

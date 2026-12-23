@@ -5,7 +5,7 @@ and zero Electron runtime dependencies** — safe to import from a renderer, a
 Capacitor mobile layer, a service worker, or a codegen script.
 
 It is the single source of truth every host draws from: Electron (desktop),
-GeckoView (Android), WKWebView (iOS), and the Connect PWA.
+GeckoView (Android), and WKWebView (iOS).
 
 ## Modules
 
@@ -14,7 +14,6 @@ GeckoView (Android), WKWebView (iOS), and the Connect PWA.
 | `@dhurta/core/fingerprint` | Uniform anti-fingerprint profiles + document-start injection script builders (extracted from the desktop preload). |
 | `@dhurta/core/webrtc` | WebRTC strict-block injection script + GeckoView engine prefs. |
 | `@dhurta/core/blocklist` | ABP/EasyList parser + Safari Content Blocker JSON compiler (iOS). |
-| `@dhurta/core/paths` | Path Neutralization Engine — resolves tool roots from env → bundle → dev-relative. No hard-coded paths. |
 | `@dhurta/core/ipc` | Unified cross-platform IPC schema + fail-closed heartbeat kill-switch. |
 
 ## Build

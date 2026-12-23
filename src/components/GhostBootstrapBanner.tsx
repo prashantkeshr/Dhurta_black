@@ -67,11 +67,11 @@ export default function GhostBootstrapBanner({ ghostMode, torActive }: Props) {
       : percent > 0 ? 'estimating time…' : 'just started…'
 
   return (
-    <Banner tone="purple" icon="🧅">
+    <Banner tone="ghost" icon="🧅">
       <span className="font-medium">Connecting to Tor onion routing…</span>
       <span className="text-text-dim"> Ghost pages load by themselves when this finishes. Nothing is sent before then.</span>
       <span className="ml-2 inline-flex items-center gap-2 align-middle">
-        <BannerProgress tone="purple" percent={Math.max(3, percent)} />
+        <BannerProgress tone="ghost" percent={Math.max(3, percent)} />
         <span className="font-mono text-[11px]">{percent}%</span>
         <span className="text-[11px] text-muted">· {etaText}{progress?.summary ? ` — ${summary}` : ''}</span>
       </span>

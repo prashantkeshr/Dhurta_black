@@ -3,21 +3,9 @@ import type { SecuritySettings } from '../../types'
 import { Panel, PanelHeader, PanelSearch, PanelBody, Btn, Toggle, StatusPill } from './PanelKit'
 import AdBlockControls from './AdBlockControls'
 import Icon from '../ui/Icon'
+import { TOR_EXIT_COUNTRIES } from '../../constants/torCountries'
 
 const api = () => window.dhurta
-
-const TOR_EXIT_COUNTRIES = [
-  { code: 'any', label: 'Any country (default)' },
-  { code: 'US', label: 'United States' },
-  { code: 'DE', label: 'Germany' },
-  { code: 'NL', label: 'Netherlands' },
-  { code: 'FR', label: 'France' },
-  { code: 'GB', label: 'United Kingdom' },
-  { code: 'CH', label: 'Switzerland' },
-  { code: 'SE', label: 'Sweden' },
-  { code: 'JP', label: 'Japan' },
-  { code: 'CA', label: 'Canada' },
-]
 
 const VPN_COUNTRIES = [
   { code: 'all', label: 'Auto (fastest)' },

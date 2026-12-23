@@ -18,7 +18,6 @@ export default defineConfig({
     'fingerprint/index': 'src/fingerprint/index.ts',
     'webrtc/index': 'src/webrtc/index.ts',
     'blocklist/index': 'src/blocklist/index.ts',
-    'paths/index': 'src/paths/index.ts',
     'ipc/index': 'src/ipc/index.ts',
   },
   format: ['esm', 'cjs'],

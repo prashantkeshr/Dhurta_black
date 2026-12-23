@@ -19,7 +19,7 @@ Writes:
 """
 import os
 import sys
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageEnhance, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, 'build')
@@ -57,17 +57,6 @@ def on_canvas(src, w, h, fill_frac, bg=None):
     return canvas
 
 
-def tile(src, size, fill_frac):
-    """Emblem on a rounded obsidian tile, readable on any taskbar colour."""
-    k = 4 if size <= 256 else 1
-    mask = Image.new('L', (size * k, size * k), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size * k - 1, size * k - 1), radius=round(size * k * 0.22), fill=255)
-    out = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    out.paste(Image.new('RGBA', (size, size), TILE_BG), (0, 0), mask.resize((size, size), Image.LANCZOS))
-    out.alpha_composite(on_canvas(src, size, size, fill_frac))
-    return out
-
-
 def small(src, size, fill_frac):
     """Emblem for small sizes: brighter and crisper, no background."""
     art = on_canvas(src, size, size, fill_frac)
@@ -75,12 +64,6 @@ def small(src, size, fill_frac):
     art = ImageEnhance.Brightness(art).enhance(1.35).filter(ImageFilter.UnsharpMask(0.6, 60, 0))
     art.putalpha(alpha)
     return art
-
-
-def small_tile(src, size, fill_frac):
-    out = tile(src, size, 0.01)
-    out.alpha_composite(small(src, size, fill_frac))
-    return out
 
 
 def main():
@@ -93,13 +76,13 @@ def main():
     print(f'source {raw.size} -> trimmed square {src.size}')
 
     # Packaging master: 1024px.
-    tile(src, 1024, 0.94).save(os.path.join(BUILD, 'icon.png'), optimize=True)
+    on_canvas(src, 1024, 1024, 1.0).save(os.path.join(BUILD, 'icon.png'), optimize=True)
 
     # Windows .ico — each size resampled from the source, not from 1024.
-    # 20/30/36/40/60 are the taskbar at 125-250% scaling. The emblem nearly fills
-    # the tile, because the tile itself can't be seen on a dark taskbar.
+    # 20/30/36/40/60 are the taskbar at 125-250% scaling. No background, and the
+    # emblem fills the whole icon, so it looks as big as other apps' icons.
     sizes = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 128, 256]
-    frames = [small_tile(src, s, 0.98) if s <= 64 else tile(src, s, 0.94) for s in sizes]
+    frames = [small(src, s, 1.0) if s <= 64 else on_canvas(src, s, s, 1.0) for s in sizes]
     frames[-1].save(os.path.join(BUILD, 'icon.ico'), format='ICO',
                     sizes=[(s, s) for s in sizes], append_images=frames[:-1])
 

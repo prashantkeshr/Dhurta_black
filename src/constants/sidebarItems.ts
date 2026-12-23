@@ -38,7 +38,7 @@ export const SIDEBAR_ITEMS: SidebarItemDef[] = [
   { id: 'history',      label: 'History',            group: 'browse',    url: 'dhurta://history',   shortcut: 'Ctrl+H', keywords: 'visited' },
   { id: 'downloads',    label: 'Downloads',          group: 'browse',    url: 'dhurta://downloads', shortcut: 'Ctrl+J', keywords: 'files' },
   { id: 'media',        label: 'Media Downloader',   group: 'browse',    panel: 'media', keywords: 'video audio youtube save mp3 mp4 yt-dlp' },
-  { id: 'apps',         label: 'Dhurta Apps',        group: 'browse',    action: 'apps', keywords: 'connect tools drawer launcher' },
+  { id: 'apps',         label: 'Dhurta Apps',        group: 'browse',    action: 'apps', keywords: 'tools drawer launcher' },
   { id: 'addsite',      label: 'Add Site Button',    group: 'browse',    action: 'addSite', keywords: 'link shortcut pin custom' },
 
   { id: 'interceptor',  label: 'API Interceptor',    group: 'developer', panel: 'interceptor', keywords: 'requests mock rewrite' },
@@ -55,7 +55,6 @@ export const SIDEBAR_ITEMS: SidebarItemDef[] = [
   { id: 'omni',         label: 'Dhurta Omni',        group: 'privacy',   url: 'dhurta://omni', keywords: 'privacy dashboard trackers map' },
   { id: 'data',         label: 'My Data Hub',        group: 'privacy',   panel: 'data', keywords: 'stored data cookies export', defaultHidden: true },
   { id: 'transparency', label: 'Transparency',       group: 'privacy',   panel: 'transparency', keywords: 'log what dhurta stores', defaultHidden: true },
-  { id: 'connect',      label: 'Browser Connect',    group: 'privacy',   panel: 'connect', keywords: 'sync devices' },
   { id: 'lock',         label: 'Browser Lock',       group: 'privacy',   action: 'lock', keywords: 'pin password' },
 
   { id: 'settings',     label: 'Settings',           group: 'system',    url: 'dhurta://settings', locked: true, keywords: 'preferences options' },

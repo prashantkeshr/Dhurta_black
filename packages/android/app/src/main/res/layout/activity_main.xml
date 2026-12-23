@@ -539,7 +539,6 @@
             <TextView android:id="@+id/navBookmarks" style="@style/DrawerRow" android:text="🔖   Bookmarks" />
             <TextView android:id="@+id/navHistory" style="@style/DrawerRow" android:text="🕑   History" />
             <TextView android:id="@+id/navDownloads" style="@style/DrawerRow" android:text="⬇   Downloads" />
-            <TextView android:id="@+id/navConnect" style="@style/DrawerRow" android:text="🔗   Dhurta Connect" />
             <TextView android:id="@+id/navExtensions" style="@style/DrawerRow" android:text="🧩   Extensions" />
 
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/border" android:layout_marginVertical="4dp" />

@@ -62,6 +62,10 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
     window.addEventListener('mouseup', onUp)
   }, [])
 
+  // Keep the current tab in view when there are too many to show.
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => { strip.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [activeTabId, tabs.length])
+
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null)
   const [editGroupName, setEditGroupName]   = useState('')
 
@@ -154,12 +158,12 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
     if (group?.collapsed) continue
 
     const active = tab.id === activeTabId
-    const topBar = tab.ghost ? 'bg-purple' : groupColor ? '' : active ? 'bg-accent' : ''
+    const topBar = tab.ghost ? 'bg-neon' : groupColor ? '' : active ? 'bg-accent' : ''
 
     const base = [
-      'group relative flex h-7 shrink-0 cursor-pointer select-none items-center rounded-[6px] transition-colors duration-[120ms]',
+      'tab-chip group relative flex h-7 cursor-pointer select-none items-center rounded-[6px] transition-colors duration-[120ms]',
       tab.ghost
-        ? (active ? 'bg-purple/20 text-text' : 'bg-purple/10 text-muted hover:bg-purple/15 hover:text-text')
+        ? (active ? 'bg-surface-3 text-text' : 'bg-surface text-muted hover:bg-surface-2 hover:text-text')
         : (active ? 'bg-surface-3 text-text' : 'bg-surface text-muted hover:bg-surface-2 hover:text-text'),
     ].join(' ')
 
@@ -169,7 +173,7 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
           ? <Icon src="chrome/spinner" size={14} className="animate-spin text-accent" />
           : tab.favicon
             ? <img src={tab.favicon} className="h-3.5 w-3.5 rounded-sm" alt="" draggable={false} />
-            : <Icon src="chrome/globe" size={14} className={tab.ghost ? 'text-purple' : 'text-muted'} />}
+            : <Icon src="chrome/globe" size={14} className={tab.ghost ? 'text-neon' : 'text-muted'} />}
       </span>
     )
 
@@ -192,7 +196,8 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSwitch(tab.id) } }}
           onContextMenu={(e) => handleTabContextMenu(e, tab.id)}
           title={tab.title || 'New Tab'}
-          className={`${base} w-9 justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent`}
+          data-active={active}
+          className={`${base} w-9 shrink-0 justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent`}
         >
           {marker}
           {favicon}
@@ -213,11 +218,13 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
         onContextMenu={(e) => handleTabContextMenu(e, tab.id)}
         onMouseEnter={(e) => scheduleTooltip(tab.id, e.currentTarget.getBoundingClientRect())}
         onMouseLeave={clearTooltip}
-        className={`${base} w-[190px] min-w-[96px] shrink gap-2 pl-2.5 pr-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent`}
+        aria-label={tab.title || 'New Tab'}
+        data-active={active}
+        className={`${base} tab-fit ${active ? 'min-w-[64px]' : 'min-w-[34px]'} focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent`}
       >
         {marker}
         {favicon}
-        <span className={`min-w-0 flex-1 truncate text-xs leading-none ${tab.ghost ? 'italic' : ''}`}>
+        <span className={`tab-title min-w-0 flex-1 truncate text-xs leading-none ${tab.ghost ? 'italic' : ''}`}>
           {tab.title || 'New Tab'}
         </span>
         {(tab.playing || tab.muted) && (
@@ -226,7 +233,7 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
             onClick={(e) => { e.stopPropagation(); onMute(tab.id) }}
             title={tab.muted ? 'Unmute tab' : 'Mute tab'}
             aria-label={tab.muted ? 'Unmute tab' : 'Mute tab'}
-            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] leading-none transition-colors hover:text-text ${tab.muted ? 'text-muted line-through' : 'text-accent'} ${tab.playing && !tab.muted ? 'tab-audio-playing' : ''}`}
+            className={`tab-sound flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] leading-none transition-colors hover:text-text ${tab.muted ? 'text-muted line-through' : 'text-accent'} ${tab.playing && !tab.muted ? 'tab-audio-playing' : ''}`}
           >♩</button>
         )}
         <button
@@ -235,8 +242,8 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
           title="Close tab (Ctrl+W)"
           onClick={(e) => { e.stopPropagation(); onClose(tab.id) }}
           className={[
-            'flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted transition-opacity duration-[120ms] hover:bg-hover hover:text-text',
-            active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+            'tab-close h-4 w-4 shrink-0 items-center justify-center rounded text-muted transition-opacity duration-[120ms] hover:bg-hover hover:text-text',
+            active ? 'flex' : 'hidden group-hover:flex',
           ].join(' ')}
         >
           <Icon src="chrome/tab-close" size={12} />
@@ -249,9 +256,12 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onClose, onNew, on
     <div
       role="tablist"
       aria-label="Tabs"
-      className="tab-bar no-drag relative flex h-[34px] shrink-0 items-center gap-[5px] overflow-x-auto overflow-y-hidden bg-obsidian pl-2 pr-2 no-scrollbar"
+      className="tab-bar no-drag relative flex h-[34px] shrink-0 items-center gap-[5px] bg-obsidian pl-2 pr-2"
     >
-      {els}
+      {/* Like Chrome: tabs share the space and shrink to their icon, then the strip scrolls. */}
+      <div ref={strip} onWheel={e => { if (!e.ctrlKey) e.currentTarget.scrollLeft += e.deltaY + e.deltaX }} className="no-scrollbar flex h-full min-w-0 items-center gap-[5px] overflow-x-auto overflow-y-hidden">
+        {els}
+      </div>
 
       <button
         type="button"

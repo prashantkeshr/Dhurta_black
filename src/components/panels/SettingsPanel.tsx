@@ -5,7 +5,8 @@ import { useNtpSettings, SENSES_TOPICS, type NtpBackground } from '../../hooks/u
 import SidebarLinksEditor from '../SidebarLinksEditor'
 import { SIDEBAR_ITEMS, SIDEBAR_GROUPS, SIDEBAR_DEFAULT_HIDDEN, useSidebarHidden } from '../../constants/sidebarItems'
 import { useTheme } from '../../store/useTheme'
-import { SEARCH_ENGINES } from '../../constants/searchEngines'
+import { DNS_PROVIDERS } from '../../constants/dnsProviders'
+import { SEARCH_ENGINES, DHURTA_SEARCH_NOTE } from '../../constants/searchEngines'
 import { Panel, PanelHeader, PanelSearch, Toggle as KitToggle, Btn, Segmented, TextInput, StatusPill } from './PanelKit'
 import { SHORTCUT_GROUPS } from './ShortcutsPanel'
 import { openFeatureTour } from '../OnboardingModal'
@@ -375,6 +376,7 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
                   </label>
                 ))}
               </div>
+              {searchEngine === 'dhurta' && <p role="note" className="mt-2 rounded-lg bg-secondary-tint px-3 py-2 text-[12px] leading-relaxed text-text">{DHURTA_SEARCH_NOTE}</p>}
               {searchEngine === 'custom' && (
                 <div className="mt-2 space-y-1">
                   <label className={NOTE}>URL — use <span className="font-mono text-accent">%s</span> for the query</label>
@@ -810,12 +812,12 @@ export default function SettingsPanel({ variant = 'panel', initialSection }: { v
             </SettingGroup>
 
             <SettingGroup title="Ghost Mode">
-              <div className="flex flex-col gap-2 rounded-[10px] bg-purple/10 p-3 ring-[0.5px] ring-purple/25">
-                <p className="text-[12px] font-medium text-purple">In-memory session · zero disk writes</p>
+              <div className="flex flex-col gap-2 rounded-[10px] bg-neon/10 p-3 ring-[0.5px] ring-neon/25">
+                <p className="text-[12px] font-medium text-neon">In-memory session · zero disk writes</p>
                 <ul className="flex flex-col gap-1">
                   {['Routed through the bundled Tor binary (traffic + DNS)', 'Canvas / WebGL / Audio fingerprint spoofing', 'WebRTC IP leak blocked', 'User-Agent rotation every 5 min', 'All data wiped on tab close'].map(f => (
                     <li key={f} className="flex gap-2 text-[11px] text-text-dim">
-                      <span className="shrink-0 text-purple">✓</span>{f}
+                      <span className="shrink-0 text-neon">✓</span>{f}
                     </li>
                   ))}
                 </ul>
@@ -1345,24 +1347,14 @@ function Toggle({ value, onChange, disabled }: { value: boolean; onChange: (v: b
   return <KitToggle checked={value} onChange={onChange} label={value ? 'On' : 'Off'} disabled={disabled} />
 }
 
-const DOH_PROVIDERS = [
-  { value: 'off',        label: 'System DNS (off)',  url: '' },
-  { value: 'cloudflare', label: 'Cloudflare 1.1.1.1', url: 'https://cloudflare-dns.com/dns-query' },
-  { value: 'google',     label: 'Google 8.8.8.8',     url: 'https://dns.google/dns-query' },
-  { value: 'quad9',      label: 'Quad9',              url: 'https://dns.quad9.net/dns-query' },
-  { value: 'nextdns',    label: 'NextDNS',            url: 'https://dns.nextdns.io/dns-query' },
-]
-
 function DohSetting() {
-  const [provider, setProvider] = useState(() => {
-    try { return localStorage.getItem('dhurta_doh_provider') ?? 'off' } catch { return 'off' }
-  })
+  const [provider, setProvider] = useState('off')
+  useEffect(() => { if (isElectron) api().getSetting('doh_provider').then(v => setProvider(v || 'off')).catch(() => {}) }, [])
   const [saved, setSaved] = useState(false)
 
   const handleChange = async (val: string) => {
     setProvider(val)
-    try { localStorage.setItem('dhurta_doh_provider', val) } catch {}
-    const found = DOH_PROVIDERS.find(p => p.value === val)
+    const found = DNS_PROVIDERS.find(p => p.value === val)
     if (isElectron) {
       await api().setSetting('doh_provider', val)
       await api().setSetting('doh_url', found?.url ?? '')
@@ -1383,7 +1375,7 @@ function DohSetting() {
         onChange={e => handleChange(e.target.value)}
         className={`h-8 shrink-0 cursor-pointer ${FIELD}`}
       >
-        {DOH_PROVIDERS.map(p => (
+        {DNS_PROVIDERS.map(p => (
           <option key={p.value} value={p.value}>{p.label}</option>
         ))}
       </select>

@@ -5,7 +5,8 @@ import { AppsButton } from './AppDrawer'
 import { formatBytes } from './DataUsageCard'
 import SensesBackdrop from './SensesBackdrop'
 import { useNtpSettings, SENSES_NOTICE_KEY, dismissSensesNotice } from '../hooks/useNtpSettings'
-import { SEARCH_ENGINES } from '../constants/searchEngines'
+import { SEARCH_ENGINES, DHURTA_SEARCH_NOTE } from '../constants/searchEngines'
+import { searchUrl, DEFAULT_ENGINE } from '../../electron/searchUrls'
 
 const isElectron = typeof window !== 'undefined' && typeof window.dhurta !== 'undefined'
 
@@ -20,37 +21,38 @@ export interface ThemeDef {
   light: boolean
   src?: string      // optional: path to a built-in wallpaper image
   pack?: 'ridges'   // optional: wallpaper pack it belongs to
+  tint?: string     // shortcut tile colour as an RGB triplet; without it, the browser's accent
 }
 
 export const THEMES: ThemeDef[] = [
   // ── Gradient themes ──
   { id: 'dark',     label: 'Dark',       bg: '#0D1015',                                                              light: false },
-  { id: 'bw',       label: 'B&W',        bg: 'linear-gradient(135deg,#1a1a1a 0%,#3a3a3a 40%,#f5f5f5 100%)',         light: false },
-  { id: 'midnight', label: 'Midnight',   bg: 'linear-gradient(135deg,#0a0a2e 0%,#1a1a4e 50%,#0d0d1f 100%)',         light: false },
-  { id: 'ocean',    label: 'Ocean',      bg: 'linear-gradient(160deg,#0a1628 0%,#0d2847 40%,#1a3d6e 100%)',         light: false },
-  { id: 'forest',   label: 'Forest',     bg: 'linear-gradient(135deg,#0a1a0a 0%,#0f2d0f 50%,#1a3d1a 100%)',         light: false },
-  { id: 'sunset',   label: 'Sunset',     bg: 'linear-gradient(160deg,#1a0a00 0%,#3d1800 40%,#5a2800 100%)',         light: false },
-  { id: 'rose',     label: 'Rose',       bg: 'linear-gradient(135deg,#1a0a0f 0%,#2d0f1a 50%,#3d1a24 100%)',         light: false },
-  { id: 'slate',    label: 'Slate',      bg: 'linear-gradient(135deg,#0f1419 0%,#1e2a38 100%)',                     light: false },
-  { id: 'carbon',   label: 'Carbon',     bg: 'linear-gradient(135deg,#111 0%,#1c1c1c 100%)',                        light: false },
-  { id: 'pearl',    label: 'Pearl',      bg: 'linear-gradient(160deg,#F8F9FC 0%,#EEF0F8 100%)',                     light: true  },
-  { id: 'paper',    label: 'Paper',      bg: 'linear-gradient(135deg,#FDFCF8 0%,#F5F2EB 100%)',                     light: true  },
-  { id: 'mist',     label: 'Mist',       bg: 'linear-gradient(160deg,#EEF3FA 0%,#E4EAF5 50%,#EDF1FA 100%)',         light: true  },
+  { id: 'bw', tint: '225 225 225',       label: 'B&W',        bg: 'linear-gradient(135deg,#1a1a1a 0%,#3a3a3a 40%,#f5f5f5 100%)',         light: false },
+  { id: 'midnight', tint: '160 165 255', label: 'Midnight',   bg: 'linear-gradient(135deg,#0a0a2e 0%,#1a1a4e 50%,#0d0d1f 100%)',         light: false },
+  { id: 'ocean', tint: '120 190 250',    label: 'Ocean',      bg: 'linear-gradient(160deg,#0a1628 0%,#0d2847 40%,#1a3d6e 100%)',         light: false },
+  { id: 'forest', tint: '150 220 140',   label: 'Forest',     bg: 'linear-gradient(135deg,#0a1a0a 0%,#0f2d0f 50%,#1a3d1a 100%)',         light: false },
+  { id: 'sunset', tint: '255 175 100',   label: 'Sunset',     bg: 'linear-gradient(160deg,#1a0a00 0%,#3d1800 40%,#5a2800 100%)',         light: false },
+  { id: 'rose', tint: '250 160 185',     label: 'Rose',       bg: 'linear-gradient(135deg,#1a0a0f 0%,#2d0f1a 50%,#3d1a24 100%)',         light: false },
+  { id: 'slate', tint: '160 190 225',    label: 'Slate',      bg: 'linear-gradient(135deg,#0f1419 0%,#1e2a38 100%)',                     light: false },
+  { id: 'carbon', tint: '200 205 212',   label: 'Carbon',     bg: 'linear-gradient(135deg,#111 0%,#1c1c1c 100%)',                        light: false },
+  { id: 'pearl', tint: '70 95 160',    label: 'Pearl',      bg: 'linear-gradient(160deg,#F8F9FC 0%,#EEF0F8 100%)',                     light: true  },
+  { id: 'paper', tint: '140 100 40',    label: 'Paper',      bg: 'linear-gradient(135deg,#FDFCF8 0%,#F5F2EB 100%)',                     light: true  },
+  { id: 'mist', tint: '50 105 170',     label: 'Mist',       bg: 'linear-gradient(160deg,#EEF3FA 0%,#E4EAF5 50%,#EDF1FA 100%)',         light: true  },
 
   // ── Dhurta Ridges wallpaper pack (own artwork, works offline) ──
-  { id: 'wp-ridge-amber',  label: 'Amber',  bg: '#3a2c18', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-amber.jpg'  },
-  { id: 'wp-ridge-sea',    label: 'Sea',    bg: '#16323c', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-sea.jpg'    },
-  { id: 'wp-ridge-rose',   label: 'Rose',   bg: '#3c1e26', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-rose.jpg'   },
-  { id: 'wp-ridge-moss',   label: 'Moss',   bg: '#24341c', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-moss.jpg'   },
-  { id: 'wp-ridge-violet', label: 'Violet', bg: '#251c40', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-violet.jpg' },
+  { id: 'wp-ridge-amber', tint: '245 190 105',  label: 'Amber',  bg: '#3a2c18', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-amber.jpg'  },
+  { id: 'wp-ridge-sea', tint: '125 210 225',    label: 'Sea',    bg: '#16323c', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-sea.jpg'    },
+  { id: 'wp-ridge-rose', tint: '250 165 180',   label: 'Rose',   bg: '#3c1e26', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-rose.jpg'   },
+  { id: 'wp-ridge-moss', tint: '175 220 135',   label: 'Moss',   bg: '#24341c', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-moss.jpg'   },
+  { id: 'wp-ridge-violet', tint: '195 175 250', label: 'Violet', bg: '#251c40', light: false, pack: 'ridges', src: './wallpaper/dhurta-ridge-violet.jpg' },
 
   // ── Built-in wallpaper themes ──
-  { id: 'wp-bali',   label: 'Bali',      bg: '#0d1a0d', light: false, src: './wallpaper/dhurta-bali.png'   },
-  { id: 'wp-robo',   label: 'Robo',      bg: '#0a0a1a', light: false, src: './wallpaper/dhurta-robo.png'   },
-  { id: 'wp-avatar', label: 'Avatar',    bg: '#1a0a0a', light: false, src: './wallpaper/dhurta-avatar.png' },
-  { id: 'wp-flash',  label: 'Flash',     bg: '#1a1000', light: false, src: './wallpaper/dhurta-flash.png'  },
-  { id: 'wp-scada',  label: 'Scada',     bg: '#0a1a1a', light: false, src: './wallpaper/dhurta-scada.png'  },
-  { id: 'wp-nova',   label: 'Nova',      bg: '#0a0a2a', light: false, src: './wallpaper/dhurta-nova.png'   },
+  { id: 'wp-bali', tint: '170 225 150',   label: 'Bali',      bg: '#0d1a0d', light: false, src: './wallpaper/dhurta-bali.png'   },
+  { id: 'wp-robo', tint: '150 185 255',   label: 'Robo',      bg: '#0a0a1a', light: false, src: './wallpaper/dhurta-robo.png'   },
+  { id: 'wp-avatar', tint: '250 165 150', label: 'Avatar',    bg: '#1a0a0a', light: false, src: './wallpaper/dhurta-avatar.png' },
+  { id: 'wp-flash', tint: '255 200 95',  label: 'Flash',     bg: '#1a1000', light: false, src: './wallpaper/dhurta-flash.png'  },
+  { id: 'wp-scada', tint: '120 220 215',  label: 'Scada',     bg: '#0a1a1a', light: false, src: './wallpaper/dhurta-scada.png'  },
+  { id: 'wp-nova', tint: '165 175 255',   label: 'Nova',      bg: '#0a0a2a', light: false, src: './wallpaper/dhurta-nova.png'   },
 ]
 
 export const GRADIENT_THEMES = THEMES.filter(t => !t.src)
@@ -137,7 +139,6 @@ async function loadFrequentSites(limit: number): Promise<Bookmark[]> {
 // ── Props ────────────────────────────────────────────────────────────────────
 interface Props {
   onNavigate: (url: string) => void
-  ghost: boolean
   /** Array of wallpaper data-URLs (up to 5). Cycles automatically. */
   wallpapers: string[]
   /** Current browser chrome theme ('light' | 'dark'). Auto-selects pearl when light and no saved theme. */
@@ -145,9 +146,9 @@ interface Props {
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
-export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme }: Props) {
+export default function NewTabPage({ onNavigate, wallpapers, browserTheme }: Props) {
   const [search,          setSearch]          = useState('')
-  const [searchEngine,    setSearchEngine]    = useState('brave')
+  const [searchEngine,    setSearchEngine]    = useState(DEFAULT_ENGINE)
   const [customSearchUrl, setCustomSearchUrl] = useState('')
   const [bookmarks,       setBookmarks]       = useState<Bookmark[]>([])
   const [themeBg,     setThemeBg]     = useState('#0D1015')
@@ -186,7 +187,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   const [blockedCount, setBlockedCount] = useState<number | null>(null)
   const [usedToday, setUsedToday] = useState<number | null>(null)
   useEffect(() => {
-    if (!isElectron || ghost) return
+    if (!isElectron) return
     let alive = true
     const tick = () => {
       window.dhurta.getBlockedCount().then(n => { if (alive) setBlockedCount(n) }).catch(() => {})
@@ -195,10 +196,10 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     tick()
     const t = setInterval(tick, 5000)
     return () => { alive = false; clearInterval(t) }
-  }, [ghost])
+  }, [])
 
   const reload = useCallback(async () => {
-    if (!isElectron || ghost) return
+    if (!isElectron) return
     const [bms, order] = await Promise.all([
       window.dhurta.getBookmarks().catch(() => [] as Bookmark[]),
       window.dhurta.getBookmarkOrder().catch(() => [] as number[]),
@@ -212,7 +213,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     } else {
       setBookmarks(bms)
     }
-  }, [ghost])
+  }, [])
 
   const loadSettings = useCallback(() => {
     if (!isElectron) return
@@ -231,7 +232,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       window.dhurta.getSetting('searchEngine'),
       window.dhurta.getSetting('searchEngineCustomUrl'),
     ]).then(([se, cu]) => {
-      setSearchEngine(se ?? 'brave')
+      setSearchEngine(se ?? DEFAULT_ENGINE)
       setCustomSearchUrl(cu ?? '')
     }).catch(() => {})
   }, [browserTheme])
@@ -239,7 +240,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   useEffect(() => {
     reload()
     loadSettings()
-  }, [ghost, reload, loadSettings])
+  }, [reload, loadSettings])
 
   useEffect(() => {
     if (!isElectron) { setNoticeSeen(true); return }
@@ -285,11 +286,11 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
   // Frequently-visited shortcuts come from history.
   useEffect(() => {
-    if (ghost || ntp.shortcuts !== 'frequent') return
+    if (ntp.shortcuts !== 'frequent') return
     let alive = true
     loadFrequentSites(12).then(list => { if (alive) setFrequent(list) })
     return () => { alive = false }
-  }, [ghost, ntp.shortcuts])
+  }, [ntp.shortcuts])
 
   const cycleEngine = useCallback(() => {
     const cur = CYCLE_ENGINES.indexOf(searchEngine)
@@ -312,20 +313,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       onNavigate(trimmed.startsWith('http') ? trimmed : 'https://' + trimmed)
       return
     }
-    const q = encodeURIComponent(trimmed)
-    let url: string
-    switch (searchEngine) {
-      case 'google':     url = `https://www.google.com/search?q=${q}`; break
-      case 'bing':       url = `https://www.bing.com/search?q=${q}`; break
-      case 'duckduckgo': url = `https://duckduckgo.com/?q=${q}`; break
-      case 'startpage':  url = `https://www.startpage.com/search?q=${q}`; break
-      case 'qwant':      url = `https://www.qwant.com/?q=${q}`; break
-      case 'ecosia':     url = `https://www.ecosia.org/search?q=${q}`; break
-      case 'yahoo':      url = `https://search.yahoo.com/search?p=${q}`; break
-      case 'custom':     url = customSearchUrl ? customSearchUrl.replace('%s', trimmed) : `https://search.brave.com/search?q=${q}`; break
-      default:           url = `https://search.brave.com/search?q=${q}`
-    }
-    onNavigate(url)
+    onNavigate(searchUrl(searchEngine, trimmed, customSearchUrl))
   }, [onNavigate, searchEngine, customSearchUrl])
 
   const handleSearch = useCallback((e: React.FormEvent) => {
@@ -335,7 +323,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
 
   const fetchSuggestions = useCallback((q: string) => {
     if (suggestTimer.current) clearTimeout(suggestTimer.current)
-    if (ghost || !q.trim() || q.startsWith('http') || (q.includes('.') && !q.includes(' '))) {
+    if (!q.trim() || q.startsWith('http') || (q.includes('.') && !q.includes(' '))) {
       setSuggestions([]); setShowSugg(false); return
     }
     suggestTimer.current = setTimeout(async () => {
@@ -346,7 +334,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         setShowSugg((results ?? []).length > 0)
       } catch { setSuggestions([]); setShowSugg(false) }
     }, 220)
-  }, [searchEngine, ghost])
+  }, [searchEngine])
 
   const handleDelete = useCallback(async (id: number) => {
     if (!isElectron) return
@@ -427,10 +415,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
   const tileCount = pinned.length + (!usingFrequent && pinned.length < shortcutMax ? 1 : 0)
   const gridCols = Math.max(1, Math.min(perRow, tileCount))
 
-  // Background source. Ghost mode never reaches out to Senses (it would bypass Tor).
-  const bgMode = ghost
-    ? 'theme'
-    : ntp.background === 'custom' && wallpapers.length === 0 ? 'theme' : ntp.background
+  const bgMode = ntp.background === 'custom' && wallpapers.length === 0 ? 'theme' : ntp.background
   const sensesKind = !ntpReady ? null : bgMode === 'senses-video' ? 'video' : bgMode === 'senses-image' ? 'image' : null
   const activeThemeObj   = THEMES.find(t => t.id === themeId)
   const activeWallpaper  = bgMode === 'custom' ? (wallpapers[wpIdx] ?? '') : ''   // user-uploaded
@@ -446,34 +431,37 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
     text: 'text-gray-800', textDim: 'text-gray-500', textMuted: 'text-gray-400', textFaint: 'text-gray-400/70',
     textPlaceholder: 'placeholder:text-gray-400',
     bgGlass: 'bg-white/85', borderGlass: 'border-gray-300/70',
-    bgTile: 'bg-white/70 hover:bg-white/90', borderTile: 'border-gray-200',
+    borderTile: 'border-gray-200',
     ctrlBg: 'bg-white/70', ctrlBorder: 'border-gray-300/70', ctrlText: 'text-gray-500',
     modal: 'bg-white border-gray-200', field: 'bg-gray-50 border-gray-200 text-gray-800',
   } : hasWallpaper ? {
     text: 'text-white', textDim: 'text-white/85', textMuted: 'text-white/75', textFaint: 'text-white/50',
     textPlaceholder: 'placeholder:text-white/45',
     bgGlass: 'bg-black/40 backdrop-blur-md', borderGlass: 'border-white/20',
-    bgTile: 'bg-black/30 backdrop-blur-sm hover:bg-black/45', borderTile: 'border-white/15',
+    borderTile: 'border-white/15',
     ctrlBg: 'bg-black/45 backdrop-blur-sm', ctrlBorder: 'border-white/20', ctrlText: 'text-white/60',
     modal: 'bg-surface-2 border-border', field: 'bg-surface border-border text-text',
   } : {
     text: 'text-text', textDim: 'text-text-dim', textMuted: 'text-muted', textFaint: 'text-muted/70',
     textPlaceholder: 'placeholder:text-muted',
     bgGlass: 'bg-surface-3', borderGlass: 'border-border',
-    bgTile: 'bg-surface hover:bg-surface-2', borderTile: 'border-border',
+    borderTile: 'border-border',
     ctrlBg: 'bg-surface-2', ctrlBorder: 'border-border', ctrlText: 'text-muted',
     modal: 'bg-surface-2 border-border', field: 'bg-surface border-border text-text',
   }
 
+  // Shortcut tiles take the colour of the chosen theme; photos and the default theme use the browser's accent.
+  const tileTint = (bgMode === 'theme' && activeThemeObj?.tint) || 'var(--color-accent)'
+  const tileGround = hasWallpaper ? 'photo' : isLight ? 'light' : 'dark'
+
   const TOOL_GROUPS = [
     { label: 'Ecosystem', tools: [
       { id: 'sync',      name: 'Dhurta Sync',     desc: 'Files & text between devices', url: 'https://sync.dhurta.com/' },
-      { id: 'connect',   name: 'Dhurta Connect',  desc: 'P2P chat & file share', url: 'dhurta-tool://connect' },
+      { id: 'search',    name: 'Dhurta Search',   desc: 'Private search on your device', url: 'https://search.dhurta.com/' },
     ] },
     { label: 'Built-in', tools: [
       { id: 'omni',      name: 'Dhurta Omni',     desc: 'Privacy dashboard',     url: 'dhurta://omni' },
       { id: 'developer', name: 'Developer Tools', desc: 'Inspect & debug pages', url: 'dhurta-tool://developer' },
-      { id: 'bridge',    name: 'Browser Connect', desc: 'Cross-device sync',     url: 'dhurta-tool://bridge' },
     ] },
   ]
 
@@ -488,22 +476,9 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
           alt="Dhurta"
           draggable={false}
           className="w-16 h-16 object-contain select-none transition-all duration-500"
-          style={{ filter: ghost
-            ? 'drop-shadow(0 0 18px rgb(var(--color-purple) / 0.55))'
-            : 'drop-shadow(0 0 14px rgb(var(--color-accent) / 0.25))' }}
+          style={{ filter: 'drop-shadow(0 0 14px rgb(var(--color-accent) / 0.25))' }}
         />
-        {ghost ? (
-          <div className="flex flex-col items-center gap-1">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-purple/40 bg-purple/15 px-3 py-0.5 text-[11px] font-medium text-purple">
-              <span className="h-1.5 w-1.5 rounded-full bg-purple" /> Ghost mode
-            </span>
-            <p className={`text-[10px] font-mono uppercase tracking-[0.12em] ${tt.textMuted}`}>
-              No WebRTC · Spoofed fingerprint · Zero disk
-            </p>
-          </div>
-        ) : (
-          <h1 className={`font-display text-[13px] font-medium uppercase tracking-[0.4em] ${tt.textDim}`}>Dhurta Black</h1>
-        )}
+        <h1 className={`font-display text-[13px] font-medium uppercase tracking-[0.4em] ${tt.textDim}`}>Dhurta Black</h1>
       </div>
     ),
 
@@ -518,7 +493,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         </div>
         <p className={`font-mono text-[10px] uppercase tracking-[0.14em] ${tt.textMuted}`}>{dateStr}</p>
         <p className={`mt-3 font-display text-lg font-medium ${tt.text}`}>
-          {ghost ? 'Nothing you do here is remembered.' : `${greeting}. Browse on your terms.`}
+          {`${greeting}. Browse on your terms.`}
         </p>
       </div>
     ),
@@ -528,7 +503,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
         <div className={[
           'relative z-20 flex h-11 items-center rounded-full border pl-1.5 pr-1.5 transition-all duration-200',
           tt.borderGlass, tt.bgGlass,
-          ghost ? 'focus-within:border-purple/70' : 'focus-within:border-accent/70',
+          'focus-within:border-accent/70',
           isLight ? 'shadow-md' : 'shadow-lg shadow-black/20',
         ].join(' ')}>
           {/* Engine switcher */}
@@ -566,11 +541,11 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
             </svg>
           </button>
           <span className={`mx-1 h-4 w-px ${isLight ? 'bg-gray-300' : hasWallpaper ? 'bg-white/20' : 'bg-border'}`} />
-          <span className={`pl-1 text-sm ${ghost ? 'text-purple' : 'text-accent'}`} aria-hidden>⌕</span>
+          <span className={`pl-1 text-sm text-accent`} aria-hidden>⌕</span>
 
           <input
             className={`min-w-0 flex-1 bg-transparent px-2.5 font-sans text-[13px] outline-none ${tt.text} ${tt.textPlaceholder}`}
-            placeholder={ghost ? `Search privately via ${eng.label} or type a URL` : `Search with ${eng.label} or type a URL`}
+            placeholder={`Search with ${eng.label} or type a URL`}
             value={search}
             onChange={e => { setSearch(e.target.value); setSuggIdx(-1); fetchSuggestions(e.target.value) }}
             onKeyDown={e => {
@@ -589,10 +564,15 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
             aria-label="Search"
             className={[
               'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm transition-all active:scale-95',
-              ghost ? 'text-purple hover:bg-purple/15' : 'text-accent hover:bg-accent/15',
+              'text-accent hover:bg-accent/15',
             ].join(' ')}
           >→</button>
         </div>
+        {searchEngine === 'dhurta' && (
+          <p role="note" title={DHURTA_SEARCH_NOTE} className={`mt-2.5 text-center text-[12px] ${hasWallpaper ? 'text-white/85' : tt.textDim}`}>
+            Runs on your device. For your privacy, not every site shows up in the results.
+          </p>
+        )}
         {/* Suggestions dropdown */}
         {showSugg && suggestions.length > 0 && (
           <div className={`absolute left-0 right-0 top-[calc(100%+6px)] z-10 overflow-hidden rounded-[10px] border py-1 shadow-xl ${tt.borderGlass} ${isLight ? 'bg-white' : hasWallpaper ? 'bg-black/70 backdrop-blur-md' : 'bg-surface-2'}`}>
@@ -615,13 +595,13 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       </form>
     ),
 
-    favourites: !ghost ? (
-      <div className="flex w-full max-w-[720px] flex-col items-center gap-2">
+    favourites: (
+      <div data-ground={tileGround} style={{ '--tint': tileTint } as React.CSSProperties} className="ntp-shortcuts flex w-full max-w-[720px] flex-col items-center gap-2">
         <div className={ntp.shortcutStyle === 'icon'
           ? 'grid justify-center gap-x-2 gap-y-3'
           : 'flex flex-wrap justify-center gap-3'}
           style={ntp.shortcutStyle === 'icon'
-            ? { gridTemplateColumns: `repeat(${gridCols}, 84px)` }
+            ? { gridTemplateColumns: `repeat(${gridCols}, 96px)` }
             : undefined}>
           {pinned.map((b, i) => (
             <SpeedDialTile
@@ -631,8 +611,8 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
               onNavigate={onNavigate}
               onEdit={usingFrequent ? undefined : openEdit}
               onDelete={usingFrequent ? undefined : handleDelete}
-              tileClass={`${tt.bgTile} ${tt.borderTile}`}
-              labelClass={hasWallpaper ? 'text-white/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]' : tt.textMuted}
+              tileClass=""
+              labelClass={hasWallpaper ? 'text-white/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]' : tt.textDim}
               draggable={!usingFrequent}
               onDragStart={() => setDragIdx(i)}
               onDragOver={e => e.preventDefault()}
@@ -651,14 +631,14 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
             />
           ))}
           {!usingFrequent && pinned.length < shortcutMax && (ntp.shortcutStyle === 'icon' ? (
-            <button onClick={openAdd} title="Add shortcut" className="group flex w-[84px] flex-col items-center gap-1.5">
-              <span className={`flex h-14 w-14 items-center justify-center rounded-2xl border border-dashed text-2xl font-light transition-colors group-hover:border-accent/70 group-hover:text-accent ${tt.borderTile} ${hasWallpaper ? 'bg-black/20 text-white/70 backdrop-blur-sm' : tt.textMuted}`}>+</span>
-              <span className={`text-[11px] ${hasWallpaper ? 'text-white/70' : tt.textMuted}`}>Add</span>
+            <button onClick={openAdd} title="Add shortcut" className="group flex w-[96px] flex-col items-center gap-2 rounded-xl px-1 py-1.5 outline-none">
+              <span className="ntp-tile ntp-tile-add"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M13 5v16M5 13h16" /></svg></span>
+              <span className={`text-[12px] leading-tight ${hasWallpaper ? 'text-white/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]' : tt.textDim}`}>Add</span>
             </button>
           ) : (
             <button
               onClick={openAdd}
-              className={`flex h-20 w-[100px] flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed transition-colors hover:border-accent/60 ${tt.borderTile} ${tt.textMuted} hover:text-accent`}
+              className={`ntp-card ntp-tile-add flex h-[88px] w-[112px] flex-col items-center justify-center gap-1.5 ${tt.textDim}`}
             >
               <span className="text-2xl font-light leading-none">+</span>
               <span className="text-[11px]">Add shortcut</span>
@@ -697,7 +677,7 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
                         className={`mb-1 flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors ${
                           exists ? 'cursor-not-allowed opacity-40 ' + tt.borderTile : `${tt.borderTile} hover:border-accent/60`
                         }`}>
-                        <SmartFavicon url={t.id === 'sync' ? t.url : `dhurta-tool://${t.id}`} name={t.name} size={16} />
+                        <SmartFavicon url={t.url.startsWith('https:') ? t.url : `dhurta-tool://${t.id}`} name={t.name} size={16} />
                         <div className="min-w-0">
                           <p className={`text-[12px] font-medium ${isLight ? 'text-gray-800' : 'text-text'}`}>{t.name}</p>
                           <p className={`text-[11px] ${tt.textMuted}`}>{exists ? 'Already added' : t.desc}</p>
@@ -711,26 +691,9 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
           </div>
         )}
       </div>
-    ) : undefined,
+    ),
 
-    status: ghost ? (
-      <div className="flex flex-col items-center gap-2.5">
-        <p className={`font-mono text-[10px] tracking-[0.12em] ${tt.textMuted}`}>In-memory session · wiped on close</p>
-        <button
-          onClick={() => onNavigate('https://check.torproject.org')}
-          className="group flex items-center gap-2 rounded-full border border-purple/35 bg-purple/10 px-4 py-1.5 text-[12px] font-medium text-purple transition-colors hover:border-purple hover:bg-purple/20"
-          title="Opens check.torproject.org to verify your Tor connection"
-        >
-          <svg width="12" height="14" viewBox="0 0 14 16" fill="none" stroke="currentColor" className="shrink-0">
-            <ellipse cx="7" cy="8" rx="6.5" ry="7.5" strokeWidth="1" opacity="0.5" />
-            <ellipse cx="7" cy="8" rx="4.5" ry="5.5" strokeWidth="1" opacity="0.75" />
-            <ellipse cx="7" cy="8" rx="2.5" ry="3.5" strokeWidth="1" />
-          </svg>
-          Verify Tor circuit
-          <span className="opacity-60 transition-opacity group-hover:opacity-100">→</span>
-        </button>
-      </div>
-    ) : (
+    status: (
       <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
         {[
           { value: blockedCount === null ? '—' : blockedCount.toLocaleString(), label: 'trackers blocked' },
@@ -928,20 +891,18 @@ export default function NewTabPage({ onNavigate, ghost, wallpapers, browserTheme
       )}
 
       {/* Customize toggle */}
-      {!ghost && (
-        <button
-          onClick={() => setCustomizing(c => !c)}
-          className={[
-            'absolute bottom-3 right-3 z-20 rounded-md border px-2.5 py-1 text-[11px] transition-colors',
-            customizing
-              ? `border-accent text-accent ${tt.ctrlBg}`
-              : `${tt.ctrlBorder} ${tt.ctrlBg} ${tt.textMuted} hover:text-accent`,
-          ].join(' ')}
-        >
-          {customizing ? '✓ Done' : '⊞ Customize'}
-        </button>
-      )}
-      {!ghost && customizing && (
+      <button
+        onClick={() => setCustomizing(c => !c)}
+        className={[
+          'absolute bottom-3 right-3 z-20 rounded-md border px-2.5 py-1 text-[11px] transition-colors',
+          customizing
+            ? `border-accent text-accent ${tt.ctrlBg}`
+            : `${tt.ctrlBorder} ${tt.ctrlBg} ${tt.textMuted} hover:text-accent`,
+        ].join(' ')}
+      >
+        {customizing ? '✓ Done' : '⊞ Customize'}
+      </button>
+      {customizing && (
         <button
           onClick={() => openSettingsSection('newtab')}
           className={`absolute bottom-3 right-[104px] z-20 rounded-md border px-2.5 py-1 text-[11px] transition-colors hover:text-accent ${tt.ctrlBorder} ${tt.ctrlBg} ${tt.textMuted}`}
@@ -1054,33 +1015,33 @@ function SpeedDialTile({ bookmark, variant = 'tile', onNavigate, onEdit, onDelet
           onClick={() => onNavigate(bookmark.url)}
           title={`${label}
 ${bookmark.url}`}
-          className="flex w-[84px] flex-col items-center gap-1.5 rounded-xl px-1 py-1.5 outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          className="flex w-[96px] flex-col items-center gap-2 rounded-xl px-1 py-1.5 outline-none"
         >
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/90 shadow-[0_2px_10px_rgba(0,0,0,0.25)] ring-1 ring-black/5 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:shadow-[0_6px_18px_rgba(0,0,0,0.3)]">
+          <span className="ntp-tile">
             <SmartFavicon
               url={bookmark.url}
               name={label}
               icon={bookmark.favicon}
-              size={30}
-              className="h-[30px] w-[30px] shrink-0 rounded-md object-contain"
-              letterClassName="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg bg-obsidian font-display text-[16px] font-semibold text-accent"
+              size={46}
+              className="h-[46px] w-[46px] shrink-0 rounded-[11px] object-contain"
+              letterClassName="flex shrink-0 items-center justify-center font-display text-[28px] font-semibold"
             />
           </span>
-          <span className={`w-full truncate text-center text-[11px] leading-tight ${labelClass}`}>{label}</span>
+          <span className={`w-full truncate text-center text-[12px] leading-tight ${labelClass}`}>{label}</span>
         </button>
       ) : (
         <button
           onClick={() => onNavigate(bookmark.url)}
           title={bookmark.url}
-          className={`flex h-20 w-[100px] flex-col items-center justify-center gap-2 rounded-[10px] border px-2 transition-colors hover:border-accent/60 ${tileClass}`}
+          className={`ntp-card flex h-[88px] w-[112px] flex-col items-center justify-center gap-2 px-2 ${tileClass}`}
         >
           <SmartFavicon
             url={bookmark.url}
             name={label}
             icon={bookmark.favicon}
-            size={24}
-            className="h-6 w-6 shrink-0 object-contain"
-            letterClassName="flex h-6 w-6 shrink-0 items-center justify-center font-mono text-[18px] font-medium text-secondary"
+            size={32}
+            className="h-8 w-8 shrink-0 rounded-md object-contain"
+            letterClassName="flex h-6 w-6 shrink-0 items-center justify-center font-mono text-[18px] font-medium "
           />
           <span className={`w-full truncate text-center text-[11px] leading-tight transition-colors group-hover:text-accent ${labelClass}`}>
             {label}

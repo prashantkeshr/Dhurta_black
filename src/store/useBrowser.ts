@@ -12,19 +12,6 @@ const INTERNAL_PAGES = ['dhurta://newtab', 'dhurta://history', 'dhurta://bookmar
 export const SINGLETON_PAGES = ['dhurta://history', 'dhurta://bookmarks', 'dhurta://downloads', 'dhurta://omni', 'dhurta://privacy', 'dhurta://update', 'dhurta://settings']
 const isBlankTabUrl = (url?: string) => !url || url === 'about:blank' || url === 'dhurta://newtab'
 
-// Only the New Tab / home page and the Omni dashboard default to 200% zoom —
-// History/Bookmarks/Downloads stay at the normal 100% default. These pages
-// have no BrowserView of their own, so this is applied via CSS zoom on the
-// React content wrapper (App.tsx), but the underlying (hidden) per-tab
-// webContents zoom factor is also set to the same value so it stays correct
-// if the user later switches away and back, and so Ctrl+scroll adjusts from
-// a 200% baseline, not 100%.
-const DEFAULT_INTERNAL_ZOOM = 2
-const ZOOM_200_PAGES = ['dhurta://newtab', 'dhurta://omni']
-function defaultsTo200(url?: string) {
-  return !url || ZOOM_200_PAGES.includes(url)
-}
-
 export function useBrowser() {
   const [tabs, setTabs] = useState<Tab[]>([])
   const [activeTabId, setActiveTabId] = useState<number>(-1)
@@ -46,7 +33,7 @@ export function useBrowser() {
   // from the sidebar, the Omni dashboard, or the Security panel: whichever one
   // changes the settings, this recomputes from the same source of truth.
   const [chakraSnapshot, setChakraSnapshot] = useState({ antiFingerprint: false, blockWebRTC: false, ipRotation: false })
-  const chakraActive = chakraSnapshot.ipRotation && chakraSnapshot.antiFingerprint && chakraSnapshot.blockWebRTC
+  const chakraActive = !ghostMode && chakraSnapshot.ipRotation && chakraSnapshot.antiFingerprint && chakraSnapshot.blockWebRTC
   const [chakraBusy,     setChakraBusy]     = useState(false)
   const [chakraWarning,  setChakraWarning]  = useState<string | null>(null)
   const [pipActive,    setPipActive]     = useState(false)
@@ -154,7 +141,6 @@ export function useBrowser() {
       // below reads the already-correct 200% instead of the 100% default and
       // then flashing to 200% a moment later.
       const tab = await api().createTab()
-      await api().zoomSet(tab.id, DEFAULT_INTERNAL_ZOOM).catch(() => {})
       setActiveTabId(tab.id)
       setTabs(await api().getTabs())
     }
@@ -253,7 +239,7 @@ export function useBrowser() {
       } else if (payload.action === 'closeTab' && payload.tabId != null) {
         const closingIndex = tabsRef.current.findIndex(t => t.id === payload.tabId)
         const closingTab = tabsRef.current[closingIndex]
-        if (closingTab?.url && !closingTab.url.startsWith('dhurta://') && closingTab.url !== '' && closingTab.url !== 'about:blank') {
+        if (closingTab?.url && !closingTab.ghost && !closingTab.url.startsWith('dhurta://') && closingTab.url !== '' && closingTab.url !== 'about:blank') {
           setClosedTabs(prev => [{ url: closingTab.url, title: closingTab.title || 'Untitled', favicon: closingTab.favicon, containerId: closingTab.containerId ?? null }, ...prev].slice(0, 25))
         }
         api().closeTab(payload.tabId).then(() => api().getTabs()).then(all => {
@@ -405,11 +391,9 @@ export function useBrowser() {
       // not a real URL that would require Tor. A container tab is never ghost.
       const tab = await api().createTab(url, containerId ? false : (ghost ?? ghostMode), containerId ?? null)
       setTabs(await api().getTabs())
-      // Set the real zoom factor BEFORE setActiveTabId so the zoom-sync effect
+      // Every tab starts at 100%. Set the real zoom factor BEFORE setActiveTabId so the zoom-sync effect
       // (which fires on activeTabId change) reads the correct value immediately.
-      const level = defaultsTo200(url)
-        ? await api().zoomSet(tab.id, DEFAULT_INTERNAL_ZOOM).catch(() => DEFAULT_INTERNAL_ZOOM)
-        : await api().zoomReset(tab.id).catch(() => 1)
+      const level = await api().zoomReset(tab.id).catch(() => 1)
       setActiveTabId(tab.id)
       setUrlInput(url ?? '')
       setJsDisabled(false)
@@ -421,7 +405,7 @@ export function useBrowser() {
   const closeTab = useCallback(async (id: number) => {
     const closingIndex = tabs.findIndex(t => t.id === id)
     const tab = tabs[closingIndex]
-    if (tab?.url && !tab.url.startsWith('dhurta://') && tab.url !== '' && tab.url !== 'about:blank') {
+    if (tab?.url && !tab.ghost && !tab.url.startsWith('dhurta://') && tab.url !== '' && tab.url !== 'about:blank') {
       setClosedTabs(prev => [{ url: tab.url, title: tab.title || 'Untitled', favicon: tab.favicon, containerId: tab.containerId ?? null }, ...prev].slice(0, 25))
     }
     await api().closeTab(id)

@@ -30,11 +30,6 @@
       "import": "./dist/blocklist/index.js",
       "require": "./dist/blocklist/index.cjs"
     },
-    "./paths": {
-      "types": "./dist/paths/index.d.ts",
-      "import": "./dist/paths/index.js",
-      "require": "./dist/paths/index.cjs"
-    },
     "./ipc": {
       "types": "./dist/ipc/index.d.ts",
       "import": "./dist/ipc/index.js",

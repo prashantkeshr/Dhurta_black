@@ -10,7 +10,6 @@ import fs from 'fs'
 import { initDatabase, getSettingSync } from './db'
 import { loadAdBlocker } from './adBlocker'
 import { registerIpcHandlers, saveSession, loadInstalledExtensions, setupWindowListeners } from './ipc'
-import { shutdownAllTools } from './tools'
 import { setupAutoUpdater } from './updater'
 import { BROWSER_UA } from './userAgent'
 import { applyDnsProvider } from './net/dns'
@@ -249,4 +248,3 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => { shutdownAllTools() })

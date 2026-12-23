@@ -5,7 +5,7 @@
 export interface AppItem {
   id: string
   name: string
-  /** https://, dhurta:// (a page of this browser) or dhurta-tool:// (a bundled tool). */
+  /** https://, or dhurta:// (a page of this browser). */
   url: string
   icon?: string
   section: string
@@ -13,7 +13,6 @@ export interface AppItem {
 
 export const APPS: AppItem[] = [
   { id: 'sync',        name: 'Sync',        url: 'https://sync.dhurta.com/',        icon: './apps/sync.png',        section: 'Dhurta apps' },
-  { id: 'connect',     name: 'Connect',     url: 'dhurta-tool://connect',           icon: './apps/connect.svg',     section: 'Dhurta apps' },
   { id: 'omni',        name: 'Omni',        url: 'dhurta://omni',                   icon: './apps/omni.svg',        section: 'Dhurta apps' },
   { id: 'search',      name: 'Search',      url: 'https://search.dhurta.com/',      icon: './apps/search.png',      section: 'Dhurta apps' },
   { id: 'suite',       name: 'Suite',       url: 'https://suite.dhurta.org/',       icon: './apps/suite.png',       section: 'Dhurta apps' },
@@ -35,8 +34,11 @@ export const APPS: AppItem[] = [
 
 const host = (url: string) => { try { return new URL(url).hostname } catch { return '' } }
 
+const home = (url: string) => { try { const u = new URL(url); return u.pathname === '/' && !u.search ? u.hostname.replace(/^www\./, '') : '' } catch { return '' } }
+
 /** The bundled icon for an address we ship one for. Matches whole sites, not pages of Google. */
 export function bundledIcon(url: string): string | undefined {
   const h = url.startsWith('http') ? host(url) : ''
-  return APPS.find(a => a.url === url || (h && h.includes('dhurta.') && h === host(a.url)))?.icon
+  const at = home(url)
+  return APPS.find(a => a.url === url || (at && at === home(a.url)) || (h && h.includes('dhurta.') && h === host(a.url)))?.icon
 }

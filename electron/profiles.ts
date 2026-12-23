@@ -131,10 +131,15 @@ export function openProfile(id: string): boolean {
   return true
 }
 
-/** Deletes a closed profile and everything in it. */
+/** Deletes a profile and everything in it: history, logins, bookmarks, settings. Its window is closed first. */
 export async function deleteProfile(id: string): Promise<{ ok: boolean; error?: string }> {
   if (id === DEFAULT_PROFILE || !ID.test(id)) return { ok: false, error: 'The first profile can’t be deleted.' }
-  if (isRunning(id)) return { ok: false, error: 'This profile is open. Close its window first.' }
+  if (id === currentId) return { ok: false, error: 'You are using this profile. Open another profile and delete it from there.' }
+  if (isRunning(id)) {
+    launch(id, '--dhurta-quit')
+    for (const end = Date.now() + 15_000; isRunning(id) && Date.now() < end;) await new Promise(r => setTimeout(r, 250))
+    if (isRunning(id)) return { ok: false, error: 'Its window did not close. Close it yourself, then try again.' }
+  }
   try {
     await fs.promises.rm(dirOf(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
     await fs.promises.rm(path.join(baseDir(), 'profiles', `${id}.db`), { force: true }) // from older versions

@@ -12,10 +12,8 @@ interface Props {
 }
 
 const TOOL_ICONS: Record<string, string> = {
-  connect: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="10" cy="16" r="4" fill="none" stroke="#BEDE91" stroke-width="2"/><circle cx="22" cy="16" r="4" fill="none" stroke="#BEDE91" stroke-width="2"/><line x1="14" y1="16" x2="18" y2="16" stroke="#BEDE91" stroke-width="2" stroke-linecap="round"/></svg>`,
   developer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><polyline points="10,10 4,16 10,22" fill="none" stroke="#BEDE91" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="22,10 28,16 22,22" fill="none" stroke="#BEDE91" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="18" y1="8" x2="14" y2="24" stroke="#BEDE91" stroke-width="2" stroke-linecap="round"/></svg>`,
   omni: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M16 4L6 9v7c0 5.5 4.2 10.5 10 12 5.8-1.5 10-6.5 10-12V9L16 4z" fill="none" stroke="#BEDE91" stroke-width="2" stroke-linejoin="round"/><circle cx="16" cy="15" r="3" fill="#BEDE91"/></svg>`,
-  bridge: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="10" width="10" height="12" rx="1" fill="none" stroke="#BEDE91" stroke-width="2"/><rect x="18" y="10" width="10" height="12" rx="1" fill="none" stroke="#BEDE91" stroke-width="2"/><path d="M14 16h4" stroke="#BEDE91" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 2"/></svg>`,
 }
 
 export default function SmartFavicon({ url, name, icon, size = 20, className = '', letterClassName = '' }: Props) {
@@ -37,13 +35,15 @@ export default function SmartFavicon({ url, name, icon, size = 20, className = '
   }, [url])
 
   // Icons come from the site itself, never from a lookup service that would
-  // learn which sites you use. Large tiles try the high-res touch icon first.
+  // learn which sites you use. Large tiles want the site's own icon when it is sharp
+  // enough (it is usually see-through), then the touch icon, then whatever there is.
   const sources = useMemo(() => {
     if (!domain) return []
-    const list = [`https://${domain}/favicon.ico`]
-    if (icon && /^(https:|data:image\/)/.test(icon)) list.unshift(icon)
-    if (size >= 28) list.unshift(`https://${domain}/apple-touch-icon.png`)
-    return list
+    const own = icon && /^(https:|data:image\/)/.test(icon) ? [icon] : []
+    const ico = `https://${domain}/favicon.ico`
+    const small = [...own, ico].map(src => ({ src, min: 8 }))
+    if (size < 28) return small
+    return [...own.map(src => ({ src, min: 40 })), { src: `https://${domain}/apple-touch-icon.png`, min: 40 }, ...small]
   }, [domain, size, icon])
 
   const letter = (name || domain || '?')[0]?.toUpperCase() ?? '?'
@@ -68,8 +68,8 @@ export default function SmartFavicon({ url, name, icon, size = 20, className = '
 
   return (
     <img
-      key={sources[srcIdx]}          // key change forces re-mount on src change
-      src={sources[srcIdx]}
+      key={srcIdx}          // key change forces re-mount on src change
+      src={sources[srcIdx].src}
       alt=""
       width={size}
       height={size}
@@ -77,8 +77,8 @@ export default function SmartFavicon({ url, name, icon, size = 20, className = '
       style={{ flexShrink: 0 }}
       onError={() => setSrcIdx(i => i + 1)}
       onLoad={e => {
-        const img = e.currentTarget
-        if (img.naturalWidth < 8) setSrcIdx(i => i + 1)
+        const { src, min } = sources[srcIdx]
+        if (e.currentTarget.naturalWidth < min && !/\.svg|^data:image\/svg/i.test(src)) setSrcIdx(i => i + 1)
       }}
     />
   )

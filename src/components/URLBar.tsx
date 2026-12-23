@@ -254,10 +254,10 @@ export default function URLBar({
         aria-label="Dhurta Shield"
         className={[
           'flex h-7 shrink-0 items-center gap-1 rounded-[7px] px-2 transition-colors duration-[120ms] hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
-          ghost ? 'bg-purple/15 text-purple' : 'bg-surface',
+          ghost ? 'bg-neon/10 text-neon' : 'bg-surface',
         ].join(' ')}
       >
-        <Icon src="chrome/shield" size={17} className={ghost ? 'text-purple' : isProtected ? 'text-success' : 'text-warning'} />
+        <Icon src="chrome/shield" size={17} className={ghost ? 'text-neon' : isProtected ? 'text-success' : 'text-warning'} />
         {ghost
           ? <span className="text-[10px] font-medium italic">Ghost</span>
           : <span className={`font-mono text-[10px] tabular-nums ${isProtected ? 'text-success' : 'text-warning'}`}>{activeSecurityCount}</span>}
@@ -268,8 +268,8 @@ export default function URLBar({
         className={[
           'url-input-box relative flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[7px] border bg-obsidian px-2.5 transition-colors duration-[120ms]',
           editing
-            ? (ghost ? 'border-purple' : 'border-accent')
-            : (ghost ? 'border-purple/40 hover:border-purple/70' : 'border-border hover:border-muted/50'),
+            ? (ghost ? 'border-neon/70' : 'border-accent')
+            : (ghost ? 'border-neon/25 hover:border-neon/45' : 'border-border hover:border-muted/50'),
         ].join(' ')}
       >
         <button

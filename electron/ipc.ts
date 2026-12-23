@@ -14,6 +14,7 @@ import {
   net,
 } from 'electron'
 import http from 'http'
+import { searchUrl } from './searchUrls'
 import path from 'path'
 import fs from 'fs'
 import { pathToFileURL } from 'url'
@@ -29,7 +30,6 @@ import { adsOffSites, answerAdCard, blockedOnPage, closeAdCard, isAdsOff, setAds
 import { applyDnsProvider } from './net/dns'
 import { NO_AD_BLOCKING, siteOf } from './net/requestPolicy'
 import { isLockEnabled, verifyPin, verifyRecovery, setupPin, changePin, clearPin } from './appLock'
-import { resolveToolUrl, shutdownAllTools } from './tools'
 import { getMediaToolsStatus, installMediaTools, ytdlpCommand, ffmpegLocation } from './mediaTools'
 import { registerMediaDownloaderIpc } from './mediaDownloader'
 import { registerSensesIpc } from './senses'
@@ -823,10 +823,6 @@ function applyWarmthToWebContents(wc: Electron.WebContents) {
 let gesturePinchZoom = true   // pinch-out (zoom in) via trackpad
 let gestureSwipe     = true   // two-finger horizontal swipe → back / forward
 
-// Bridge (browser-to-browser connect)
-let bridgeServer: http.Server | null = null
-let bridgeCode: string | null = null
-
 // Layout constants (Figma "02 Browser chrome"):
 //   TitleBar 32 + TabBar 34 + URLBar 40 = 106px above the page,
 //   Dev status bar 22px below it. The renderer reports the measured values via
@@ -988,26 +984,8 @@ function getSecurityFlag(key: string): boolean {
 }
 
 function getSearchUrl(query: string): string {
-  const q = encodeURIComponent(query)
-  try {
-    const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get('searchEngine') as any
-    const engine = row?.value ?? 'google'
-    const customRow = getDb().prepare('SELECT value FROM settings WHERE key = ?').get('searchEngineCustomUrl') as any
-    const customUrl = customRow?.value ?? ''
-    switch (engine) {
-      case 'brave':      return `https://search.brave.com/search?q=${q}`
-      case 'google':     return `https://www.google.com/search?q=${q}`
-      case 'bing':       return `https://www.bing.com/search?q=${q}`
-      case 'duckduckgo': return `https://duckduckgo.com/?q=${q}`
-      case 'custom':     return customUrl ? customUrl.replace('%s', query) : `https://search.brave.com/search?q=${q}`
-      default:           return `https://search.brave.com/search?q=${q}`
-    }
-  } catch { return `https://www.google.com/search?q=${q}` }
-}
-
-
-function codeToPort(code: string): number {
-  return 40000 + (parseInt(code, 10) % 20000)
+  const read = (key: string) => (getDb().prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value
+  try { return searchUrl(read('searchEngine'), query, read('searchEngineCustomUrl')) } catch { return searchUrl(null, query) }
 }
 
 
@@ -2288,13 +2266,6 @@ export function registerIpcHandlers() {
   ipcMain.handle('popup:navigateMain', async (_e, url: string) => {
     const win = getMainWindow()
     if (!win || !url) return
-    // Handle dhurta-tool:// protocol — routes to local tool projects
-    if (url.startsWith('dhurta-tool://')) {
-      const toolId = url.replace('dhurta-tool://', '')
-      const resolved = await resolveToolUrl(toolId)
-      if (resolved) win.webContents.send('menu:action', { action: 'navigate', url: resolved })
-      return
-    }
     win.webContents.send('menu:action', { action: 'navigate', url })
   })
 
@@ -2302,30 +2273,6 @@ export function registerIpcHandlers() {
   app.on('before-quit', flushUsage)
   ipcMain.handle('usage:get', (_e, days: number) => getUsage(days))
   ipcMain.handle('usage:clear', () => clearUsage())
-
-  // Tools dispatcher — opens the selected tool in the appropriate context
-  ipcMain.handle('tools:open', async (_e, toolId: string) => {
-    const win = getMainWindow()
-    if (!win) return
-    switch (toolId) {
-      case 'connect': {
-        const resolved = await resolveToolUrl(toolId)
-        if (resolved) win.webContents.send('menu:action', { action: 'navigate', url: resolved })
-        break
-      }
-      case 'developer': {
-        const tab = tabs.get(activeTabId)
-        if (tab) tab.view.webContents.toggleDevTools()
-        break
-      }
-      case 'omni':
-        win.webContents.send('menu:action', { action: 'navigate', url: 'dhurta://omni' })
-        break
-      case 'bridge':
-        win.webContents.send('menu:action', { action: 'panel', panel: 'connect' })
-        break
-    }
-  })
 
   // Focus the main browser window — called by PiP "back to browser" button via preload IPC relay
   ipcMain.handle('window:focusChrome', () => {
@@ -2356,7 +2303,6 @@ export function registerIpcHandlers() {
 
   // Tab management
   ipcMain.handle('tab:create', async (_e, url?: string, ghost = false, rawContainerId?: number | null) => {
-    if (url?.startsWith('dhurta-tool://')) url = (await resolveToolUrl(url.slice(14))) ?? undefined
     const id = tabIdCounter++
     const containerId = ghost ? null : resolveContainerId(rawContainerId)
     // Await so the session's proxy (Tor for ghost, VPN/direct otherwise)
@@ -2688,20 +2634,7 @@ export function registerIpcHandlers() {
     if (!tab) return
     // Block javascript: protocol to prevent XSS injection via the URL bar
     if (!url || url.trim().toLowerCase().startsWith('javascript:')) return
-    // dhurta-tool:// protocol — resolve to local project files
-    if (url.startsWith('dhurta-tool://')) {
-      const toolId = url.replace('dhurta-tool://', '')
-      const resolved = await resolveToolUrl(toolId)
-      if (!resolved) return
-      tab.url = resolved
-      const win = getMainWindow()
-      if (win) {
-        for (const [, t] of tabs) win.removeBrowserView(t.view)
-        attachTabView(win, tab)
-      }
-      tab.view.webContents.loadURL(resolved)
-      return
-    }
+    if (url === 'dhurta-tool://developer') { tab.view.webContents.toggleDevTools(); return }
     let resolved = url
     if (
       !url.startsWith('http://') &&
@@ -3638,7 +3571,7 @@ export function registerIpcHandlers() {
     settingRows.forEach((r: any) => { settingsMap[r.key] = isEncrypted(r.value) ? '(encrypted)' : r.value })
     const dbPath = path.join(app.getPath('userData'), 'dhurta.db')
     let dbSizeKb = 0
-    try { dbSizeKb = Math.round(fs.statSync(dbPath).size / 1024) } catch (_) {}
+    for (const f of [dbPath, `${dbPath}-wal`]) try { dbSizeKb += Math.round(fs.statSync(f).size / 1024) } catch (_) {}
     const crashPath = path.join(app.getPath('userData'), 'crash-log.json')
     let crashLogs = 0
     try { crashLogs = (JSON.parse(fs.readFileSync(crashPath, 'utf8')) as any[]).length } catch (_) {}
@@ -4110,78 +4043,14 @@ export function registerIpcHandlers() {
     }
   })
 
-  // Bridge — browser-to-browser connect via 6-digit code
-  ipcMain.handle('bridge:host', () => {
-    if (bridgeServer) { try { bridgeServer.close() } catch (_) {} }
-    bridgeCode = String(Math.floor(100000 + Math.random() * 900000))
-    const port = codeToPort(bridgeCode)
-
-    bridgeServer = http.createServer((req, res) => {
-      res.setHeader('Access-Control-Allow-Origin', '*')
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST')
-      if (req.method === 'GET') {
-        const tab = tabs.get(activeTabId)
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ url: tab?.url ?? '', title: tab?.title ?? '', favicon: tab?.favicon ?? '' }))
-      } else if (req.method === 'POST') {
-        let body = ''
-        req.on('data', (d) => { body += d })
-        req.on('end', () => {
-          try {
-            const data = JSON.parse(body)
-            if (data.url) getMainWindow()?.webContents.send('bridge:incoming', data)
-          } catch (_) {}
-          res.writeHead(200); res.end('ok')
-        })
-      } else {
-        res.writeHead(404); res.end()
-      }
-    })
-    bridgeServer.listen(port, '0.0.0.0')
-    return { code: bridgeCode, port }
-  })
-
-  ipcMain.handle('bridge:stop', () => {
-    if (bridgeServer) { try { bridgeServer.close() } catch (_) {} }
-    bridgeServer = null
-    bridgeCode = null
-  })
-
-  // Peek at a peer's state (main process does the HTTP fetch — no CSP issues)
-  ipcMain.handle('bridge:peek', (_e, code: string) => {
-    const port = codeToPort(code)
-    return new Promise<object | null>((resolve) => {
-      const req = http.get(`http://127.0.0.1:${port}/`, { timeout: 3000 }, (res) => {
-        let body = ''
-        res.on('data', (d) => { body += d })
-        res.on('end', () => { try { resolve(JSON.parse(body)) } catch { resolve(null) } })
-      })
-      req.on('error', () => resolve(null))
-      req.on('timeout', () => { req.destroy(); resolve(null) })
-    })
-  })
-
-  // Push our URL to a peer that is hosting
-  ipcMain.handle('bridge:push', (_e, code: string, url: string, title: string) => {
-    const port = codeToPort(code)
-    const data = JSON.stringify({ url, title })
-    return new Promise<boolean>((resolve) => {
-      const req = http.request(
-        { host: '127.0.0.1', port, method: 'POST', timeout: 3000, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } },
-        (res) => { res.resume(); res.on('end', () => resolve(true)) }
-      )
-      req.on('error', () => resolve(false))
-      req.write(data)
-      req.end()
-    })
-  })
-
   // Search suggestions — fetched server-side so CORS never blocks the renderer.
   // Returns up to 8 suggestion strings in OpenSearch list format.
   ipcMain.handle('suggest:fetch', async (_e, engine: string, query: string) => {
     // Ghost tabs never send keystrokes anywhere: this request would go out on the
     // default session, outside Tor. (Tor Browser turns suggestions off too.)
     if (tabs.get(activeTabId)?.ghost) return []
+    // Dhurta Search promises that nothing leaves the device until you press Enter.
+    if (engine === 'dhurta') return []
     const q = typeof query === 'string' ? query.trim().slice(0, 200) : ''
     if (!q) return []
     const enc = encodeURIComponent(q)

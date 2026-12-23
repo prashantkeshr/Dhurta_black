@@ -14,7 +14,7 @@ export function openFeatureTour() {
   window.dispatchEvent(new CustomEvent('dhurta:openTour'))
 }
 
-type Tone = 'accent' | 'purple' | 'secondary' | 'success'
+type Tone = 'accent' | 'ghost' | 'secondary' | 'success'
 
 interface Access { how: string; keys?: string[] }
 
@@ -53,8 +53,8 @@ const STEPS: Step[] = [
   {
     img: './dhurta-mark.png',
     title: 'Ghost Mode',
-    body: 'Opens tabs that go through Tor, with a spoofed fingerprint and an in-memory session that is wiped when you close it. Ghost tabs never load online backgrounds or search suggestions.',
-    tone: 'purple',
+    body: 'Opens tabs that go through Tor, with a spoofed fingerprint and an in-memory session that is wiped when you close it. Its home page shows the live route your pages take through Tor. Ghost tabs never load online backgrounds or search suggestions.',
+    tone: 'ghost',
     access: [{ how: 'Click the Dhurta icon in the sidebar' }, { how: 'New Ghost tab', keys: ['Ctrl', 'Shift', 'N'] }],
   },
   {
@@ -69,7 +69,7 @@ const STEPS: Step[] = [
     title: 'Profiles',
     body: 'Work, personal, testing: each profile opens in its own window with its own logins, history, bookmarks and extensions. Several can be open at once, so you can stay signed in to two accounts on the same site.',
     tone: 'secondary',
-    access: [{ how: 'Click your profile name (top-right) to switch or add one' }],
+    access: [{ how: 'Click your profile name (top-right) to switch or add one' }, { how: 'Deleting a profile also deletes all its history and logins' }],
   },
   {
     icon: 'sidebar/keyboard',
@@ -123,7 +123,7 @@ const STEPS: Step[] = [
 
 const TONE: Record<Tone, string> = {
   accent:    'bg-accent/15 text-accent',
-  purple:    'bg-purple/15 text-purple',
+  ghost:     'bg-neon/15 text-neon',
   secondary: 'bg-secondary/15 text-secondary',
   success:   'bg-success/15 text-success',
 }
@@ -199,7 +199,7 @@ export default function OnboardingModal() {
         <div className={`mt-6 flex h-14 w-14 items-center justify-center rounded-xl ${current.img ? 'bg-obsidian' : TONE[current.tone]}`}>
           {current.img
             ? <img src={current.img} alt="" draggable={false}
-                className={`h-11 w-11 object-contain ${current.tone === 'purple' ? 'drop-shadow-[0_0_8px_rgb(var(--color-purple)/0.8)]' : ''}`} />
+                className={`h-11 w-11 object-contain ${current.tone === 'ghost' ? 'drop-shadow-[0_0_8px_rgb(var(--color-neon)/0.8)]' : ''}`} />
             : <Icon src={current.icon!} size={22} />}
         </div>
 

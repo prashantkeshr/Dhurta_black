@@ -922,7 +922,6 @@ class MainActivity : AppCompatActivity() {
         b.navBookmarks.setOnClickListener { showBookmarks(); close() }
         b.navHistory.setOnClickListener { showHistory(); close() }
         b.navDownloads.setOnClickListener { showDownloads(); close() }
-        b.navConnect.setOnClickListener { soon("Dhurta Connect"); close() }
         b.navExtensions.setOnClickListener { soon("Extensions"); close() }
         b.navSettings.setOnClickListener { web.loadUrl(settingsUrl()); close() }
         b.navAbout.setOnClickListener { web.loadUrl("https://dhurta.com"); close() }

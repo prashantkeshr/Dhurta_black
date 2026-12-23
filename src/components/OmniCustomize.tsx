@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react'
 
-export type SectionId = 'usage' | 'location' | 'modes' | 'tunnels' | 'traffic' | 'fingerprint' | 'layers'
+export type SectionId = 'privacy' | 'web' | 'blocked' | 'activity' | 'kept' | 'usage' | 'location' | 'modes' | 'tunnels' | 'traffic' | 'fingerprint' | 'layers'
 export const SECTION_LABELS: Record<SectionId, string> = {
-  location: 'Where you appear', usage: 'Data usage', modes: 'Browsing level', tunnels: 'VPN and Tor',
-  traffic: 'Live traffic', fingerprint: 'Fingerprint check', layers: 'Protection layers',
+  privacy: 'Privacy controls', location: 'Where you appear', web: 'Connection web', usage: 'Data usage', blocked: 'What was blocked', activity: 'Your activity, 90 days',
+  modes: 'Browsing level', tunnels: 'VPN and Tor', traffic: 'Live traffic', kept: 'What is kept on this computer', fingerprint: 'Fingerprint check', layers: 'Protection layers',
 }
 const IDS = Object.keys(SECTION_LABELS) as SectionId[]
 
@@ -26,8 +26,10 @@ function parse(raw: string | null | undefined): OmniLayout {
     const v = JSON.parse(raw ?? '') as Partial<OmniLayout>
     const known = (a: unknown) => (Array.isArray(a) ? [...new Set(a)].filter((x): x is SectionId => IDS.includes(x as SectionId)) : [])
     const order = known(v.order)
+    // Sections added since the layout was saved go next to their usual neighbour.
+    IDS.forEach((id, i) => { if (!order.includes(id)) order.splice(i ? order.indexOf(IDS[i - 1]) + 1 : 0, 0, id) })
     return {
-      order: [...order, ...IDS.filter(i => !order.includes(i))], hidden: known(v.hidden),
+      order, hidden: known(v.hidden),
       color: v.color && OMNI_COLORS[v.color] ? v.color : DEFAULT.color, motion: v.motion !== false, hacker: v.hacker !== false,
     }
   } catch { return DEFAULT }

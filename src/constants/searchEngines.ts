@@ -1,4 +1,6 @@
 export const SEARCH_ENGINES = [
+  // ── Our own ──
+  { value: 'dhurta',     label: 'Dhurta Search', url: 'search.dhurta.com',   badge: 'Runs on your device', badgeColor: '#22c55e', letter: 'D', letterColor: '#E0B050', logo: './apps/search.png',       desc: 'Asks open sources directly. For privacy, not every site is listed' },
   // ── Privacy-first ──
   { value: 'brave',      label: 'Brave Search',  url: 'search.brave.com',    badge: '⭐ Privacy Pick',   badgeColor: '#22c55e', letter: 'B',  letterColor: '#FF4500', logo: './logos/brave.svg',      desc: 'Independent index, no Google tracking' },
   { value: 'duckduckgo', label: 'DuckDuckGo',    url: 'duckduckgo.com',      badge: '⭐ Privacy Pick',   badgeColor: '#22c55e', letter: 'D',  letterColor: '#DE5833', logo: './logos/duckduckgo.svg', desc: 'No personal data stored, ever' },
@@ -13,3 +15,6 @@ export const SEARCH_ENGINES = [
   // ── Custom ──
   { value: 'custom',     label: 'Custom URL',    url: '',                    badge: null,                badgeColor: '',        letter: '⚙',  letterColor: '#888',    logo: './logos/custom.svg',     desc: 'Use any search engine with %s placeholder' },
 ]
+
+/** Shown wherever Dhurta Search is picked, so an empty result page is no surprise. */
+export const DHURTA_SEARCH_NOTE = 'Dhurta Search runs on your device and asks open sources such as Wikipedia and DuckDuckGo directly, with no Dhurta server in between. To protect your privacy it does not use a tracking index, so not every site on the web shows up.'

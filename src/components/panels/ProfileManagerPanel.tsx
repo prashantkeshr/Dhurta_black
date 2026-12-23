@@ -66,9 +66,11 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
   }
   async function doDelete(id: string) {
     setConfirm(null)
+    const p = profiles.find(x => x.id === id)
+    setMessage({ text: `Deleting “${p?.name}”…`, ok: true })
     const r = await api().deleteProfile(id)
     if (!r.ok) setMessage({ text: r.error ?? 'Could not delete the profile.', ok: false })
-    else setSelected(null)
+    else { setSelected(null); setMessage({ text: `“${p?.name}” is deleted, with all its history and logins.`, ok: true }) }
     load()
   }
   async function doBurn() {
@@ -150,12 +152,21 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
         <div className="flex flex-col gap-2 p-4">
           {confirm ? (
             <div className="flex flex-col gap-2 rounded-[10px] bg-surface-2 p-3">
-              <p className="text-[12px] leading-[18px] text-text">
-                {confirm === 'delete' && `Delete “${current.name}”? Its logins, history, bookmarks and extensions are gone for good.`}
-                {confirm === 'burn' && 'Burn this session? All cookies, cache and storage are cleared.'}
-              </p>
+              {confirm === 'burn' && <p className="text-[12px] leading-[18px] text-text">Burn this session? All cookies, cache and storage are cleared. History and bookmarks stay.</p>}
+              {confirm === 'delete' && (
+                <div className="text-[12px] leading-[18px] text-text">
+                  <p className="font-semibold">Delete “{current.name}” and all its history?</p>
+                  <p className="mt-1.5">This deletes for good:</p>
+                  <ul className="mt-0.5 list-disc pl-4">
+                    <li>All browsing and search history</li>
+                    <li>Logins, cookies and site data</li>
+                    <li>Bookmarks, extensions and settings</li>
+                  </ul>
+                  <p className="mt-1.5 text-text-dim">{current.running ? 'Its window closes first. ' : ''}Files you downloaded stay in your Downloads folder. You can’t undo this.</p>
+                </div>
+              )}
               <div className="flex gap-2">
-                <Btn variant="danger" className="flex-1" onClick={() => confirm === 'delete' ? doDelete(current.id) : doBurn()}>{confirm === 'delete' ? 'Delete' : 'Burn session'}</Btn>
+                <Btn variant="danger" className="flex-1" onClick={() => confirm === 'delete' ? doDelete(current.id) : doBurn()}>{confirm === 'delete' ? 'Delete everything' : 'Burn session'}</Btn>
                 <Btn variant="ghost" className="flex-1" onClick={() => setConfirm(null)}>Cancel</Btn>
               </div>
             </div>
@@ -170,7 +181,8 @@ export default function ProfileManagerPanel({ onOpenSecurity }: { onOpenSecurity
               <Btn variant="secondary" className="w-full" onClick={() => setRenaming(current.name)}>Rename</Btn>
               {current.current && <Btn variant="secondary" className="w-full" onClick={onOpenSecurity}>Edit fingerprint</Btn>}
               {current.current && <Btn variant="danger" className="w-full" onClick={() => setConfirm('burn')}>Burn current session</Btn>}
-              {current.id !== 'default' && !current.current && <Btn variant="danger" className="w-full" disabled={current.running} title={current.running ? 'Close its window first' : undefined} onClick={() => setConfirm('delete')}>Delete profile</Btn>}
+              {current.id !== 'default' && !current.current && <Btn variant="danger" className="w-full" onClick={() => setConfirm('delete')}>Delete profile</Btn>}
+              {current.current && current.id !== 'default' && <p className="text-[11px] leading-[17px] text-muted">To delete this profile, open another one and delete it from there. All its history goes with it.</p>}
             </>
           )}
         </div>

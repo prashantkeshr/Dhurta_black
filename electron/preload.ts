@@ -10,7 +10,7 @@ const _wrappers = new Map<string, Map<Function, (...args: unknown[]) => void>>()
 const VALID_CHANNELS = new Set([
   'tab:updated', 'tab:titleChanged', 'tab:faviconChanged',
   'tab:loadStart', 'tab:loadStop', 'tab:loadError', 'view:focused',
-  'interceptor:batch', 'bridge:incoming', 'extension:progress', 'tab:openUrl',
+  'interceptor:batch', 'extension:progress', 'tab:openUrl',
   'zoom:level', 'browser:fullscreen',
   'download:start', 'download:update', 'download:done',
   'pip:loadInMain', 'menu:action', 'context-menu:action',
@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('dhurta', {
   setExitNode: (country: string | null) => ipcRenderer.invoke('ghost:setExitNode', country),
   torNewnym: () => ipcRenderer.invoke('tor:newnym'),
   torCircuitCount: () => ipcRenderer.invoke('tor:circuitCount'),
+  torLive: () => ipcRenderer.invoke('tor:live'),
   getTorBootstrapProgress: () => ipcRenderer.invoke('tor:getBootstrapProgress'),
 
   // Screen warmth (eye-protection blue-light filter)
@@ -303,12 +304,6 @@ contextBridge.exposeInMainWorld('dhurta', {
   getCookieDomains: () => ipcRenderer.invoke('data:cookieDomains') as Promise<{ domain: string; cookies: number }[]>,
   clearDomainData:  (domain: string) => ipcRenderer.invoke('data:clearDomain', domain) as Promise<boolean>,
   getSiteUsage:     (tabId: number) => ipcRenderer.invoke('data:siteUsage', tabId),
-
-  // Bridge — browser-to-browser connect
-  bridgeHost: () => ipcRenderer.invoke('bridge:host'),
-  bridgeStop: () => ipcRenderer.invoke('bridge:stop'),
-  bridgePeek: (code: string) => ipcRenderer.invoke('bridge:peek', code),
-  bridgePush: (code: string, url: string, title: string) => ipcRenderer.invoke('bridge:push', code, url, title),
 
   // API interceptor
   getRequests: (tabId: number) => ipcRenderer.invoke('interceptor:getRequests', tabId),
